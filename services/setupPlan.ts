@@ -191,7 +191,7 @@ export interface PrescribeSlotInput {
   sets: readonly [number, number];
   /** Programmed rep range [min, max]. */
   reps: readonly [number, number];
-  /** Authored setup label for first use (legacySetupFromTags(slot.suggestedTags)). */
+  /** Authored setup label for first use (slot.setupLabel ?? null). */
   authoredLabel?: string | null;
   /** Optional override map key (liveSlotKey) for looking up a pinned override. */
   overrideKey?: string;
@@ -860,7 +860,9 @@ export function prescribeSlot(args: PrescribeSlotArgs): SlotPrescription {
   const ov =
     slot.overrideKey && overrides ? overrides[slot.overrideKey] : undefined;
   const pinnedLabel =
-    ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+    ov && ov.setupLabel !== undefined
+      ? normalizeSetupLabel(ov.setupLabel)
+      : undefined;
 
   const catalog = resolveCatalogEntry(slot.exerciseSlug, slot.exerciseName);
   const modality = catalog?.modality ?? '';

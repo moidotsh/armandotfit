@@ -48,7 +48,7 @@ describe('resolveLiveSlots — editions (the legacy path, untouched)', () => {
       'twoADay:1:am:1': { slug: 'barbell-back-squat', name: 'Barbell Back Squat' },
     });
     expect(slots[0].exercise).toBe('barbell-back-squat');
-    expect(slots[0].suggestedTags).toEqual([]);
+    expect(slots[0].setupLabel).toBeUndefined();
   });
 
   it('one-a-day resolves the single session', () => {

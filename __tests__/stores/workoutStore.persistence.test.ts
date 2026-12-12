@@ -171,9 +171,95 @@ describe('workoutStore draft persistence', () => {
     expect(s.isSessionActive).toBe(true);
     expect(s.draft?.exercises[0]?.setupLabel).toBe('rope');
     expect(s.draft?.exercises[0]?.loadBasis).toBe('per-side');
+    expect(s.draft?.exercises[0]?.authoredLabel).toBe('rope');
+    expect(s.draft?.exercises[0]).not.toHaveProperty('tags');
     // Untagged dumbbell draft stays total (never doubles already-logged weights).
     expect(s.draft?.exercises[1]?.setupLabel).toBeNull();
     expect(s.draft?.exercises[1]?.loadBasis).toBe('total');
+    expect(s.draft?.exercises[1]?.authoredLabel).toBeNull();
+    expect(s.draft?.exercises[1]).not.toHaveProperty('tags');
+  });
+
+  it('a v2 blob migrates to v3: authoredLabel is lifted from tags and tags is deleted', async () => {
+    const v2 = {
+      state: {
+        draft: {
+          date: '2026-12-10T08:00:00.000Z',
+          program: { kind: 'edition', split: 'twoADay' },
+          day: 2,
+          adHoc: false,
+          sessionMode: 'pm',
+          notes: null,
+          exercises: [
+            {
+              localId: 'ex-lat',
+              exerciseSlug: 'lat-pulldown',
+              exerciseName: 'Lat Pulldown',
+              position: 1,
+              tags: ['underhand', 'lat-bar'],
+              setupLabel: 'dual pulley',
+              loadBasis: 'total',
+              targetRx: '3 × 8–10',
+              rating: null,
+              note: null,
+              sets: [],
+            },
+            {
+              localId: 'ex-bss',
+              exerciseSlug: 'bulgarian-split-squat',
+              exerciseName: 'Bulgarian Split Squat',
+              position: 2,
+              tags: ['dumbbell', 'per-leg'],
+              setupLabel: 'dumbbell',
+              loadBasis: 'per-side',
+              targetRx: '2 × 8–10',
+              rating: null,
+              note: null,
+              sets: [],
+            },
+            {
+              localId: 'ex-plain',
+              exerciseSlug: 'leg-press',
+              exerciseName: 'Leg Press',
+              position: 3,
+              tags: [],
+              setupLabel: null,
+              loadBasis: 'total',
+              targetRx: '3 × 8–10',
+              rating: null,
+              note: null,
+              sets: [],
+            },
+          ],
+          cardio: [],
+        },
+        sessionStartedAt: '2026-12-10T08:00:00.000Z',
+        isSessionActive: true,
+        selectedExerciseLocalId: 'ex-lat',
+      },
+      version: 2,
+    };
+    window.localStorage.setItem(KEY, JSON.stringify(v2));
+    vi.resetModules();
+    const { useWorkoutStore: freshStore } = await import(
+      '../../stores/workoutStore'
+    );
+    await Promise.resolve();
+    const s = freshStore.getState();
+    expect(s.isSessionActive).toBe(true);
+    // setupLabel preserved; authoredLabel lifted from tags; tags deleted.
+    expect(s.draft?.exercises[0]?.setupLabel).toBe('dual pulley');
+    expect(s.draft?.exercises[0]?.authoredLabel).toBe('underhand, lat bar');
+    expect(s.draft?.exercises[0]).not.toHaveProperty('tags');
+    // SIDES tag stripped when lifting authoredLabel.
+    expect(s.draft?.exercises[1]?.setupLabel).toBe('dumbbell');
+    expect(s.draft?.exercises[1]?.loadBasis).toBe('per-side');
+    expect(s.draft?.exercises[1]?.authoredLabel).toBe('dumbbell');
+    expect(s.draft?.exercises[1]).not.toHaveProperty('tags');
+    // Empty tags lift to null authoredLabel.
+    expect(s.draft?.exercises[2]?.setupLabel).toBeNull();
+    expect(s.draft?.exercises[2]?.authoredLabel).toBeNull();
+    expect(s.draft?.exercises[2]).not.toHaveProperty('tags');
   });
 
   it('resetSession clears the persisted session', async () => {

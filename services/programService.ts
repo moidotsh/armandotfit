@@ -24,6 +24,7 @@ import {
   type StarterProgram,
 } from '../shared/exercises';
 import type { LiveProgram, ProgramSlotOverride } from '../shared/types';
+import { normalizeSetupLabel } from './loadBasis';
 import { generateProgram, type GeneratedSplit } from './splitGenerator';
 
 /** An override map — slot key → the slot's standing edit. */
@@ -48,12 +49,12 @@ export function slotKey(
 /**
  * Apply one window's slot edits — the shared post-processing under
  * every resolver: a removed slot drops; a swap takes the override's
- * identity (its suggested tags drop — they belonged to the programmed
- * exercise — unless the edit carries its own); a prescription or TAGS
- * edit rewrites sets, reps, and/or the realization tags (an absent
- * tags field leaves the standing tags; an empty array logs bare); an
- * untouched slot passes through. Added positions append after the
- * authored ones (first key past the length not holding a live add —
+ * identity (its authored setup drops — it belonged to the programmed
+ * exercise — unless the edit carries its own); a prescription or SETUP
+ * edit rewrites sets, reps, and/or the pinned setup label (an absent
+ * setupLabel field leaves the standing setup; `null` pins the plain
+ * setup); an untouched slot passes through. Added positions append after
+ * the authored ones (first key past the length not holding a live add —
  * removing an added slot frees its position again). Every output slot
  * carries its AUTHORED `position` so override keys stay stable no
  * matter how removals shift the output order.
@@ -68,19 +69,26 @@ function applySlotEdits(
     const ov = overrides[keyAt(i + 1)];
     if (ov?.removed) return;
     if (ov?.slug) {
+      const pinned =
+        ov.setupLabel !== undefined ? normalizeSetupLabel(ov.setupLabel) : null;
       out.push({
         exercise: ov.slug,
-        suggestedTags: ov.tags ?? [],
+        ...(pinned ? { setupLabel: pinned } : {}),
         sets: ov.sets ?? slot.sets,
         reps: ov.reps ?? slot.reps,
         position: i + 1,
       });
       return;
     }
-    if (ov?.sets || ov?.reps || ov?.tags) {
+    if (ov?.sets || ov?.reps || ov?.setupLabel !== undefined) {
+      const resolvedLabel =
+        ov.setupLabel !== undefined
+          ? normalizeSetupLabel(ov.setupLabel)
+          : normalizeSetupLabel(slot.setupLabel);
+      const { setupLabel: _prev, ...restSlot } = slot;
       out.push({
-        ...slot,
-        suggestedTags: ov.tags ?? slot.suggestedTags,
+        ...restSlot,
+        ...(resolvedLabel ? { setupLabel: resolvedLabel } : {}),
         sets: ov.sets ?? slot.sets,
         reps: ov.reps ?? slot.reps,
         position: i + 1,
@@ -93,9 +101,11 @@ function applySlotEdits(
     const ov = overrides[keyAt(pos)];
     if (!ov?.slug) break; // the added run ended (adds are contiguous)
     if (!ov.removed) {
+      const pinned =
+        ov.setupLabel !== undefined ? normalizeSetupLabel(ov.setupLabel) : null;
       out.push({
         exercise: ov.slug,
-        suggestedTags: ov.tags ?? [],
+        ...(pinned ? { setupLabel: pinned } : {}),
         sets: ov.sets ?? ADDED_SLOT_SETS,
         reps: ov.reps ?? ADDED_SLOT_REPS,
         position: pos,

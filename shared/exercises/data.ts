@@ -9,8 +9,8 @@
 // that get an exercises row on first log. Identity is by NAME — entries
 // sharing a name are the same exercise row regardless of slug.
 //
-// Realization detail (grip, attachment, style) lives in the split's
-// suggestedTags + the user's session tags — never in catalog entries.
+// Realization detail (grip, attachment, style) lives in the slot's
+// setupLabel + the user's per-session setup — never in catalog entries.
 
 import type { ExerciseType, DifficultyLevel } from '../types';
 // ──────────────────────────────────────────────────────────────────────

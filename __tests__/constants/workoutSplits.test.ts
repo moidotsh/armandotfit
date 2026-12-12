@@ -223,7 +223,7 @@ describe('the sides axis', () => {
     expect(tagsWithAxisRespected(['per-side'], 'machine')).toEqual(['per-side', 'machine']);
   });
 
-  it('no authored slot pairs a sides tag with a bar (the boards obey the law)', () => {
+  it('no authored slot carries a sides tag in its setupLabel (the boards obey the load-basis split)', () => {
     const slots = [
       ...TWO_A_DAY_SPLITS.flatMap((d) => [...d.am, ...d.pm]),
       ...ONE_A_DAY_SPLITS.flatMap((d) => d.session),
@@ -235,9 +235,10 @@ describe('the sides axis', () => {
     ];
     expect(slots.length).toBeGreaterThan(100);
     for (const slot of slots) {
-      const hasSides = slot.suggestedTags.some((t) => isPerSideInstance([t]));
-      const hasBar = slot.suggestedTags.some((t) => t === 'barbell' || t === 'ez-bar');
-      expect(hasSides && hasBar, `${slot.exercise}: ${slot.suggestedTags.join(', ')}`).toBe(false);
+      if (slot.setupLabel !== undefined) {
+        expect(slot.setupLabel.trim().length, `${slot.exercise}: empty setupLabel`).toBeGreaterThan(0);
+        expect(slot.setupLabel).not.toMatch(/\bper[- ](side|arm|leg)\b/i);
+      }
     }
   });
 });

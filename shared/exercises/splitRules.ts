@@ -71,7 +71,7 @@ export function primaryRegionsOf(slug: string): string[] {
 /** A slot as the laws read it (SplitSlot and ResolvedSlot both fit). */
 export interface LawSlot {
   exercise: string;
-  suggestedTags: string[];
+  setupLabel?: string;
   sets: [number, number];
   reps: [number, number];
 }

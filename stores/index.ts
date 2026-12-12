@@ -28,6 +28,7 @@ export { useSplitPreferenceStore } from './splitPreferenceStore';
 // Standing per-slot program substitutions (persisted).
 export {
   useProgramOverrideStore,
+  migrateProgramOverrides,
   type ProgramOverride,
 } from './programOverrideStore';
 

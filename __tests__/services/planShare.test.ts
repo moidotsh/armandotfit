@@ -8,7 +8,7 @@ import { derivePlanMuscleShare } from '../../services/chartData';
 import type { ResolvedSlot } from '../../shared/exercises/splits';
 
 const slot = (exercise: string, sets: [number, number]): ResolvedSlot =>
-  ({ exercise, suggestedTags: [], sets, reps: [8, 10] }) as unknown as ResolvedSlot;
+  ({ exercise, sets, reps: [8, 10] }) as unknown as ResolvedSlot;
 
 describe('derivePlanMuscleShare', () => {
   it('credits set counts to primary muscles, most-worked first', () => {

@@ -164,7 +164,7 @@ describe('useFloorSession — history-aware default setup hydration', () => {
 
     // Pin Face Pull (slot 4) to 'rope pin' — must keep its pin even after history arrives.
     useProgramOverrideStore.getState().setOverride('twoADay:2:pm:4', {
-      tags: ['rope-pin'],
+      setupLabel: 'rope pin',
     });
 
     useWorkoutStore.getState().startSession({

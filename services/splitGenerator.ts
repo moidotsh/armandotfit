@@ -97,11 +97,11 @@ const POOL_BY_MUSCLE: Map<string, SystemExerciseData[]> = (() => {
   return map;
 })();
 
-// Authored suggested-tags carry over when a generated slot lands on an
-// exercise the authored program already realizes (the tags belong to
+// Authored setup labels carry over when a generated slot lands on an
+// exercise the authored program already realizes (the setup belongs to
 // the identity, not the edition).
-const AUTHORED_TAGS: Map<string, string[]> = (() => {
-  const map = new Map<string, string[]>();
+const AUTHORED_SETUPS: Map<string, string> = (() => {
+  const map = new Map<string, string>();
   for (const day of [
     ...TWO_A_DAY_SPLITS,
     ...ONE_A_DAY_SPLITS,
@@ -111,8 +111,8 @@ const AUTHORED_TAGS: Map<string, string[]> = (() => {
     // Two-a-day days carry am/pm; one-a-day days carry a session.
     const slots = 'session' in day ? day.session : [...day.am, ...day.pm];
     for (const slot of slots) {
-      if (slot.suggestedTags.length > 0 && !map.has(slot.exercise)) {
-        map.set(slot.exercise, [...slot.suggestedTags]);
+      if (slot.setupLabel && !map.has(slot.exercise)) {
+        map.set(slot.exercise, slot.setupLabel);
       }
     }
   }
@@ -228,9 +228,10 @@ function buildDay(
     muscles.forEach((m) => own.add(m));
     frequency.set(entry.slug, (frequency.get(entry.slug) ?? 0) + 1);
     if (muscles.length > 1) compounds.add(entry.slug);
+    const setupLabel = AUTHORED_SETUPS.get(entry.slug);
     return {
       exercise: entry.slug,
-      suggestedTags: AUTHORED_TAGS.get(entry.slug) ?? [],
+      ...(setupLabel ? { setupLabel } : {}),
       ...rxFor(entry),
     };
   };
@@ -376,9 +377,10 @@ function commit(entry: SystemExerciseData, state: DayBuildState): ResolvedSlot {
   for (const m of primaryMusclesOf(entry.slug)) state.usedMuscles.add(m);
   if (entry.movementRole === 'core') state.coreCount += 1;
   state.frequency.set(entry.slug, (state.frequency.get(entry.slug) ?? 0) + 1);
+  const setupLabel = AUTHORED_SETUPS.get(entry.slug);
   return {
     exercise: entry.slug,
-    suggestedTags: AUTHORED_TAGS.get(entry.slug) ?? [],
+    ...(setupLabel ? { setupLabel } : {}),
     ...rxFor(entry),
   };
 }
@@ -497,9 +499,10 @@ function buildFullyEqualDays(
     // slots when every pick is single-muscle; pair picks land wherever
     // the count needs it).
     const target = daySlots.reduce((a, b, i) => (b.length < daySlots[a].length ? i : a), 0);
+    const setupLabel = AUTHORED_SETUPS.get(entry.slug);
     daySlots[target].push({
       exercise: entry.slug,
-      suggestedTags: AUTHORED_TAGS.get(entry.slug) ?? [],
+      ...(setupLabel ? { setupLabel } : {}),
       sets: EQUAL_SETS,
       reps: entry.defaultReps,
     });

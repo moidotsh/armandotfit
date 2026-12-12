@@ -39,13 +39,41 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandStorage } from './storage';
+import { legacySetupFromTags, normalizeSetupLabel } from '../services';
 import type { ProgramSlotOverride } from '../shared/types';
 
 /** The store's override value — the shared vocabulary (swap, sets,
- * reps, removed). Persisted blobs written before the edit-mode fields
- * existed ({slug, name} only) remain valid: the new fields are
+ * reps, setupLabel, removed). Persisted blobs written before the edit-mode
+ * fields existed ({slug, name} only) remain valid: the new fields are
  * optional. */
 export type ProgramOverride = ProgramSlotOverride;
+
+/** Lift persisted v0 override blobs (which carried `tags: string[]`) into
+ * `setupLabel?: string | null` and drop `tags`. An override carrying both
+ * keeps its `setupLabel`. An override without `tags` passes through untouched. */
+export function migrateProgramOverrides(
+  overrides: Record<string, unknown>,
+): Record<string, ProgramOverride> {
+  const next: Record<string, ProgramOverride> = {};
+  for (const [key, raw] of Object.entries(overrides)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const { tags, ...rest } = raw as Record<string, unknown>;
+    if ('setupLabel' in rest && rest.setupLabel !== undefined) {
+      next[key] = {
+        ...(rest as ProgramOverride),
+        setupLabel: normalizeSetupLabel(rest.setupLabel as string | null),
+      };
+    } else if (Array.isArray(tags)) {
+      next[key] = {
+        ...(rest as ProgramOverride),
+        setupLabel: legacySetupFromTags(tags as string[]),
+      };
+    } else {
+      next[key] = rest as ProgramOverride;
+    }
+  }
+  return next;
+}
 
 interface ProgramOverrideState {
   // SECTION: Loading
@@ -90,9 +118,21 @@ export const useProgramOverrideStore = create<ProgramOverrideState>()(
       // SECTION: UI
       overrides: {},
       setOverride: (key, next) =>
-        set((state) => ({
-          overrides: { ...state.overrides, [key]: { ...state.overrides[key], ...next } },
-        })),
+        set((state) => {
+          const merged = { ...state.overrides[key], ...next } as Record<string, unknown>;
+          for (const field of Object.keys(merged)) {
+            if (merged[field] === undefined) delete merged[field];
+          }
+          if (Object.keys(merged).length === 0) {
+            if (!(key in state.overrides)) return state;
+            const cleaned = { ...state.overrides };
+            delete cleaned[key];
+            return { overrides: cleaned };
+          }
+          return {
+            overrides: { ...state.overrides, [key]: merged as ProgramOverride },
+          };
+        }),
       clearOverride: (key) =>
         set((state) => {
           if (!(key in state.overrides)) return state;
@@ -103,6 +143,20 @@ export const useProgramOverrideStore = create<ProgramOverrideState>()(
     }),
     {
       name: 'armandotfit:program-overrides',
+      // v1: lift legacy `tags: string[]` overrides into `setupLabel: string | null`
+      // (`[]` -> `null`) and delete `tags`.
+      version: 1,
+      migrate: (persisted, fromVersion) => {
+        if (!persisted || typeof persisted !== 'object') return persisted;
+        const state = persisted as Record<string, unknown>;
+        if (fromVersion < 1 && state.overrides && typeof state.overrides === 'object') {
+          return {
+            ...state,
+            overrides: migrateProgramOverrides(state.overrides as Record<string, unknown>),
+          };
+        }
+        return persisted;
+      },
       storage: createJSONStorage(() => zustandStorage),
     },
   ),

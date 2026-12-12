@@ -275,7 +275,6 @@ describe('muscleShareDeltas — the diverging comparison', () => {
       i === 0
         ? {
             exercise: 'dumbbell-curl',
-            suggestedTags: [],
             sets: slot.sets,
             reps: slot.reps,
           }

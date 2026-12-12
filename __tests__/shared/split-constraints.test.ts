@@ -206,8 +206,8 @@ describe('THE LAW BOOK — shared/exercises/splitRules', () => {
     const broken: LawDay = {
       day: 1,
       title: 'Broken Day',
-      am: [{ exercise: 'leg-press', suggestedTags: [], sets: [3, 3], reps: [8, 10] }],
-      pm: [{ exercise: 'leg-press', suggestedTags: [], sets: [3, 3], reps: [8, 10] }],
+      am: [{ exercise: 'leg-press', sets: [3, 3], reps: [8, 10] }],
+      pm: [{ exercise: 'leg-press', sets: [3, 3], reps: [8, 10] }],
     };
     const rules = checkEditionLaws([broken], 'upper');
     expect(rule(rules, 'async').ok).toBe(false); // quads in both windows
@@ -219,7 +219,7 @@ describe('THE LAW BOOK — shared/exercises/splitRules', () => {
     const broken: LawDay = {
       day: 1,
       title: 'Ghost Day',
-      am: [{ exercise: 'not-a-real-slug', suggestedTags: [], sets: [3, 3], reps: [8, 10] }],
+      am: [{ exercise: 'not-a-real-slug', sets: [3, 3], reps: [8, 10] }],
       pm: [],
     };
     expect(rule(checkEditionLaws([broken], 'upper'), 'slugs').ok).toBe(false);

@@ -1816,7 +1816,7 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
     const singleRx = prescribeSlot({
       slot: latSlot,
       sessions,
-      overrides: { 'twoADay:2:am:1': { tags: ['single-pulley'] } },
+      overrides: { 'twoADay:2:am:1': { setupLabel: 'single pulley' } },
       unit: 'lb',
       deload: false,
       nowMs: NOW_MS,
@@ -1861,7 +1861,7 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
     const pinnedSingle = prescribeSlot({
       slot: latSlot,
       sessions,
-      overrides: { 'twoADay:2:am:1': { tags: ['single-pulley'] } },
+      overrides: { 'twoADay:2:am:1': { setupLabel: 'single pulley' } },
       unit: 'lb',
       nowMs: NOW_MS,
     });
@@ -1870,11 +1870,11 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
     expect(pinnedSingle.weightDisplay).toBe(120);
     expect(pinnedSingle.figure).toBe(`120 ${X} 8${R}10`);
 
-    // Pinning empty tags pins the plain setup (null), winning over labelled history.
+    // Pinning null pins the plain setup, winning over labelled history.
     const pinnedPlain = prescribeSlot({
       slot: latSlot,
       sessions,
-      overrides: { 'twoADay:2:am:1': { tags: [] } },
+      overrides: { 'twoADay:2:am:1': { setupLabel: null } },
       unit: 'lb',
       nowMs: NOW_MS,
     });
@@ -1903,7 +1903,7 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
     const firstTimeAtOtherSetup = prescribeSlot({
       slot: latSlot,
       sessions,
-      overrides: { 'twoADay:2:am:1': { tags: ['far-column'] } },
+      overrides: { 'twoADay:2:am:1': { setupLabel: 'far column' } },
       unit: 'lb',
       nowMs: NOW_MS,
     });

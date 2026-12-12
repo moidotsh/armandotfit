@@ -12,7 +12,7 @@ describe('workoutStore', () => {
     useWorkoutStore.getState().resetSession();
   });
 
-  it('hydrates from split slots: names, suggested tags, Rx (armed-set model)', () => {
+  it('hydrates from split slots: names, authoredLabel, Rx (armed-set model)', () => {
     const store = useWorkoutStore.getState();
     store.startSession({ program: { kind: 'edition', split: 'twoADay' }, day: 2, sessionMode: 'pm' });
     const draft = useWorkoutStore.getState().draft;
@@ -28,9 +28,12 @@ describe('workoutStore', () => {
       'Dumbbell Curl',
       'Face Pull',
     ]);
-    // Suggested tags pre-filled from the program slot.
-    expect(exercises[0].tags).toEqual(['underhand', 'lat-bar']);
-    expect(exercises[1].tags).toEqual(['eccentric']);
+    // Authored setup labels carried from the program slot.
+    expect(exercises[0].authoredLabel).toBe('underhand, lat bar');
+    expect(exercises[0].setupLabel).toBe('underhand, lat bar');
+    expect(exercises[1].authoredLabel).toBe('eccentric');
+    expect(exercises[1].setupLabel).toBe('eccentric');
+    expect(exercises[0]).not.toHaveProperty('tags');
     // The armed-set model (signal-thesis §7): draft rows exist ONLY
     // once logged — the stage's armed slab commits rows; it never
     // pre-creates them. The programmed count rides targetRx.
@@ -41,21 +44,22 @@ describe('workoutStore', () => {
   it('appendDraftSlots appends the other window without disturbing the current station', () => {
     useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'twoADay' }, day: 1, sessionMode: 'am' });
     useWorkoutStore.getState().hydrateFromSplit([
-      { exercise: 'leg-press', suggestedTags: [], sets: [3, 3], reps: [8, 10] },
-      { exercise: 'leg-press-calf-raise', suggestedTags: [], sets: [3, 3], reps: [15, 20] },
+      { exercise: 'leg-press', sets: [3, 3], reps: [8, 10] },
+      { exercise: 'leg-press-calf-raise', sets: [3, 3], reps: [15, 20] },
     ]);
     const before = useWorkoutStore.getState().draft!.exercises;
     expect(before.length).toBeGreaterThan(0);
     const selected = useWorkoutStore.getState().selectedExerciseLocalId;
     const pmSlots = [
-      { exercise: 'machine-incline-press' as const, suggestedTags: [], sets: [3, 3] as [number, number], reps: [8, 10] as [number, number] },
-      { exercise: 'cable-lateral-raise' as const, suggestedTags: ['egyptian'], sets: [3, 3] as [number, number], reps: [15, 20] as [number, number] },
+      { exercise: 'machine-incline-press' as const, sets: [3, 3] as [number, number], reps: [8, 10] as [number, number] },
+      { exercise: 'cable-lateral-raise' as const, setupLabel: 'handle, egyptian', sets: [3, 3] as [number, number], reps: [15, 20] as [number, number] },
     ];
     useWorkoutStore.getState().appendDraftSlots(pmSlots);
     const after = useWorkoutStore.getState().draft!.exercises;
     expect(after.length).toBe(before.length + 2);
     // Positions continue the sequence; the tail carries the appended.
     expect(after[after.length - 1].position).toBe(after.length);
+    expect(after[after.length - 1].authoredLabel).toBe('handle, egyptian');
     expect(after[after.length - 2].targetRx).not.toBeNull();
     // The current station STAYS selected — appending is not a jump.
     expect(useWorkoutStore.getState().selectedExerciseLocalId).toBe(selected);
@@ -159,17 +163,17 @@ describe('workoutStore', () => {
     });
     const slots = [
       // Slot 1: pinned via override -> 'far column' (wins over history 'dual pulley' & authored)
-      { exercise: 'lat-pulldown' as const, suggestedTags: ['underhand', 'lat-bar'], sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 1 },
+      { exercise: 'lat-pulldown' as const, setupLabel: 'underhand, lat bar', sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 1 },
       // Slot 2: no override -> history has 'rope kneel' (wins over authored 'eccentric')
-      { exercise: 'machine-ab-crunch' as const, suggestedTags: ['eccentric'], sets: [3, 3] as [number, number], reps: [10, 12] as [number, number], position: 2 },
+      { exercise: 'machine-ab-crunch' as const, setupLabel: 'eccentric', sets: [3, 3] as [number, number], reps: [10, 12] as [number, number], position: 2 },
       // Slot 3: no override, no history, no authored -> plain + catalog per-side for Dumbbell Curl
-      { exercise: 'dumbbell-curl' as const, suggestedTags: [], sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 3 },
+      { exercise: 'dumbbell-curl' as const, sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 3 },
       // Slot 4: no override, no history -> authored 'rope' + catalog total
-      { exercise: 'face-pull' as const, suggestedTags: ['rope'], sets: [3, 3] as [number, number], reps: [12, 15] as [number, number], position: 4 },
+      { exercise: 'face-pull' as const, setupLabel: 'rope', sets: [3, 3] as [number, number], reps: [12, 15] as [number, number], position: 4 },
     ];
     useWorkoutStore.getState().hydrateFromSplit(slots, {
       overrides: {
-        'twoADay:2:pm:1': { tags: ['far-column'] },
+        'twoADay:2:pm:1': { setupLabel: 'far column' },
       },
       sessions: [
         {
@@ -281,7 +285,9 @@ describe('workoutStore', () => {
       'Incline Barbell Press',
       'Custom Move',
     ]);
-    expect(draft.exercises[0].tags).toEqual(['pause']);
+    expect(draft.exercises[0].setupLabel).toBe('pause');
+    expect(draft.exercises[0].authoredLabel).toBeNull();
+    expect(draft.exercises[0]).not.toHaveProperty('tags');
     expect(draft.exercises[0].targetRx).toBe('3 × 8–10');
     expect(draft.exercises.every((e) => e.sets.length === 0)).toBe(true);
     expect(draft.cardio.map((c) => c.station)).toEqual(['treadmill']);
@@ -359,7 +365,8 @@ describe('workoutStore', () => {
     expect(swapped.targetRx).toBe(target.targetRx);
     expect(swapped.sets).toHaveLength(1); // the logged row survives the identity swap
     expect(swapped.sets.some((set) => set.reps === 8 && set.weight === 100)).toBe(true);
-    expect(swapped.tags).toEqual([]);
+    expect(swapped).not.toHaveProperty('tags');
+    expect(swapped.authoredLabel).toBeNull();
     expect(swapped.setupLabel).toBeNull();
     expect(swapped.loadBasis).toBe('total');
   });

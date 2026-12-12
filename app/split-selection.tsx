@@ -46,7 +46,6 @@ import {
   useAuthStore,
 } from '../stores';
 import {
-  legacySetupFromTags,
   liveDayTitle,
   liveProgramLabel,
   liveRotationLength,
@@ -199,7 +198,7 @@ export default function SplitSelectionScreen() {
             exerciseName: name,
             sets: slot.sets,
             reps: slot.reps,
-            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            authoredLabel: slot.setupLabel ?? null,
             overrideKey: liveSlotKey(
               pickProgram,
               draftDay,

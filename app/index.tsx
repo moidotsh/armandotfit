@@ -56,7 +56,6 @@ import {
   MUSCLE_TO_REGION,
 } from '../shared/exercises';
 import {
-  legacySetupFromTags,
   liveDayTitle,
   liveProgramLabel,
   liveRotationLength,
@@ -167,7 +166,7 @@ export default function HomeScreen() {
             exerciseName: name,
             sets: slot.sets,
             reps: slot.reps,
-            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            authoredLabel: slot.setupLabel ?? null,
             overrideKey: liveSlotKey(
               liveProgram,
               suggestedDay,

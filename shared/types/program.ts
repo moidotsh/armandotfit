@@ -46,11 +46,13 @@ export interface ProgramSlotOverride {
   sets?: [number, number];
   /** The slot's programmed rep range [min, max]. */
   reps?: [number, number];
-  /** The slot's standing realization tags (grip, attachment, SIDES…),
-   * REPLACING the authored suggestedTags wholesale — an empty array is
-   * meaningful (the slot logs bare) and an absent field leaves the
-   * authored tags standing. A swap still drops the old identity's
-   * tags unless the edit carries its own. */
+  /** The slot's standing pinned setup label: a non-empty string pins that
+   * setup, `null` pins the plain setup, and an absent field leaves the
+   * authored slot's own setup standing. A swap drops the old identity's
+   * setup unless the edit carries its own. */
+  setupLabel?: string | null;
+  /** @deprecated Legacy input only; lifted into `setupLabel` by
+   * `programOverrideStore` persist migrate and never read elsewhere. */
   tags?: string[];
   /** The slot is dropped from the rotation (reversible — clearing the
    * key or the page's RESTORE TO DEFAULTS brings it back). */

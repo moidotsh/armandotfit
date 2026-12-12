@@ -81,7 +81,8 @@ export interface DraftExercise {
   /** Coarse identity name — the join key used at save time. */
   exerciseName: string;
   position: number;
-  tags: string[];
+  /** Authored setup label from the program slot (null = plain or ad-hoc). */
+  authoredLabel: string | null;
   /** Per-setup label (null = plain setup). */
   setupLabel: string | null;
   /** Stored load basis ('total' or 'per-side'). */
@@ -203,7 +204,7 @@ interface WorkoutState {
     exercises: Array<{
       exerciseName: string;
       exerciseSlug: string;
-      tags: string[];
+      tags?: string[];
       setupLabel?: string | null;
       loadBasis?: LoadBasis;
       targetRx: string | null;
@@ -319,8 +320,8 @@ function resolvePinnedLabelForSlot(
   const win = context.window ?? draft.sessionMode;
   const key = liveSlotKey(draft.program, draft.day, win, slot.position ?? slotIndex + 1);
   const ov = context.overrides[key];
-  if (!ov || ov.tags === undefined) return undefined;
-  return legacySetupFromTags(ov.tags);
+  if (!ov || ov.setupLabel === undefined) return undefined;
+  return normalizeSetupLabel(ov.setupLabel);
 }
 
 /** Rx label from a programmed slot: '3 × 8–10' (uses sets max). */
@@ -389,7 +390,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             exerciseSlug: e.exerciseSlug,
             exerciseName: e.exerciseName,
             position: i + 1,
-            tags: [...e.tags],
+            authoredLabel: null,
             setupLabel:
               e.setupLabel !== undefined
                 ? normalizeSetupLabel(e.setupLabel)
@@ -449,7 +450,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           exerciseSlug: slug,
           exerciseName: exercise.exerciseName,
           position: draft.exercises.length + 1,
-          tags: [],
+          authoredLabel: null,
           setupLabel:
             exercise.setupLabel !== undefined
               ? normalizeSetupLabel(exercise.setupLabel)
@@ -574,11 +575,12 @@ export const useWorkoutStore = create<WorkoutState>()(
           const catalog = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
           const exerciseName = catalog?.name ?? slot.exercise;
           const pinnedLabel = resolvePinnedLabelForSlot(draft, slot, i, context);
+          const authoredLabel = normalizeSetupLabel(slot.setupLabel);
           const resolved = resolveDefaultSetup({
             sessions,
             exerciseName,
             pinnedLabel,
-            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            authoredLabel,
             catalogBasis: catalogBasisFor(slot.exercise, exerciseName),
           });
           return {
@@ -586,7 +588,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             exerciseSlug: slot.exercise,
             exerciseName,
             position: i + 1,
-            tags: [...slot.suggestedTags],
+            authoredLabel,
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
             targetRx: rxLabel(slot),
@@ -614,11 +616,12 @@ export const useWorkoutStore = create<WorkoutState>()(
           const catalog = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
           const exerciseName = catalog?.name ?? slot.exercise;
           const pinnedLabel = resolvePinnedLabelForSlot(draft, slot, i, context);
+          const authoredLabel = normalizeSetupLabel(slot.setupLabel);
           const resolved = resolveDefaultSetup({
             sessions,
             exerciseName,
             pinnedLabel,
-            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            authoredLabel,
             catalogBasis: catalogBasisFor(slot.exercise, exerciseName),
           });
           return {
@@ -626,7 +629,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             exerciseSlug: slot.exercise,
             exerciseName,
             position: base + i + 1,
-            tags: [...slot.suggestedTags],
+            authoredLabel,
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
             targetRx: rxLabel(slot),
@@ -751,7 +754,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           exerciseSlug: source.exerciseSlug,
           exerciseName: source.exerciseName,
           position: idx + 2,
-          tags: [],
+          authoredLabel: source.authoredLabel,
           setupLabel: normalizeSetupLabel(setup.setupLabel),
           loadBasis: normalizeLoadBasis(setup.loadBasis),
           setupTouched: true,
@@ -804,7 +807,9 @@ export const useWorkoutStore = create<WorkoutState>()(
               primaryAtIndex.position ?? index + 1,
             );
             const ov = overrides[key];
-            return ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+            return ov && ov.setupLabel !== undefined
+              ? normalizeSetupLabel(ov.setupLabel)
+              : undefined;
           }
           const primaryMatchIdx = primarySlots.findIndex((s) => s.exercise === ex.exerciseSlug);
           if (primaryMatchIdx !== -1) {
@@ -816,7 +821,9 @@ export const useWorkoutStore = create<WorkoutState>()(
               slot.position ?? primaryMatchIdx + 1,
             );
             const ov = overrides[key];
-            return ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+            return ov && ov.setupLabel !== undefined
+              ? normalizeSetupLabel(ov.setupLabel)
+              : undefined;
           }
           if (otherWindow) {
             const otherMatchIdx = otherSlots.findIndex((s) => s.exercise === ex.exerciseSlug);
@@ -829,7 +836,9 @@ export const useWorkoutStore = create<WorkoutState>()(
                 slot.position ?? otherMatchIdx + 1,
               );
               const ov = overrides[key];
-              return ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+              return ov && ov.setupLabel !== undefined
+                ? normalizeSetupLabel(ov.setupLabel)
+                : undefined;
             }
           }
           return undefined;
@@ -842,7 +851,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             sessions: context.sessions,
             exerciseName: ex.exerciseName,
             pinnedLabel: pinnedFor(ex, index),
-            authoredLabel: legacySetupFromTags(ex.tags),
+            authoredLabel: ex.authoredLabel,
             catalogBasis: catalogBasisFor(ex.exerciseSlug, ex.exerciseName),
           });
           if (resolved.label === ex.setupLabel && resolved.loadBasis === ex.loadBasis) {
@@ -878,7 +887,7 @@ export const useWorkoutStore = create<WorkoutState>()(
                     ...e,
                     exerciseName: next.exerciseName,
                     exerciseSlug: next.exerciseSlug,
-                    tags: [],
+                    authoredLabel: null,
                     setupLabel: resolved.label,
                     loadBasis: resolved.loadBasis,
                     setupTouched: false,
@@ -974,7 +983,8 @@ export const useWorkoutStore = create<WorkoutState>()(
       // v2: DraftExercise gains setupLabel and loadBasis derived from
       // legacy tags (basis from SIDES tags ONLY — never catalog default —
       // so a mid-session reload never doubles an already-logged weight).
-      version: 2,
+      // v3: DraftExercise drops tags and gains authoredLabel lifted from tags.
+      version: 3,
       migrate: (persisted, fromVersion) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const state = persisted as Record<string, unknown>;
@@ -1010,6 +1020,25 @@ export const useWorkoutStore = create<WorkoutState>()(
                 ...ex,
                 setupLabel,
                 loadBasis,
+              };
+            }),
+          };
+        }
+
+        if (fromVersion < 3 && Array.isArray(draft.exercises)) {
+          draft = {
+            ...draft,
+            exercises: draft.exercises.map((rawEx) => {
+              if (!rawEx || typeof rawEx !== 'object') return rawEx;
+              const { tags: rawTags, ...rest } = rawEx as Record<string, unknown>;
+              const tags = Array.isArray(rawTags) ? (rawTags as string[]) : [];
+              const authoredLabel =
+                'authoredLabel' in rest
+                  ? normalizeSetupLabel(rest.authoredLabel as string | null | undefined)
+                  : legacySetupFromTags(tags);
+              return {
+                ...rest,
+                authoredLabel,
               };
             }),
           };

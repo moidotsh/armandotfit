@@ -166,12 +166,12 @@ export default function ProgramScreen() {
       currentName: nameFor(slot.exercise),
       sets: slot.sets,
       reps: slot.reps,
-      tags: slot.suggestedTags,
+      tags: [],
       defaultSlug: def?.exercise ?? '',
       defaultName: def ? nameFor(def.exercise) : '',
       defaultSets: def?.sets ?? slot.sets,
       defaultReps: def?.reps ?? slot.reps,
-      defaultTags: def?.suggestedTags ?? [],
+      defaultTags: [],
       isEdited: key in overrides,
     });
   };

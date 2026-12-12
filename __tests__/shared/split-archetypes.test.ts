@@ -37,7 +37,6 @@ const day = (n: number, title: string, slug: string, slots = 6): LawDay => ({
   title,
   am: Array.from({ length: slots }, () => ({
     exercise: slug,
-    suggestedTags: [],
     sets: [3, 3] as [number, number],
     reps: [8, 10] as [number, number],
   })),
@@ -109,7 +108,7 @@ describe('theme laws fail what they should', () => {
     const days: LawDay[] = PPL_DAYS.map((t, i) => ({
       day: i + 1,
       title: t.title,
-      am: [{ exercise: PICKS[t.title], suggestedTags: [], sets: [3, 3], reps: [8, 10] }],
+      am: [{ exercise: PICKS[t.title], sets: [3, 3], reps: [8, 10] }],
       pm: [],
     }));
     const r = rule(checkThemeLaws(days, PPL_DAYS), 'ab-variety');
@@ -139,8 +138,8 @@ describe('theme laws fail what they should', () => {
       day: 1,
       title: 'Push',
       am: [
-        { exercise: 'push-up', suggestedTags: [], sets: [3, 3], reps: [8, 10] },
-        { exercise: 'push-up', suggestedTags: [], sets: [3, 3], reps: [8, 10] },
+        { exercise: 'push-up', sets: [3, 3], reps: [8, 10] },
+        { exercise: 'push-up', sets: [3, 3], reps: [8, 10] },
       ],
       pm: [],
     };
@@ -220,7 +219,7 @@ describe('the fully-equal laws fail what they should', () => {
   const eqDay = (n: number, slug: string, sets: [number, number] = [3, 3]): LawDay => ({
     day: n,
     title: `Equal Day ${n}`,
-    am: [{ exercise: slug, suggestedTags: [], sets, reps: [10, 12] }],
+    am: [{ exercise: slug, sets, reps: [10, 12] }],
     pm: [],
   });
 
@@ -231,7 +230,7 @@ describe('the fully-equal laws fail what they should', () => {
       pm: [],
     }))];
     // Double chest's volume: a second chest slot.
-    days[0].am.push({ exercise: 'incline-dumbbell-fly', suggestedTags: [], sets: [3, 3], reps: [12, 15] });
+    days[0].am.push({ exercise: 'incline-dumbbell-fly', sets: [3, 3], reps: [12, 15] });
     const r = rule(checkFullyEqualLaws(days), 'equal-volume');
     expect(r.ok).toBe(false);
     expect(r.detail).toContain('(max 6)');
