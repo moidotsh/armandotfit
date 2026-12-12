@@ -129,6 +129,7 @@ export {
   applyDeloadToPlan,
   deriveSetupRecords,
   buildStationCopy,
+  prescribeSlot,
   boardRowLabel,
   type PlanSet,
   type PlanExerciseRow,
@@ -146,5 +147,8 @@ export {
   type StationCopyTodayInput,
   type StationCopyInput,
   type StationCopy,
+  type PrescribeSlotInput,
+  type PrescribeSlotArgs,
+  type SlotPrescription,
   type BoardRowItem,
 } from './setupPlan';

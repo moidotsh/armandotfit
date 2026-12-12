@@ -56,20 +56,23 @@ import {
   MUSCLE_TO_REGION,
 } from '../shared/exercises';
 import {
+  legacySetupFromTags,
   liveDayTitle,
   liveProgramLabel,
   liveRotationLength,
+  liveSlotKey,
+  prescribeSlot,
   resolveLiveSlots,
 } from '../services';
 import { useSplitPreferenceStore, useWorkoutStore, useDeloadStore, useProgramOverrideStore } from '../stores';
 import {
   useDashboardSummary,
   useRecentSessionDetails,
-  useTopSetsByName,
+  useSessionHistory,
   useWeightUnit,
   useActivityLog,
 } from '../hooks';
-import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
+import { joinFacts } from '../utils';
 
 const RECENT_COUNT = 3;
 
@@ -77,7 +80,8 @@ export default function HomeScreen() {
   const { colors } = useAppTheme();
   const summaryQuery = useDashboardSummary();
   const recentQuery = useRecentSessionDetails(5);
-  const topSets = useTopSetsByName();
+  const historyQuery = useSessionHistory();
+  const history = historyQuery.data ?? [];
   const activityQuery = useActivityLog();
   const liveProgram = useSplitPreferenceStore((s) => s.liveProgram);
   const edition = useSplitPreferenceStore((s) => s.edition);
@@ -149,25 +153,44 @@ export default function HomeScreen() {
     ]);
   }, [suggestedSlots]);
 
-  // The prescription rows' figures — the last TOP set per exercise
-  // name (the shared derivation; the same rule that arms the Floor)
-  // joined to the programmed rep range, in display units. A
-  // bodyweight lift (null or 0) carries the range alone, muted —
-  // the load fact is absent and the print says so.
-  const prefillBySlot = useMemo(
+  // The prescription rows — per-setup plan derivation (the same
+  // precedence, load basis, rep ladder, and deload rules that arm
+  // the Floor). Unset setups carry their range alone, muted.
+  const prescriptions = useMemo(
     () =>
-      suggestedSlots.map((slot) => {
+      suggestedSlots.map((slot, i) => {
         const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
         const name = entry?.name ?? slot.exercise;
-        const range = `${slot.reps[0]}–${slot.reps[1]}`;
-        const kg = topSets.map.get(name.toLowerCase())?.weight ?? null;
-        if (kg == null || kg <= 0) return { figure: range, muted: true };
-        return {
-          figure: `${roundDisplayWeight(toDisplayWeight(kg, unit))} × ${range}`,
-          muted: false,
-        };
+        return prescribeSlot({
+          slot: {
+            exerciseSlug: slot.exercise,
+            exerciseName: name,
+            sets: slot.sets,
+            reps: slot.reps,
+            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            overrideKey: liveSlotKey(
+              liveProgram,
+              suggestedDay,
+              suggestedWindow,
+              slot.position ?? i + 1,
+            ),
+          },
+          sessions: history,
+          overrides: programOverrides,
+          unit,
+          deload,
+        });
       }),
-    [suggestedSlots, topSets, unit],
+    [
+      suggestedSlots,
+      liveProgram,
+      suggestedDay,
+      suggestedWindow,
+      history,
+      programOverrides,
+      unit,
+      deload,
+    ],
   );
 
   const header = (
@@ -262,15 +285,34 @@ export default function HomeScreen() {
             suggestedSlots.map((slot, i) => {
               const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
               const name = entry?.name ?? slot.exercise;
+              const rx = prescriptions[i];
+              const a11y = [
+                name,
+                rx.setupLabel,
+                rx.figure,
+                rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
+                rx.reasonText,
+              ]
+                .filter(Boolean)
+                .join(', ');
               return (
-                <RegisterLine
-                  key={slot.exercise + i}
-                  label={name}
-                  figure={prefillBySlot[i].figure}
-                  figureTone={prefillBySlot[i].muted ? 'muted' : 'ink'}
-                  testID={`home-board-row-${i}`}
-                  figureTestID={`home-board-figure-${i}`}
-                />
+                <View key={slot.exercise + i} testID={`home-board-row-${i}`}>
+                  <RegisterLine
+                    label={name}
+                    figure={rx.figure}
+                    figureTone={rx.figureMuted ? 'muted' : 'ink'}
+                    accessibilityLabel={a11y}
+                    figureTestID={`home-board-figure-${i}`}
+                  />
+                  {rx.homeMeta ? (
+                    <Text
+                      style={[styles.stationMeta, { color: colors.textMuted }]}
+                      testID={`home-board-meta-${i}`}
+                    >
+                      {rx.homeMeta}
+                    </Text>
+                  ) : null}
+                </View>
               );
             })
           )}
@@ -405,6 +447,11 @@ const styles = StyleSheet.create({
   registerEmpty: {
     ...theme.typography.mobileMeta,
     paddingVertical: 8,
+  },
+  stationMeta: {
+    ...theme.typography.mobileLedger,
+    marginTop: -6,
+    paddingBottom: 6,
   },
   jumpStack: {
     gap: ROW_GAP / 2,

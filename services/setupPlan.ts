@@ -1,6 +1,6 @@
 // services/setupPlan.ts
-// Pure per-setup list, default resolution, plan replay, record derivation,
-// and Floor copy builders. Imports only ./progressionEngine and ./loadBasis.
+// Pure per-setup list, default resolution, plan replay, slot prescription,
+// record derivation, and Floor copy builders.
 
 import {
   MAX_CLIMBS_PER_WEIGHT,
@@ -12,7 +12,9 @@ import {
   type Rung,
 } from './progressionEngine';
 import {
+  defaultLoadBasis,
   fromTotalLoadKg,
+  isLoadBasisLocked,
   legacyBasisFromTags,
   legacySetupFromTags,
   normalizeLoadBasis,
@@ -22,6 +24,15 @@ import {
   totalLoadKg,
   type LoadBasis,
 } from './loadBasis';
+import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises';
+import type { ProgramSlotOverride, WeightUnit } from '../shared/types';
+import {
+  fromDisplayWeight,
+  joinFacts,
+  roundDisplayWeight,
+  toDisplayWeight,
+  weightStep,
+} from '../utils';
 
 // Existing typographic characters copied verbatim from Floor.tsx,
 // TheLogger.tsx, and progressionEngine.ts so one screen keeps one convention.
@@ -169,6 +180,73 @@ export interface StationCopy {
   kickerTarget: string;
   basisCaption: string;
   tone: PlanTone;
+}
+
+export interface PrescribeSlotInput {
+  /** Catalog slug (e.g. 'lat-pulldown'). */
+  exerciseSlug: string;
+  /** Coarse display name (e.g. 'Lat Pulldown'). */
+  exerciseName: string;
+  /** Programmed set range [min, max]. */
+  sets: readonly [number, number];
+  /** Programmed rep range [min, max]. */
+  reps: readonly [number, number];
+  /** Authored setup label for first use (legacySetupFromTags(slot.suggestedTags)). */
+  authoredLabel?: string | null;
+  /** Optional override map key (liveSlotKey) for looking up a pinned override. */
+  overrideKey?: string;
+}
+
+export interface PrescribeSlotArgs {
+  slot: PrescribeSlotInput;
+  sessions: ReadonlyArray<PlanSession>;
+  overrides?: Readonly<Record<string, ProgramSlotOverride>>;
+  unit: WeightUnit;
+  deload?: boolean;
+  /** Optional timestamp (ms) for buildStationCopy recency tokens; defaults to Date.now(). */
+  nowMs?: number;
+}
+
+export interface SlotPrescription {
+  /** Resolved setup label for this slot (null = plain setup). */
+  setupLabel: string | null;
+  /** How the setup was chosen (pinned, recent, authored, plain). */
+  setupSource: DefaultSetupResolution['source'];
+  /** Resolved load basis for this slot ('total' | 'per-side'). */
+  loadBasis: LoadBasis;
+  /** Today's target weight in display units (rounded), or null when unset. */
+  weightDisplay: number | null;
+  /** Today's target rep range (origin rung when first_time or deload). */
+  range: Rung;
+  /** Underlying plan reason. */
+  reason: PlanReason;
+  /**
+   * Floor-matched progression reason text for Home rows:
+   * - reps_climbed -> 'REPS UP (WAS 8–10)'
+   * - weight_up    -> 'WEIGHT UP (+5 LB)'
+   * - reps_dropped -> 'REPS DOWN (WAS 10–12)'
+   * - weight_down  -> 'WEIGHT DOWN (-5 LB)'
+   * - holding / first_time / deload -> null
+   */
+  reasonText: string | null;
+  /**
+   * Formatted target figure for Home and split-picker rows:
+   * - Loaded normal:  '300 × 10–12'
+   * - Loaded deload:  '300 × 8'
+   * - Unset normal:   '8–10'
+   * - Unset deload:   '8'
+   */
+  figure: string;
+  /** True when no working load exists (weight is null or 0). */
+  figureMuted: boolean;
+  /** Muted metadata line for Home (setup label, per-side basis, reason words). */
+  homeMeta: string | null;
+  /** Muted metadata line for the split picker (setup label when non-plain). */
+  pickerMeta: string | null;
+  /** Full underlying PlanResult (with deload applied). */
+  plan: PlanResult;
+  /** Full Floor copy lines from buildStationCopy. */
+  copy: StationCopy;
 }
 
 // ── Row accessors ───────────────────────────────────────────────────────
@@ -667,6 +745,30 @@ function toneForReason(reason: PlanReason): PlanTone {
   return 'muted';
 }
 
+function formatProgressionReason(
+  reason: PlanReason,
+  prevRange: Rung | null,
+  stepDisplay: string,
+  unit: WeightUnit,
+): string | null {
+  const unitUpper = unit.toUpperCase();
+  const prevRangeToken = prevRange ? rangeLabel(prevRange) : null;
+  switch (reason) {
+    case 'reps_climbed':
+      return prevRangeToken ? `REPS UP (WAS ${prevRangeToken})` : 'REPS UP';
+    case 'weight_up':
+      return `WEIGHT UP (+${stepDisplay} ${unitUpper})`;
+    case 'reps_dropped':
+      return prevRangeToken ? `REPS DOWN (WAS ${prevRangeToken})` : 'REPS DOWN';
+    case 'weight_down':
+      return `WEIGHT DOWN (-${stepDisplay} ${unitUpper})`;
+    case 'holding':
+    case 'first_time':
+    case 'deload':
+      return null;
+  }
+}
+
 export function buildStationCopy(input: StationCopyInput): StationCopy {
   const setupLine = normalizeSetupLabel(input.setupLabel);
   const unitUpper = input.unit.toUpperCase();
@@ -680,9 +782,12 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
 
   const weightToken = input.today.weightDisplay ?? '-';
   const rangeToken = rangeLabel(input.today.range);
-  const prevRangeToken = input.today.prevRange
-    ? rangeLabel(input.today.prevRange)
-    : null;
+  const progressionReason = formatProgressionReason(
+    input.today.reason,
+    input.today.prevRange,
+    input.stepDisplay,
+    input.unit,
+  );
 
   const prefix = input.planPrefix ?? 'PLAN';
   let planLine: string;
@@ -690,23 +795,19 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
 
   switch (input.today.reason) {
     case 'reps_climbed':
-      planLine = prevRangeToken
-        ? `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP (WAS ${prevRangeToken})`
-        : `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
       kickerTarget = `TGT ${rangeToken} (REPS UP)`;
       break;
     case 'weight_up':
-      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT UP (+${input.stepDisplay} ${unitUpper})`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
       kickerTarget = `TGT ${rangeToken} (WEIGHT +${input.stepDisplay} ${unitUpper})`;
       break;
     case 'reps_dropped':
-      planLine = prevRangeToken
-        ? `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN (WAS ${prevRangeToken})`
-        : `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
       kickerTarget = `TGT ${rangeToken} (REPS DOWN)`;
       break;
     case 'weight_down':
-      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT DOWN (-${input.stepDisplay} ${unitUpper})`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
       kickerTarget = `TGT ${rangeToken} (WEIGHT -${input.stepDisplay} ${unitUpper})`;
       break;
     case 'holding':
@@ -732,6 +833,145 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
     kickerTarget,
     basisCaption,
     tone,
+  };
+}
+
+// ── Slot prescription (Home + split picker) ─────────────────────────────
+
+function resolveCatalogEntry(exerciseSlug: string, exerciseName: string) {
+  return (
+    (exerciseSlug ? SYSTEM_EXERCISES_BY_SLUG[exerciseSlug] : undefined) ??
+    SYSTEM_EXERCISES.find(
+      (e) => e.name.toLowerCase() === exerciseName.trim().toLowerCase(),
+    )
+  );
+}
+
+/**
+ * Pure per-setup prescription for one program slot (D1–D6).
+ * Uses the exact same setup/basis precedence and plan replay as the Floor:
+ * pinned override -> movement's most recent setup -> authored label -> plain,
+ * with basis inherited from the setup's most recent row before catalog default
+ * (barbell locked to total; single-implement dumbbells default to total).
+ */
+export function prescribeSlot(args: PrescribeSlotArgs): SlotPrescription {
+  const { slot, sessions, overrides, unit, deload = false, nowMs = Date.now() } = args;
+
+  const ov =
+    slot.overrideKey && overrides ? overrides[slot.overrideKey] : undefined;
+  const pinnedLabel =
+    ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+
+  const catalog = resolveCatalogEntry(slot.exerciseSlug, slot.exerciseName);
+  const modality = catalog?.modality ?? '';
+  const catalogBasis = defaultLoadBasis({
+    slug: catalog?.slug ?? slot.exerciseSlug,
+    name: catalog?.name ?? slot.exerciseName,
+    modality,
+  });
+
+  const resolved = resolveDefaultSetup({
+    sessions,
+    exerciseName: slot.exerciseName,
+    pinnedLabel,
+    authoredLabel: slot.authoredLabel,
+    catalogBasis,
+  });
+
+  const loadBasis: LoadBasis = isLoadBasisLocked(modality)
+    ? 'total'
+    : resolved.loadBasis;
+
+  const stepDisplayNum = weightStep(unit);
+  const stepDisplay = String(stepDisplayNum);
+  const stepKg = fromDisplayWeight(stepDisplayNum, unit);
+  const originRange: readonly [number, number] = slot.reps;
+  const targetSets =
+    slot.sets[1] > 0 ? slot.sets[1] : slot.sets[0] > 0 ? slot.sets[0] : null;
+
+  const rawPlan = derivePlan({
+    sessions,
+    exerciseName: slot.exerciseName,
+    setupLabel: resolved.label,
+    loadBasis,
+    originRange,
+    stepKg,
+    deload,
+  });
+  const plan = applyDeloadToPlan(rawPlan, originRange, deload);
+
+  const weightDisplay =
+    plan.today.weightKg == null
+      ? null
+      : roundDisplayWeight(toDisplayWeight(plan.today.weightKg, unit));
+  const lastWeightDisplay =
+    plan.last == null || plan.last.weightKg == null
+      ? null
+      : String(roundDisplayWeight(toDisplayWeight(plan.last.weightKg, unit)));
+
+  const copy = buildStationCopy({
+    setupLabel: resolved.label,
+    last: plan.last
+      ? {
+          weightDisplay: lastWeightDisplay ?? '-',
+          reps: plan.last.reps,
+          range: plan.last.range,
+          rating: plan.last.rating,
+          at: plan.last.at,
+        }
+      : null,
+    today: {
+      weightDisplay: weightDisplay == null ? null : String(weightDisplay),
+      range: plan.today.range,
+      reason: plan.today.reason,
+      prevRange: plan.today.prevRange,
+    },
+    stepDisplay,
+    unit,
+    targetSets,
+    loadBasis,
+    nowMs,
+  });
+
+  const reasonText = formatProgressionReason(
+    plan.today.reason,
+    plan.today.prevRange,
+    stepDisplay,
+    unit,
+  );
+
+  const rangeText =
+    plan.today.reason === 'deload'
+      ? String(plan.today.range[0])
+      : rangeLabel(plan.today.range);
+  const hasLoad = plan.today.weightKg != null && plan.today.weightKg > 0;
+  const figure = hasLoad
+    ? `${weightDisplay} ${COPY_MULTIPLY} ${rangeText}`
+    : rangeText;
+  const figureMuted = !hasLoad;
+
+  const homeMetaJoined = joinFacts([
+    resolved.label,
+    loadBasis === 'per-side' ? copy.basisCaption : null,
+    reasonText,
+  ]);
+  const homeMeta = homeMetaJoined.length > 0 ? homeMetaJoined : null;
+  const pickerMeta = resolved.label;
+
+  return {
+    setupLabel: resolved.label,
+    setupSource: resolved.source,
+    loadBasis,
+    weightDisplay,
+    range: plan.today.range,
+    reason: plan.today.reason,
+    reasonText,
+    figure,
+    figureMuted,
+    homeMeta,
+    pickerMeta,
+    plan,
+    copy,
   };
 }
 

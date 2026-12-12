@@ -15,6 +15,8 @@ import {
   applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
+  legacySetupFromTags,
+  prescribeSlot,
   rangeLabel,
   resolveDefaultSetup,
   rowLoadBasis,
@@ -30,6 +32,7 @@ import {
   type StationCopyInput,
 } from '../../services';
 import {
+  FACT_JOIN,
   fromDisplayWeight,
   roundDisplayWeight,
   toDisplayWeight,
@@ -1748,5 +1751,421 @@ describe('boardRowLabel - session board duplicate movement disambiguation', () =
     expect(boardRowLabel(blocks, 0)).toBe(`Lat Pulldown ${DOT} ${longSetup}`);
     expect(boardRowLabel(blocks, 0).includes('...')).toBe(false);
     expect(boardRowLabel(blocks, 0).includes('\u2026')).toBe(false);
+  });
+});
+
+describe('prescribeSlot - Home and split picker per-setup prescriptions', () => {
+  const X = COPY_MULTIPLY;
+  const R = COPY_RANGE_DASH;
+  const NOW_MS = Date.parse('2026-12-12T12:00:00Z');
+
+  const latSlot = {
+    exerciseSlug: 'lat-pulldown',
+    exerciseName: 'Lat Pulldown',
+    sets: [3, 3] as const,
+    reps: [8, 10] as const,
+    authoredLabel: legacySetupFromTags(['lat-bar']),
+    overrideKey: 'twoADay:2:am:1',
+  };
+
+  it('(a) prescribes two different answers for 300 lb at "dual pulley" (rated light) and 120 lb at "single pulley"', () => {
+    const sessions: PlanSession[] = [
+      makeSession('2026-12-08T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'single pulley',
+          loadBasis: 'total',
+          rating: 'right',
+          sets: [{ weight: fromDisplayWeight(120, 'lb'), reps: 9 }],
+        },
+      ]),
+      makeSession('2026-12-10T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+        },
+      ]),
+    ];
+
+    // Most recent setup is "dual pulley" (300 lb rated light -> reps climbed 8–10 to 10–12).
+    const dualRx = prescribeSlot({
+      slot: latSlot,
+      sessions,
+      unit: 'lb',
+      deload: false,
+      nowMs: NOW_MS,
+    });
+
+    expect(dualRx.setupLabel).toBe('dual pulley');
+    expect(dualRx.setupSource).toBe('recent');
+    expect(dualRx.loadBasis).toBe('total');
+    expect(dualRx.weightDisplay).toBe(300);
+    expect(dualRx.range).toEqual([10, 12]);
+    expect(dualRx.reason).toBe('reps_climbed');
+    expect(dualRx.reasonText).toBe(`REPS UP (WAS 8${R}10)`);
+    expect(dualRx.figure).toBe(`300 ${X} 10${R}12`);
+    expect(dualRx.figureMuted).toBe(false);
+    expect(dualRx.homeMeta).toBe(`dual pulley${FACT_JOIN}REPS UP (WAS 8${R}10)`);
+    expect(dualRx.pickerMeta).toBe('dual pulley');
+    expect(dualRx.copy.planLine).toBe(`PLAN 300${X}10${R}12, REPS UP (WAS 8${R}10)`);
+
+    // When "single pulley" is the active station (e.g. pinned or most recent), it reads 120 lb holding 8–10.
+    const singleRx = prescribeSlot({
+      slot: latSlot,
+      sessions,
+      overrides: { 'twoADay:2:am:1': { tags: ['single-pulley'] } },
+      unit: 'lb',
+      deload: false,
+      nowMs: NOW_MS,
+    });
+
+    expect(singleRx.setupLabel).toBe('single pulley');
+    expect(singleRx.setupSource).toBe('pinned');
+    expect(singleRx.loadBasis).toBe('total');
+    expect(singleRx.weightDisplay).toBe(120);
+    expect(singleRx.range).toEqual([8, 10]);
+    expect(singleRx.reason).toBe('holding');
+    expect(singleRx.reasonText).toBeNull();
+    expect(singleRx.figure).toBe(`120 ${X} 8${R}10`);
+    expect(singleRx.figureMuted).toBe(false);
+    expect(singleRx.homeMeta).toBe('single pulley');
+    expect(singleRx.pickerMeta).toBe('single pulley');
+    expect(singleRx.copy.planLine).toBe(`PLAN 120${X}8${R}10, HOLDING`);
+  });
+
+  it('(b) lets a pinned override win over more recent movement history (including pinning plain)', () => {
+    const sessions: PlanSession[] = [
+      makeSession('2026-12-06T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'single pulley',
+          loadBasis: 'total',
+          rating: 'right',
+          sets: [{ weight: fromDisplayWeight(120, 'lb'), reps: 9 }],
+        },
+      ]),
+      makeSession('2026-12-10T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+        },
+      ]),
+    ];
+
+    const pinnedSingle = prescribeSlot({
+      slot: latSlot,
+      sessions,
+      overrides: { 'twoADay:2:am:1': { tags: ['single-pulley'] } },
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(pinnedSingle.setupLabel).toBe('single pulley');
+    expect(pinnedSingle.setupSource).toBe('pinned');
+    expect(pinnedSingle.weightDisplay).toBe(120);
+    expect(pinnedSingle.figure).toBe(`120 ${X} 8${R}10`);
+
+    // Pinning empty tags pins the plain setup (null), winning over labelled history.
+    const pinnedPlain = prescribeSlot({
+      slot: latSlot,
+      sessions,
+      overrides: { 'twoADay:2:am:1': { tags: [] } },
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(pinnedPlain.setupLabel).toBeNull();
+    expect(pinnedPlain.setupSource).toBe('pinned');
+    expect(pinnedPlain.weightDisplay).toBeNull();
+    expect(pinnedPlain.figure).toBe(`8${R}10`);
+    expect(pinnedPlain.figureMuted).toBe(true);
+    expect(pinnedPlain.homeMeta).toBeNull();
+    expect(pinnedPlain.pickerMeta).toBeNull();
+  });
+
+  it('(c) returns unset figure on first time at a setup while the movement has history at another setup', () => {
+    const sessions: PlanSession[] = [
+      makeSession('2026-12-10T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+        },
+      ]),
+    ];
+
+    const firstTimeAtOtherSetup = prescribeSlot({
+      slot: latSlot,
+      sessions,
+      overrides: { 'twoADay:2:am:1': { tags: ['far-column'] } },
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+
+    expect(firstTimeAtOtherSetup.setupLabel).toBe('far column');
+    expect(firstTimeAtOtherSetup.setupSource).toBe('pinned');
+    expect(firstTimeAtOtherSetup.weightDisplay).toBeNull();
+    expect(firstTimeAtOtherSetup.range).toEqual([8, 10]);
+    expect(firstTimeAtOtherSetup.reason).toBe('first_time');
+    expect(firstTimeAtOtherSetup.reasonText).toBeNull();
+    expect(firstTimeAtOtherSetup.figure).toBe(`8${R}10`);
+    expect(firstTimeAtOtherSetup.figureMuted).toBe(true);
+    expect(firstTimeAtOtherSetup.homeMeta).toBe('far column');
+    expect(firstTimeAtOtherSetup.pickerMeta).toBe('far column');
+    expect(firstTimeAtOtherSetup.copy.planLine).toBe(`PLAN 3${X}8${R}10, FIRST TIME`);
+  });
+
+  it('(d) derives a per-side basis and per-side figure from a legacy per-arm row (and respects catalog basis defaults)', () => {
+    const legacySessions: PlanSession[] = [
+      makeSession('2026-11-15T10:00:00Z', [
+        {
+          exerciseName: 'Cable Lateral Raise',
+          tags: ['single-pulley', 'per-arm'],
+          rating: 'right',
+          sets: [{ weight: fromDisplayWeight(20, 'lb'), reps: 12 }],
+        },
+      ]),
+    ];
+
+    // Cable catalog default is 'total', but the setup's legacy per-arm row wins.
+    const cablePerArm = prescribeSlot({
+      slot: {
+        exerciseSlug: 'cable-lateral-raise',
+        exerciseName: 'Cable Lateral Raise',
+        sets: [3, 3],
+        reps: [10, 12],
+        authoredLabel: null,
+      },
+      sessions: legacySessions,
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+
+    expect(cablePerArm.setupLabel).toBe('single pulley');
+    expect(cablePerArm.loadBasis).toBe('per-side');
+    expect(cablePerArm.weightDisplay).toBe(20);
+    expect(cablePerArm.figure).toBe(`20 ${X} 10${R}12`);
+    expect(cablePerArm.figure.includes('s')).toBe(false);
+    expect(cablePerArm.copy.basisCaption).toBe('lb per side');
+    expect(cablePerArm.homeMeta).toBe(`single pulley${FACT_JOIN}lb per side`);
+    expect(cablePerArm.pickerMeta).toBe('single pulley');
+
+    // Catalog basis defaults on first use: barbell = total, single-implement dumbbell = total, pair dumbbell = per-side.
+    const barbellRx = prescribeSlot({
+      slot: {
+        exerciseSlug: 'incline-barbell-press',
+        exerciseName: 'Incline Barbell Press',
+        sets: [3, 3],
+        reps: [6, 8],
+        authoredLabel: null,
+      },
+      sessions: [],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(barbellRx.loadBasis).toBe('total');
+    expect(barbellRx.homeMeta).toBeNull();
+
+    const gobletRx = prescribeSlot({
+      slot: {
+        exerciseSlug: 'plie-dumbbell-squat',
+        exerciseName: 'Plie Dumbbell Squat',
+        sets: [3, 3],
+        reps: [8, 10],
+        authoredLabel: null,
+      },
+      sessions: [],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(gobletRx.loadBasis).toBe('total');
+    expect(gobletRx.homeMeta).toBeNull();
+
+    const dbCurlRx = prescribeSlot({
+      slot: {
+        exerciseSlug: 'dumbbell-curl',
+        exerciseName: 'Dumbbell Curl',
+        sets: [3, 3],
+        reps: [8, 10],
+        authoredLabel: null,
+      },
+      sessions: [],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(dbCurlRx.loadBasis).toBe('per-side');
+    expect(dbCurlRx.copy.basisCaption).toBe('lb per side');
+    expect(dbCurlRx.homeMeta).toBe('lb per side');
+  });
+
+  it('(e) shows the origin range low end during a deload week (loaded and unset)', () => {
+    const threeLights: PlanSession[] = [
+      makeSession('2026-12-06T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+        },
+      ]),
+      makeSession('2026-12-08T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 12 }],
+        },
+      ]),
+      makeSession('2026-12-10T10:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 15 }],
+        },
+      ]),
+    ];
+
+    const deloadLoaded = prescribeSlot({
+      slot: latSlot,
+      sessions: threeLights,
+      unit: 'lb',
+      deload: true,
+      nowMs: NOW_MS,
+    });
+
+    expect(deloadLoaded.reason).toBe('deload');
+    expect(deloadLoaded.reasonText).toBeNull();
+    expect(deloadLoaded.weightDisplay).toBe(300); // weight bump suppressed on deload
+    expect(deloadLoaded.range).toEqual([8, 10]);
+    expect(deloadLoaded.figure).toBe(`300 ${X} 8`);
+    expect(deloadLoaded.figureMuted).toBe(false);
+    expect(deloadLoaded.homeMeta).toBe('dual pulley');
+    expect(deloadLoaded.pickerMeta).toBe('dual pulley');
+    expect(deloadLoaded.copy.planLine).toBe(`PLAN 300${X}8, DELOAD`);
+
+    const deloadUnset = prescribeSlot({
+      slot: { ...latSlot, authoredLabel: null },
+      sessions: [],
+      unit: 'lb',
+      deload: true,
+      nowMs: NOW_MS,
+    });
+
+    expect(deloadUnset.reason).toBe('deload');
+    expect(deloadUnset.weightDisplay).toBeNull();
+    expect(deloadUnset.figure).toBe('8');
+    expect(deloadUnset.figureMuted).toBe(true);
+  });
+
+  it('(f) produces all four progression reason strings and stays silent for holding and first_time', () => {
+    const w300 = fromDisplayWeight(300, 'lb');
+    const makeRow = (rating: string | null, reps: number): PlanExerciseRow => ({
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      rating,
+      sets: [{ weight: w300, reps }],
+    });
+
+    // 1. reps_climbed -> REPS UP (WAS 8–10)
+    const repsUp = prescribeSlot({
+      slot: latSlot,
+      sessions: [makeSession('2026-12-10T10:00:00Z', [makeRow('light', 10)])],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(repsUp.reason).toBe('reps_climbed');
+    expect(repsUp.reasonText).toBe(`REPS UP (WAS 8${R}10)`);
+    expect(repsUp.figure).toBe(`300 ${X} 10${R}12`);
+
+    // 2. weight_up -> WEIGHT UP (+5 LB)
+    const weightUp = prescribeSlot({
+      slot: latSlot,
+      sessions: [
+        makeSession('2026-12-06T10:00:00Z', [makeRow('light', 10)]),
+        makeSession('2026-12-08T10:00:00Z', [makeRow('light', 12)]),
+        makeSession('2026-12-10T10:00:00Z', [makeRow('light', 15)]),
+      ],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(weightUp.reason).toBe('weight_up');
+    expect(weightUp.reasonText).toBe('WEIGHT UP (+5 LB)');
+    expect(weightUp.figure).toBe(`305 ${X} 8${R}10`);
+
+    // 3. reps_dropped -> REPS DOWN (WAS 10–12)
+    const repsDown = prescribeSlot({
+      slot: latSlot,
+      sessions: [
+        makeSession('2026-12-08T10:00:00Z', [makeRow('light', 10)]),
+        makeSession('2026-12-10T10:00:00Z', [makeRow('heavy', 9)]),
+      ],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(repsDown.reason).toBe('reps_dropped');
+    expect(repsDown.reasonText).toBe(`REPS DOWN (WAS 10${R}12)`);
+    expect(repsDown.figure).toBe(`300 ${X} 8${R}10`);
+
+    // 4. weight_down -> WEIGHT DOWN (-5 LB)
+    const weightDown = prescribeSlot({
+      slot: latSlot,
+      sessions: [makeSession('2026-12-10T10:00:00Z', [makeRow('heavy', 7)])],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(weightDown.reason).toBe('weight_down');
+    expect(weightDown.reasonText).toBe('WEIGHT DOWN (-5 LB)');
+    expect(weightDown.figure).toBe(`295 ${X} 8${R}10`);
+
+    // 5. holding (silent)
+    const holding = prescribeSlot({
+      slot: latSlot,
+      sessions: [makeSession('2026-12-10T10:00:00Z', [makeRow('right', 9)])],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(holding.reason).toBe('holding');
+    expect(holding.reasonText).toBeNull();
+    expect(holding.homeMeta).toBe('dual pulley');
+
+    // 6. first_time (silent)
+    const firstTime = prescribeSlot({
+      slot: { ...latSlot, authoredLabel: null },
+      sessions: [],
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(firstTime.reason).toBe('first_time');
+    expect(firstTime.reasonText).toBeNull();
+    expect(firstTime.homeMeta).toBeNull();
+
+    // Copy law invariant across every generated string: no EARNED, no bare UP/DOWN.
+    const allStrings = [repsUp, weightUp, repsDown, weightDown, holding, firstTime]
+      .flatMap((rx) => [
+        rx.figure,
+        rx.reasonText,
+        rx.homeMeta,
+        rx.pickerMeta,
+        rx.copy.planLine,
+        rx.copy.kickerTarget,
+      ])
+      .filter((s): s is string => typeof s === 'string');
+
+    for (const s of allStrings) {
+      expect(/\bearned\b/i.test(s), `Retired word EARNED in "${s}"`).toBe(false);
+      expect(s.endsWith('(UP)'), `Bare (UP) in "${s}"`).toBe(false);
+      expect(s.endsWith('(DOWN)'), `Bare (DOWN) in "${s}"`).toBe(false);
+    }
   });
 });

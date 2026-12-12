@@ -36,13 +36,22 @@ import {
 import { BoardShell, BoardHead, RegisterLine } from '../components/composed';
 import { useAppTheme } from '../context';
 import { navigateToWorkoutDetail, replaceWithRegister, replaceWithWorkoutDetail, safeGoBack } from '../navigation';
-import { useProfile, useRecentWorkouts, useTopSetsByName, useWeightUnit } from '../hooks';
-import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
-import { useWorkoutStore, useSplitPreferenceStore, useProgramOverrideStore, useAuthStore } from '../stores';
+import { useProfile, useRecentWorkouts, useSessionHistory, useWeightUnit } from '../hooks';
+import { joinFacts } from '../utils';
 import {
+  useWorkoutStore,
+  useSplitPreferenceStore,
+  useProgramOverrideStore,
+  useDeloadStore,
+  useAuthStore,
+} from '../stores';
+import {
+  legacySetupFromTags,
   liveDayTitle,
   liveProgramLabel,
   liveRotationLength,
+  liveSlotKey,
+  prescribeSlot,
   programWindows,
   resolveLiveSlots,
 } from '../services';
@@ -89,7 +98,9 @@ export default function SplitSelectionScreen() {
   // picker renders immediately on mount.
   const profileQuery = useProfile();
   const recentQuery = useRecentWorkouts(1);
-  const topSets = useTopSetsByName();
+  const historyQuery = useSessionHistory();
+  const history = historyQuery.data ?? [];
+  const deload = useDeloadStore((s) => s.active);
   const unit = useWeightUnit();
 
   const restDays = profileQuery.data?.restDays ?? [];
@@ -115,9 +126,13 @@ export default function SplitSelectionScreen() {
   // seeded Split Lab board runs as-is (the RUNNING row below points at
   // THE PROGRAM to change it).
   const isEditionLive = liveProgram.kind === 'edition';
-  const pickProgram: LiveProgram = isEditionLive
-    ? { kind: 'edition', split: splitChoice as PreferredSplit }
-    : liveProgram;
+  const pickProgram: LiveProgram = useMemo(
+    () =>
+      isEditionLive
+        ? { kind: 'edition', split: splitChoice as PreferredSplit }
+        : liveProgram,
+    [isEditionLive, splitChoice, liveProgram],
+  );
   const isTwoWindow = programWindows(pickProgram).length === 2;
 
   // The suggested day: today's logged day sticks (AM then PM share it);
@@ -165,23 +180,41 @@ export default function SplitSelectionScreen() {
 
   // Preview the day's slots with standing substitutions applied — the
   // live resolver, one truth for editions, starters, and boards.
-  const previewSlots = resolveLiveSlots(pickProgram, draftDay, session, programOverrides, edition);
-  // The preview register's figures — the shared top-set derivation
-  // joined to the programmed rep range, in display units (the same
-  // prescription grammar as home's day register: one language,
-  // stated twice where the pick needs its feedback); a bodyweight
-  // lift carries the range alone, muted.
-  const previewPrefills = previewSlots.map((slot) => {
-    const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
-    const name = entry?.name ?? slot.exercise;
-    const range = `${slot.reps[0]}–${slot.reps[1]}`;
-    const kg = topSets.map.get(name.toLowerCase())?.weight ?? null;
-    if (kg == null || kg <= 0) return { figure: range, muted: true };
-    return {
-      figure: `${roundDisplayWeight(toDisplayWeight(kg, unit))} × ${range}`,
-      muted: false,
-    };
-  });
+  const previewSlots = useMemo(
+    () => resolveLiveSlots(pickProgram, draftDay, session, programOverrides, edition),
+    [pickProgram, draftDay, session, programOverrides, edition],
+  );
+  // The preview register's prescriptions — the same per-setup plan
+  // derivation as Home and the Floor (one language, stated twice
+  // where the pick needs its feedback); unset setups carry the range
+  // alone, muted.
+  const previewPrescriptions = useMemo(
+    () =>
+      previewSlots.map((slot, i) => {
+        const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
+        const name = entry?.name ?? slot.exercise;
+        return prescribeSlot({
+          slot: {
+            exerciseSlug: slot.exercise,
+            exerciseName: name,
+            sets: slot.sets,
+            reps: slot.reps,
+            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            overrideKey: liveSlotKey(
+              pickProgram,
+              draftDay,
+              session,
+              slot.position ?? i + 1,
+            ),
+          },
+          sessions: history,
+          overrides: programOverrides,
+          unit,
+          deload,
+        });
+      }),
+    [previewSlots, pickProgram, draftDay, session, history, programOverrides, unit, deload],
+  );
   // The day's targets — the distinct primary muscle groups across the
   // preview slots, in slot order (metadata as structure, computed at
   // read from the catalog).
@@ -355,15 +388,33 @@ export default function SplitSelectionScreen() {
             {previewSlots.map((slot, i) => {
               const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
               const name = entry?.name ?? slot.exercise;
+              const rx = previewPrescriptions[i];
+              const a11y = [
+                name,
+                rx.setupLabel,
+                rx.figure,
+                rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
+              ]
+                .filter(Boolean)
+                .join(', ');
               return (
-                <RegisterLine
-                  key={slot.exercise + i}
-                  label={name}
-                  figure={previewPrefills[i].figure}
-                  figureTone={previewPrefills[i].muted ? 'muted' : 'ink'}
-                  testID={`funnel-row-${i}`}
-                  figureTestID={`funnel-figure-${i}`}
-                />
+                <View key={slot.exercise + i} testID={`funnel-row-${i}`}>
+                  <RegisterLine
+                    label={name}
+                    figure={rx.figure}
+                    figureTone={rx.figureMuted ? 'muted' : 'ink'}
+                    accessibilityLabel={a11y}
+                    figureTestID={`funnel-figure-${i}`}
+                  />
+                  {rx.pickerMeta ? (
+                    <Text
+                      style={[styles.stationMeta, { color: colors.textMuted }]}
+                      testID={`funnel-meta-${i}`}
+                    >
+                      {rx.pickerMeta}
+                    </Text>
+                  ) : null}
+                </View>
               );
             })}
           </View>
@@ -445,4 +496,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   emptyText: { ...theme.typography.mobileMeta, marginTop: 4 },
+  stationMeta: {
+    ...theme.typography.mobileLedger,
+    marginTop: -6,
+    paddingBottom: 4,
+  },
 });
