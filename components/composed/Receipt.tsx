@@ -511,14 +511,13 @@ export function Receipt({ id }: ReceiptProps) {
                       styles.subHeadTags,
                       { color: colors.textMuted },
                     ]}
-                    numberOfLines={1}
                     testID={`receipt-setup-${ex.id}`}
                   >
                     {block.setupLabel ?? ''}
                   </Text>
                   {hasBw ? (
                     <Text
-                      style={[styles.tagsLine, { color: colors.brandText }]}
+                      style={[styles.tagsLine, styles.subHeadBw, { color: colors.brandText }]}
                       numberOfLines={1}
                       testID={`receipt-bw-decl-${ex.id}`}
                     >
@@ -772,7 +771,8 @@ const styles = StyleSheet.create({
     ...INTERVAL.fact,
   },
   // The exercise register's head: the name left, tags whisper right.
-  subHeadTags: { flex: 1 },
+  subHeadTags: { flex: 1, minWidth: 0 },
+  subHeadBw: { flexShrink: 0 },
   receiptSubHead: {
     flexDirection: 'row',
     alignItems: 'baseline',

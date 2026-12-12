@@ -24,6 +24,11 @@ export interface RegisterLineProps {
   /** A muted-text prefix inside the label (the tag acronym). */
   labelMuted?: string;
   /**
+   * Optional second line under the name (e.g. a setup label) — muted
+   * ink, mobileLedger, wrapping freely and never clamped.
+   */
+  sublabel?: string | null;
+  /**
    * A quantity leading the name (a date, an ordinal) — renders as its
    * own mono node so the date stops riding the word face; the name
    * itself stays Space Grotesk (thesis §3.3: words in the word face).
@@ -52,6 +57,7 @@ export interface RegisterLineProps {
 export function RegisterLine({
   label,
   labelMuted,
+  sublabel = null,
   monoPrefix = null,
   monoLabel = false,
   figure = null,
@@ -81,8 +87,9 @@ export function RegisterLine({
       : muted || figureTone === 'muted'
         ? colors.textMuted
         : colors.text;
+  const hasSublabel = Boolean(sublabel);
 
-  const body = (
+  const topRow = (
     <View style={styles.row}>
       {monoPrefix != null ? (
         <Text style={[styles.labelMonoPrefix, { color: colors.textMuted }]} numberOfLines={1}>
@@ -112,6 +119,17 @@ export function RegisterLine({
         </Text>
       ) : null}
     </View>
+  );
+
+  const body = hasSublabel ? (
+    <View style={styles.withSublabel}>
+      {topRow}
+      <Text style={[styles.sublabel, { color: colors.textMuted }]}>
+        {sublabel}
+      </Text>
+    </View>
+  ) : (
+    topRow
   );
 
   if (!onPress) {
@@ -151,10 +169,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 16,
   },
+  withSublabel: {
+    paddingVertical: 6,
+  },
+  sublabel: {
+    ...theme.typography.mobileLedger,
+    marginTop: 2,
+  },
   label: {
     ...theme.typography.mobileItemTitle,
     flexShrink: 1,
     flexGrow: 1,
+    minWidth: 0,
   },
   // A label that is itself a quantity (an ordinal, a date) rides the
   // mono face — every quantity is mono (thesis §3.3).
@@ -163,6 +189,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     flexShrink: 1,
     flexGrow: 1,
+    minWidth: 0,
   },
   // The quantity PREFIX (a date leading a name) — figure rank, mono
   // face, never shrunk out of its print.

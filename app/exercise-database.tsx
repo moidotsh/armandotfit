@@ -274,7 +274,6 @@ export default function ExerciseDatabaseScreen() {
                   {caption ? (
                     <Text
                       style={[styles.numberCaption, { color: colors.textMuted }]}
-                      numberOfLines={1}
                       testID={`library-number-caption-${item.slug}`}
                     >
                       {caption}

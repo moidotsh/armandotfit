@@ -29,7 +29,7 @@ import {
   MUSCLE_GROUPS,
   PLAIN_SETUP_LABEL,
 } from '../services';
-import { addDays, toDisplayWeight, roundDisplayWeight } from '../utils';
+import { addDays, joinFacts, toDisplayWeight, roundDisplayWeight } from '../utils';
 import { navigateToExerciseDetail } from '../navigation';
 import { SYSTEM_EXERCISES, MUSCLE_DISPLAY_NAMES } from '../shared/exercises';
 import { BLOCK_GAP, INTERVAL, theme, PAGE_GUTTER } from '../constants';
@@ -271,7 +271,7 @@ export default function AnalyticsScreen() {
                   >
                     <RegisterLine
                       label={lift.name}
-                      labelMuted={lift.setupLabel ?? undefined}
+                      sublabel={lift.setupLabel}
                       figure={`${first} → ${last} · ${pct >= 0 ? '+' : ''}${pct}%`}
                       onPress={lift.slug ? () => navigateToExerciseDetail(lift.slug!) : undefined}
                       accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''}: top set ${first} to ${last} ${unitAria}, ${pct >= 0 ? '+' : ''}${pct} percent over ${lift.sessions} sessions`}
@@ -304,7 +304,8 @@ export default function AnalyticsScreen() {
                 return (
                   <View testID="analytics-volume">
                     <RegisterLine
-                      label={`tonnage per week · ${volumeWeeks.length} weeks`}
+                      label="tonnage"
+                      sublabel={joinFacts(['per week', `${volumeWeeks.length} weeks`])}
                       figure={`${first} → ${last} · ${pct >= 0 ? '+' : ''}${pct}%`}
                       figureTone="muted"
                       accessibilityLabel={`Weekly volume: ${first} to ${last} ${unit} across ${volumeWeeks.length} weeks, ${pct >= 0 ? '+' : ''}${pct} percent`}

@@ -288,7 +288,7 @@ export default function ExerciseDetailScreen() {
                   figureTone="muted"
                   testID="entry-last-line"
                 />
-                <Text style={[styles.typeLine, { color: colors.textMuted }]} numberOfLines={1}>
+                <Text style={[styles.typeLine, { color: colors.textMuted }]} testID="entry-last-caption">
                   {joinFacts([
                     lastTime.setupLabel,
                     lastTime.loadBasis === 'per-side' ? `${unit} per side` : null,

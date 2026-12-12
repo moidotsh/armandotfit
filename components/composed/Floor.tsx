@@ -61,11 +61,13 @@ import {
   deriveSetupRecords,
   buildStationCopy,
   boardRowLabel,
+  COPY_MIDDOT,
   convertLoadForBasis,
   setupKey,
   totalLoadKg,
   currentStationIndex,
   RATING_GLYPH,
+  type BoardRowItem,
   type LoadBasis,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
@@ -97,6 +99,21 @@ import { NextStation } from './NextStation';
 interface Armed {
   weight: number | null;
   reps: number | null;
+}
+
+/** Split a session board row into its movement name and optional setup sublabel. */
+export function floorBoardRowParts(
+  blocks: ReadonlyArray<BoardRowItem>,
+  index: number,
+): { label: string; sublabel: string | null; fullLabel: string } {
+  const block = blocks[index];
+  if (!block) return { label: '', sublabel: null, fullLabel: '' };
+  const fullLabel = boardRowLabel(blocks, index);
+  const setupPrefix = `${block.exerciseName} ${COPY_MIDDOT} `;
+  const sublabel = fullLabel.startsWith(setupPrefix)
+    ? fullLabel.slice(setupPrefix.length)
+    : null;
+  return { label: block.exerciseName, sublabel, fullLabel };
 }
 
 const PLATE_LOOP_KEYFRAMES = `@keyframes plateB {
@@ -947,16 +964,16 @@ export function Floor() {
               const verdict = ex.rating ? RATING_GLYPH[ex.rating] : null;
               const rowFigure =
                 figure != null && verdict ? `${figure} ${verdict}` : (figure ?? verdict ?? null);
-              const fullLabel = boardRowLabel(exercises, i);
-              const setupSuffix =
-                fullLabel.startsWith(ex.exerciseName) && fullLabel.length > ex.exerciseName.length
-                  ? fullLabel.slice(ex.exerciseName.length)
-                  : null;
-              const rowInk = isCurrent ? colors.text : colors.textMuted;
-              const setupInk = isCurrent ? colors.textSecondary : colors.textMuted;
+              const { label: rowLabel, sublabel: rowSublabel, fullLabel } =
+                floorBoardRowParts(exercises, i);
               return (
-                <Pressable
+                <RegisterLine
                   key={ex.localId}
+                  label={rowLabel}
+                  sublabel={rowSublabel}
+                  figure={rowFigure}
+                  muted={!isCurrent}
+                  bold={isCurrent}
                   onPress={() => {
                     openingSettledRef.current = true;
                     userScrolledRef.current = true;
@@ -968,44 +985,10 @@ export function Floor() {
                     setMapCollapsed(true);
                     scrollRef.current?.scrollTo({ y: 0, animated: true });
                   }}
-                  accessibilityRole="button"
                   accessibilityLabel={`Station ${i + 1}, ${fullLabel}, ${done} sets logged. Go to station`}
                   testID={`floor-map-row-${i}`}
-                  style={({ pressed }) => [
-                    styles.boardRowPressable,
-                    pressed ? { opacity: PRESS_DIP } : null,
-                  ]}
-                >
-                  <View style={styles.boardRow}>
-                    <Text
-                      style={[
-                        styles.boardRowLabel,
-                        { color: rowInk },
-                        isCurrent ? styles.boardRowLabelBold : null,
-                      ]}
-                    >
-                      {ex.exerciseName}
-                      {setupSuffix ? (
-                        <Text style={[styles.boardRowSetup, { color: setupInk }]}>
-                          {setupSuffix}
-                        </Text>
-                      ) : null}
-                    </Text>
-                    {rowFigure != null ? (
-                      <Text
-                        testID={`floor-map-figure-${i}`}
-                        style={[
-                          styles.boardRowFigure,
-                          { color: rowInk },
-                          isCurrent ? styles.boardRowLabelBold : null,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {rowFigure}
-                      </Text>
-                    ) : null}
-                  </View>
-                </Pressable>
+                  figureTestID={`floor-map-figure-${i}`}
+                />
               );
             })}
             {/* THE OTHER WINDOW'S TAIL — one big session: a whisper
@@ -1766,34 +1749,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingVertical: 6,
   },
-  boardRowPressable: {
-    minHeight: 48,
-    paddingVertical: 6,
-    justifyContent: 'center',
-  },
-  boardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 16,
-  },
-  boardRowLabel: {
-    ...theme.typography.mobileItemTitle,
-    flexShrink: 1,
-    flexGrow: 1,
-  },
-  boardRowLabelBold: {
-    fontWeight: '700',
-  },
-  boardRowSetup: {
-    ...theme.typography.mobileLedger,
-  },
-  boardRowFigure: {
-    ...theme.typography.mobileFigure,
-    fontWeight: '600',
-    flexGrow: 0,
-    flexShrink: 0,
-  },
   stationHead: {
     gap: 4,
     marginBottom: 2,
@@ -1931,6 +1886,8 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileFigure,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+    flexGrow: 0,
+    flexShrink: 0,
   },
 });
 

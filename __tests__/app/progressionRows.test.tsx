@@ -1,0 +1,181 @@
+// __tests__/app/progressionRows.test.tsx
+// Tests for Records (app/progression.tsx) rows under D1-D3:
+// - THE BESTS: movement on the name line (may wrap to 2 lines), setup at
+//   the start of the unclamped muted meta line, figure whole and non-shrinking.
+// - THE PR TIMELINE: movement name on the main line, setup as unclamped
+//   sublabel, date prefix and figure non-shrinking.
+
+import { describe, it, expect } from 'vitest';
+import { render } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { ThemeProvider } from '../../context';
+import { BestsRow, PrTimelineRow, formatBestsMeta } from '../../app/progression';
+import type { PersonalBest, PrEvent } from '../../services';
+import { fromDisplayWeight, joinFacts } from '../../utils';
+
+function Wrap({ children }: { children: ReactNode }) {
+  return <ThemeProvider>{children}</ThemeProvider>;
+}
+
+/** Read flattened RN style passed to a mocked host element in jsdom. */
+function flattenedStyle(el: Element | null): Record<string, unknown> {
+  if (!el) return {};
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+  if (!key) return {};
+  const raw = (el as unknown as Record<string, { style?: unknown }>)[key]?.style;
+  const out: Record<string, unknown> = {};
+  const visit = (item: unknown) => {
+    if (!item) return;
+    if (Array.isArray(item)) {
+      for (const child of item) visit(child);
+      return;
+    }
+    if (typeof item === 'object') {
+      Object.assign(out, item);
+    }
+  };
+  visit(raw);
+  return out;
+}
+
+const LONG_SETUP = 'underhand, lat bar, dual pulley';
+
+describe('Progression — THE BESTS row', () => {
+  it('places movement on the name line, long setup at the start of the unclamped meta line, and keeps the figure whole and non-shrinking', () => {
+    const pb: PersonalBest = {
+      key: 'lat pulldown|underhand, lat bar, dual pulley',
+      exerciseName: 'Lat Pulldown',
+      setupLabel: LONG_SETUP,
+      loadBasis: 'total',
+      bestWeight: fromDisplayWeight(300, 'lb'),
+      bestTotalKg: fromDisplayWeight(300, 'lb'),
+      bestReps: 9,
+      bestE1rm: fromDisplayWeight(400, 'lb'),
+      bestAt: '2026-12-03T12:00:00.000Z',
+    };
+
+    const { container } = render(
+      <Wrap>
+        <BestsRow pb={pb} unit="lb" adjustedE1rm={pb.bestE1rm} />
+      </Wrap>,
+    );
+
+    const nameEl = container.querySelector(`[testid="gauge-wall-name-${pb.key}"]`);
+    const figEl = container.querySelector(`[testid="gauge-wall-figure-${pb.key}"]`);
+    const metaEl = container.querySelector(`[testid="gauge-wall-meta-${pb.key}"]`);
+
+    // Movement sits alone on the name line and may wrap up to 2 lines.
+    expect(nameEl?.textContent).toBe('Lat Pulldown');
+    expect(nameEl?.textContent).not.toContain(LONG_SETUP);
+    expect(nameEl?.getAttribute('numberoflines')).toBe('2');
+
+    // Figure prints whole and never shrinks.
+    expect(figEl?.textContent).toBe('400');
+    const figStyle = flattenedStyle(figEl);
+    expect(figStyle.flexShrink).toBe(0);
+    expect(figStyle.flexGrow).toBe(0);
+
+    // Setup label leads the meta line, which is never clamped.
+    expect(metaEl?.getAttribute('numberoflines')).toBeNull();
+    const expectedDate = new Date(pb.bestAt).toLocaleDateString(undefined, {
+      month: '2-digit',
+      day: '2-digit',
+    });
+    expect(metaEl?.textContent).toBe(
+      joinFacts([LONG_SETUP, expectedDate, '300 × 9', 'e1RM']),
+    );
+    expect(metaEl?.textContent?.startsWith(LONG_SETUP)).toBe(true);
+  });
+
+  it('omits setup from the meta line for a plain lift', () => {
+    const pb: PersonalBest = {
+      key: 'dumbbell curl|',
+      exerciseName: 'Dumbbell Curl',
+      setupLabel: null,
+      loadBasis: 'per-side',
+      bestWeight: fromDisplayWeight(28, 'lb'),
+      bestTotalKg: fromDisplayWeight(56, 'lb'),
+      bestReps: 12,
+      bestE1rm: fromDisplayWeight(78.4, 'lb'),
+      bestAt: '2026-12-09T12:00:00.000Z',
+    };
+
+    const { container } = render(
+      <Wrap>
+        <BestsRow pb={pb} unit="lb" adjustedE1rm={pb.bestE1rm} />
+      </Wrap>,
+    );
+
+    const nameEl = container.querySelector(`[testid="gauge-wall-name-${pb.key}"]`);
+    const figEl = container.querySelector(`[testid="gauge-wall-figure-${pb.key}"]`);
+    const metaEl = container.querySelector(`[testid="gauge-wall-meta-${pb.key}"]`);
+
+    expect(nameEl?.textContent).toBe('Dumbbell Curl');
+    expect(figEl?.textContent).toBe('78.4');
+    expect(flattenedStyle(figEl).flexShrink).toBe(0);
+    expect(metaEl?.textContent).toBe(
+      formatBestsMeta({
+        setupLabel: null,
+        bestAt: pb.bestAt,
+        displayWeight: '28',
+        bestReps: 12,
+      }),
+    );
+  });
+});
+
+describe('Progression — THE PR TIMELINE row', () => {
+  it('carries both the movement name and the unclamped setup label alongside the non-shrinking figure', () => {
+    const pr: PrEvent = {
+      key: 'lat pulldown|underhand, lat bar, dual pulley',
+      at: Date.parse('2026-12-03T12:00:00.000Z'),
+      exerciseName: 'Lat Pulldown',
+      setupLabel: LONG_SETUP,
+      loadBasis: 'total',
+      weight: fromDisplayWeight(300, 'lb'),
+      totalWeightKg: fromDisplayWeight(300, 'lb'),
+      reps: 9,
+    };
+
+    const { container, getByText } = render(
+      <Wrap>
+        <PrTimelineRow pr={pr} unit="lb" index={0} />
+      </Wrap>,
+    );
+
+    const movementEl = getByText('Lat Pulldown');
+    const setupEl = getByText(LONG_SETUP);
+    const figEl = container.querySelector('[testid="pr-timeline-figure-0"]');
+
+    expect(movementEl.textContent).toBe('Lat Pulldown');
+    expect(setupEl.textContent).toBe(LONG_SETUP);
+    expect(setupEl.getAttribute('numberoflines')).toBeNull();
+    expect(figEl?.textContent).toBe('300 × 9');
+    expect(flattenedStyle(figEl).flexShrink).toBe(0);
+  });
+
+  it('renders plain PR rows with movement name and figure and no extra sublabel node', () => {
+    const pr: PrEvent = {
+      key: 'dumbbell curl|',
+      at: Date.parse('2026-12-09T12:00:00.000Z'),
+      exerciseName: 'Dumbbell Curl',
+      setupLabel: null,
+      loadBasis: 'per-side',
+      weight: fromDisplayWeight(28, 'lb'),
+      totalWeightKg: fromDisplayWeight(56, 'lb'),
+      reps: 12,
+    };
+
+    const { container, getByText } = render(
+      <Wrap>
+        <PrTimelineRow pr={pr} unit="lb" index={1} />
+      </Wrap>,
+    );
+
+    const row = container.querySelector('[testid="pr-timeline-line-1"]')!;
+    // Date prefix + movement label + figure = 3 text nodes (no sublabel).
+    expect(row.querySelectorAll('text')).toHaveLength(3);
+    expect(getByText('Dumbbell Curl')).toBeTruthy();
+    expect(container.querySelector('[testid="pr-timeline-figure-1"]')?.textContent).toBe('28 × 12');
+  });
+});

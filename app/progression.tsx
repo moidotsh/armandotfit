@@ -34,11 +34,134 @@ import {
 import { logger } from '../utils/logger';
 import { SYSTEM_EXERCISES } from '../shared/exercises';
 import { INTERVAL, PAGE_GUTTER, PRESS_DIP, theme } from '../constants';
-import { derivePrTimeline, effectiveE1rmKg } from '../services';
+import { derivePrTimeline, effectiveE1rmKg, type PersonalBest, type PrEvent } from '../services';
 import { bodyweightAsOf } from '../utils/bodyweight';
-import { weightUnitLabel, formatWeight, joinFacts } from '../utils';
+import { weightUnitLabel, formatWeight, joinFacts, type WeightUnit } from '../utils';
 
 const PB_COUNT = 5;
+
+/** Format THE BESTS muted meta line: setup label leads when present, never clamped. */
+export function formatBestsMeta(args: {
+  setupLabel: string | null;
+  bestAt: string;
+  displayWeight: string;
+  bestReps: number;
+}): string {
+  const date = new Date(args.bestAt).toLocaleDateString(undefined, {
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return joinFacts([
+    args.setupLabel,
+    date,
+    `${args.displayWeight} × ${args.bestReps}`,
+    'e1RM',
+  ]);
+}
+
+export interface BestsRowProps {
+  pb: PersonalBest;
+  unit: WeightUnit;
+  adjustedE1rm: number;
+  bwFactor?: number;
+  bwKg?: number | null;
+  onPress?: () => void;
+}
+
+/** One row in THE BESTS: movement name (up to 2 lines), non-shrinking e1RM, setup at the start of the wrapping meta line. */
+export function BestsRow({
+  pb,
+  unit,
+  adjustedE1rm,
+  bwFactor,
+  bwKg = null,
+  onPress,
+}: BestsRowProps) {
+  const { colors } = useAppTheme();
+  const isCalisthenic = (bwFactor ?? 0) > 0;
+  const displayWeight = formatWeight(pb.bestWeight, unit);
+  const metaText = formatBestsMeta({
+    setupLabel: pb.setupLabel,
+    bestAt: pb.bestAt,
+    displayWeight,
+    bestReps: pb.bestReps,
+  });
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${pb.exerciseName}${pb.setupLabel ? `, ${pb.setupLabel}` : ''} — e1RM ${formatWeight(adjustedE1rm, unit)} ${weightUnitLabel(unit)}, best ${displayWeight}${pb.loadBasis === 'per-side' ? ` ${weightUnitLabel(unit)} per side` : ''} for ${pb.bestReps}`}
+      style={({ pressed }) => [
+        styles.bestsEntry,
+        pressed ? { opacity: PRESS_DIP } : null,
+      ]}
+      testID={`gauge-wall-row-${pb.key}`}
+    >
+      {/* The movement IS the row (wraps up to 2 lines); e1RM never shrinks; setup leads the muted meta line below. */}
+      <View style={styles.bestsHead}>
+        <Text
+          style={[styles.bestsName, { color: colors.text }]}
+          numberOfLines={2}
+          testID={`gauge-wall-name-${pb.key}`}
+        >
+          {pb.exerciseName}
+        </Text>
+        {/* e1RM — the headline number; never shrinks (D1). */}
+        <Text
+          style={[styles.bestsE1rm, { color: colors.text }]}
+          numberOfLines={1}
+          testID={`gauge-wall-figure-${pb.key}`}
+        >
+          {isCalisthenic && bwFactor != null && bwKg != null ? (
+            (() => {
+              // a + X = e1RM — subtract the bodyweight
+              // component (kg) so the notation sums honestly.
+              const aVal = bwFactor * bwKg;
+              const remainder = adjustedE1rm - aVal;
+              return (
+                <>
+                  <Text style={{ color: colors.brandText }}>a+</Text>
+                  {formatWeight(Math.max(0, remainder), unit)}
+                </>
+              );
+            })()
+          ) : (
+            formatWeight(adjustedE1rm, unit)
+          )}
+        </Text>
+      </View>
+      {/* Metadata — muted, furniture rank; setup leads, wraps freely. */}
+      <Text
+        style={[styles.bestsMeta, { color: colors.textMuted }]}
+        testID={`gauge-wall-meta-${pb.key}`}
+      >
+        {metaText}
+      </Text>
+    </Pressable>
+  );
+}
+
+export interface PrTimelineRowProps {
+  pr: PrEvent;
+  unit: WeightUnit;
+  index: number;
+}
+
+/** One row in THE PR TIMELINE: date prefix, movement name, setup sublabel, non-shrinking figure. */
+export function PrTimelineRow({ pr, unit, index }: PrTimelineRowProps) {
+  return (
+    <RegisterLine
+      monoPrefix={new Date(pr.at).toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' })}
+      label={pr.exerciseName}
+      sublabel={pr.setupLabel}
+      figure={`${formatWeight(pr.weight, unit)} × ${pr.reps}`}
+      accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per side' : ''} for ${pr.reps}`}
+      testID={`pr-timeline-line-${index}`}
+      figureTestID={`pr-timeline-figure-${index}`}
+    />
+  );
+}
 
 /** Local calendar today, 'YYYY-MM-DD' — the sick mark's key. */
 function localTodayKey(): string {
@@ -200,55 +323,16 @@ export default function ProgressionScreen() {
                     bodyweightKg: bwKg,
                     bodyweightFactor: bwFactor,
                   });
-                  const displayWeight = formatWeight(pb.bestWeight, unit);
                   return (
-                    <Pressable
+                    <BestsRow
                       key={pb.key}
+                      pb={pb}
+                      unit={unit}
+                      adjustedE1rm={adjustedE1rm}
+                      bwFactor={bwFactor}
+                      bwKg={bwKg}
                       onPress={slug ? () => navigateToExerciseDetail(slug) : undefined}
-                      accessibilityRole={slug ? 'button' : undefined}
-                      accessibilityLabel={`${pb.exerciseName}${pb.setupLabel ? `, ${pb.setupLabel}` : ''} — e1RM ${formatWeight(adjustedE1rm, unit)} ${weightUnitLabel(unit)}, best ${displayWeight}${pb.loadBasis === 'per-side' ? ` ${weightUnitLabel(unit)} per side` : ''} for ${pb.bestReps}`}
-                      style={({ pressed }) => [
-                        styles.bestsEntry,
-                        pressed ? { opacity: PRESS_DIP } : null,
-                      ]}
-                      testID={`gauge-wall-row-${pb.key}`}
-                    >
-                      {/* The exercise IS the row — row rank, full ink; non-plain setup prints muted beside it. */}
-                      <View style={styles.bestsHead}>
-                        <Text style={[styles.bestsName, { color: colors.text }]} numberOfLines={1}>
-                          {pb.setupLabel ? (
-                            <Text style={{ color: colors.textMuted }}>{pb.setupLabel} </Text>
-                          ) : null}
-                          {pb.exerciseName}
-                        </Text>
-                        {/* e1RM — the headline number. */}
-                        <Text style={[styles.bestsE1rm, { color: colors.text }]} numberOfLines={1}>
-                          {isCalisthenic && bwFactor != null && bwKg != null ? (
-                            (() => {
-                              // a + X = e1RM — subtract the bodyweight
-                              // component (kg) so the notation sums honestly.
-                              const aVal = bwFactor * bwKg;
-                              const remainder = adjustedE1rm - aVal;
-                              return (
-                                <>
-                                  <Text style={{ color: colors.brandText }}>a+</Text>
-                                  {formatWeight(Math.max(0, remainder), unit)}
-                                </>
-                              );
-                            })()
-                          ) : (
-                            formatWeight(adjustedE1rm, unit)
-                          )}
-                        </Text>
-                      </View>
-                      {/* Metadata — muted, furniture rank. */}
-                      <Text style={[styles.bestsMeta, { color: colors.textMuted }]} numberOfLines={1}>
-                        {new Date(pb.bestAt).toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' })}
-                        {' · '}
-                        {displayWeight} × {pb.bestReps}
-                        {' · e1RM'}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
               </View>
@@ -266,14 +350,11 @@ export default function ProgressionScreen() {
               </SectionWhisper>
               <View testID="pr-timeline">
                 {prTimeline.map((pr, i) => (
-                  <RegisterLine
+                  <PrTimelineRow
                     key={`${pr.at}-${pr.key}-${i}`}
-                    monoPrefix={new Date(pr.at).toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' })}
-                    label={pr.exerciseName}
-                    labelMuted={pr.setupLabel ?? undefined}
-                    figure={`${formatWeight(pr.weight, unit)} × ${pr.reps}`}
-                    accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per side' : ''} for ${pr.reps}`}
-                    testID={`pr-timeline-line-${i}`}
+                    pr={pr}
+                    unit={unit}
+                    index={i}
                   />
                 ))}
               </View>
@@ -308,6 +389,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
+    gap: 16,
   },
   bestsName: {
     ...theme.typography.mobileItemTitle,
@@ -315,11 +397,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flexShrink: 1,
     flexGrow: 1,
+    minWidth: 0,
   },
   bestsE1rm: {
     ...theme.typography.mobileFigure,
     fontSize: 18,
     fontWeight: '600',
+    flexGrow: 0,
+    flexShrink: 0,
   },
   bestsMeta: {
     ...theme.typography.mobileLedger,
