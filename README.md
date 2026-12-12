@@ -1,13 +1,13 @@
 # armandotfit
 
-> A personal fitness PWA — the AM/PM hypertrophy program, six-table workout logging with tag-based setup context, computed-at-read progression. Built on [arqavellum](../arqavellum) (public starter shell). Theme: **THE INTERVAL — the live figure owns the counter** (`docs/architecture/interval-thesis.md`).
+> A personal fitness PWA — the AM/PM hypertrophy program, raw-fact workout logging with per-setup memory, computed-at-read progression. Built on [arqavellum](../arqavellum) (public starter shell). Theme: **THE INTERVAL — the live figure owns the counter** (`docs/architecture/interval-thesis.md`).
 
 ## What armandotfit is
 
 A gym logbook for one to a few serious lifters. You train a fixed 4-day AM/PM full-body hypertrophy split; the app suggests the day's sessions, you log sets in seconds, and progression/streaks/analytics are computed from raw history — never precomputed or stored.
 
-- **Six tables, raw facts only** — `users`, `exercises` (coarse identities), `sessions`, `logged_exercises` (with free-form `tags`), `logged_sets` (a logged row is a done set), plus `music_picks` (the sixth table remains in the schema; its surface was removed 2027-01 — the owner plays music elsewhere).
-- **Coarse identity + tags.** "Lat Pulldown" is one exercise; underhand grip, rope attachment, which machine — those are tags, filterable at read time. Suggested tags ride the program slots.
+- **Raw facts only** — logging core (`users`, `exercises`, `sessions`, `logged_exercises` with nullable `setup_label` and `load_basis` promoted 2026-12-12 by owner decision — legacy `tags` kept as raw history and never written with content again — and `logged_sets`, where a logged row is a done set), plus `logged_cardio`, `training_partners`, `body_weight_log`, and `music_picks` (unused since 2027-01).
+- **Coarse identity + setups** (2026-12-12, owner decision). "Lat Pulldown" is one exercise; underhand grip, rope attachment, which machine — those live in a **setup** (a short free label ≤48 chars + load basis `total` or `per-side`), named once at the rack and picked from your own list after that. Optional authored setup labels ride the program slots (`SplitSlot.setupLabel`), and slots can be pinned from the Program bench (`SetupPinSheet`). Rename and merge live in Settings ("Your setups") as the sole carve-out to immutable history.
 - **The program is TypeScript** (`shared/exercises/splits.ts`) — 4 days × AM/PM × 4 slots with programmed sets/reps ranges, plus a one-a-day compression. Never modeled in the database.
 - **THE GAUGE theme** — loads render as pin rails (a printed tick scale with the pin at the working weight), set counts as pip groups, digits on rolling counters, statuses on flip tiles; the rest countdown is a first-class instrument after every logged set. One signal hue; the verb is the heaviest ink. Light (ENAMEL) default, dark (NIGHT GYM) opt-in.
 - **Offline-resilient** — the live session draft persists locally (a reload or OS kill mid-gym loses nothing) and FINISH while offline queues the save, syncing on reconnect.
@@ -36,7 +36,7 @@ Route (app/) → Hook (hooks/) → Service (services/) → Repository (utils/sup
                React Query for server state
 ```
 
-Session start hydrates the draft **locally** from the program data (no round-trip); save resolves exercise names find-or-create and inserts the session → exercises → sets chain (session row deleted on downstream failure). Progression, streaks, and analytics derive client-side from TWO shared cache entries — the nested history (100 sessions) and the activity log (200 headers) — so the payload rides the wire once, not per screen.
+Session start hydrates the draft **locally** from the program data (no round-trip); save resolves exercise names find-or-create and inserts the session → exercises → sets chain (session row deleted on downstream failure). Progression, streaks, and analytics derive client-side from TWO shared cache entries — the nested history (200 sessions) and the activity log (200 headers) — so the payload rides the wire once, not per screen.
 
 The full 47-pattern constitution lives in `ARCHITECTURE.md`. The 13-audit pre-commit gate is documented in `CLAUDE.md` → "Pre-commit checks".
 
@@ -44,18 +44,18 @@ The full 47-pattern constitution lives in `ARCHITECTURE.md`. The 13-audit pre-co
 
 | Concern | Where it lives |
 |---|---|
-| The AM/PM program (slots, Rx, suggested tags) | `shared/exercises/splits.ts` |
+| The AM/PM program (slots, Rx, authored setup labels) | `shared/exercises/splits.ts` |
 | Exercise catalog (display source, 699 entries: 97 core + 602 imported) | `shared/exercises/data.ts` + `shared/exercises/importedData.ts` |
 | Catalog importer (free-exercise-db, public domain) | `scripts/import-exercise-db.ts` |
 | Exercise plates (657 monochrome figures) | `public/exercise-plates/` |
 | Cardio station registry (fields, steps, formats) | `shared/exercises/cardio.ts` |
 | Cardio rows (`logged_cardio`) | migration `20270326000000_logged_cardio.sql` |
-| Active session state (draft, tags, set CRUD — persisted) | `stores/workoutStore.ts` |
+| Active session state (draft, setups, set CRUD — persisted) | `stores/workoutStore.ts` |
 | Offline session-save queue | `services/sessionSaveQueue.ts` |
 | Logging write/read paths | `WorkoutRepository` + `workoutService` + `hooks/mutations/useLogWorkout.ts` |
-| Progression / streaks / analytics / charts (computed at read) | `services/{progressionService,analyticsService,chartData}.ts` |
+| Setup plan, load basis, progression, streaks, analytics, charts (computed at read) | `services/{setupPlan,loadBasis,progressionEngine,progressionService,analyticsService,chartData}.ts` |
 | Day-of-split + rest-day picker logic | `constants/workoutSplits.ts` |
-| Schema (five logging tables + seed; music_picks kept, unused) | `supabase/migrations/` (greenslate pair + music pair) |
+| Schema (logging core + cardio + partners + bodyweight + setup model; music_picks kept, unused) | `supabase/migrations/` (incl. `20270502000000_setup_model.sql`) |
 
 ## Routes
 
@@ -64,11 +64,11 @@ The full 47-pattern constitution lives in `ARCHITECTURE.md`. The 13-audit pre-co
 | `/` | Home — the day's prescription (prefill × rep range), the week line, recent sessions |
 | `/split-selection` | Pick split (one-a-day / AM-PM) + day + AM/PM → start session |
 | `/workout-detail` | The Floor (live session) or the Receipt (read-only `?id=`) |
-| `/program` | The timetable — the full AM/PM split, slots + Rx |
-| `/exercise-database`, `/exercise-detail` | The directory (zone lines) + spec sheet (trajectory chart, number to beat) |
-| `/progression` | The records — streak, the gauge wall, PR timeline |
-| `/analytics` | The ledger — share donut, top-lift lines, weekly volume, the lifetime calendar, bodyweight trend (7/30/90 ranges) |
-| `/login`, `/register`, `/forgot-password`, `/settings` | Shell auth + preferences (theme, weight unit kg/lb, rest default, rest days, install) |
+| `/program` | The timetable — the full AM/PM split, slots, Rx, and setup pins |
+| `/exercise-database`, `/exercise-detail` | The directory (zone lines) + spec sheet (per-setup trajectory chart, number to beat) |
+| `/progression` | The records — streak, per-setup bests, PR timeline |
+| `/analytics` | The ledger — share donut, per-setup top-lift lines, weekly volume, the lifetime calendar, bodyweight trend (7/30/90 ranges) |
+| `/login`, `/register`, `/forgot-password`, `/settings` | Shell auth + preferences (theme, weight unit kg/lb, rest default, rest days, Your setups rename/merge, install) |
 | `/dev/premium` | Design-system showcase (dev only) |
 
 ## Plate hosting (TEMPORARY static project — see docs/architecture/plate-hosting.md)
@@ -98,7 +98,7 @@ return to Blob (~2026-10-24, when the ops window drains) live in
 | `ARCHITECTURE.md` | The 47-pattern constitution. |
 | `docs/OWNERSHIP.md` | Claim-type → canonical-owner map. |
 | `docs/architecture/gauge-thesis.md` | The active design thesis (THE GAUGE). |
-| `docs/architecture/exercise-logging-governance.md` | Identity test, tags, promotion rule. |
+| `docs/architecture/exercise-logging-governance.md` | Identity test, setup model, plan derivation, rename/merge. |
 | `docs/architecture/mobile-premium-design-system.md` | The MobilePremium kit. |
 | `docs/architecture/pwa-installability.md` | PWA delivery contract. |
 

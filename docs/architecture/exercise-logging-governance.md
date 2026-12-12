@@ -1,9 +1,11 @@
 # Exercise Identity & Logging Governance
 
-> Canonical owner for the exercise-identity model, the realization-tag
-> mechanism, and the promotion rule that governs when free-form context
-> earns database structure. `CLAUDE.md` invariants #4–#8 cross-link here;
-> this doc owns the reasoning.
+> Canonical owner for the exercise-identity model, the setup model
+> (per-setup memory and load basis), the single plan derivation, and
+> setup rename/merge. Amended **2026-12-12 by owner decision**
+> ("Setup model, start the build"), replacing the 2026-10
+> realization-tag mechanism and promotion rule. `CLAUDE.md` invariants
+> #4–#8 cross-link here; this doc owns the reasoning.
 >
 > **Supersedes** the 2026-07 catalog-governance model (four-layer catalog,
 > setup-dimension matrix, attachment-vocabulary preconditions). That model
@@ -13,13 +15,17 @@
 ## Scope
 
 - The three-question identity test and its application.
-- Tags as the single realization-context mechanism.
-- The tag → structure promotion rule.
-- The program's relationship to identity (suggested tags on slots).
+- The setup (movement + free label + load basis) as the single
+  realization-context mechanism.
+- The per-setup plan (`derivePlan`), progression copy law, and
+  rename/merge (`Your setups`).
+- The program's relationship to identity (`SplitSlot.setupLabel` and
+  standing pins).
 
-Out of scope: the schema itself (the greenslate migration file is
-canonical), the palette (`constants/theme.ts`), the program's content
-(`shared/exercises/splits.ts` is the source, not a doc).
+Out of scope: the schema itself (the greenslate migration file and its
+companion migrations are canonical), the palette (`constants/theme.ts`),
+the program's content (`shared/exercises/splits.ts` is the source, not a
+doc).
 
 ## 1. Identity vs. realization — the three-question test
 
@@ -36,78 +42,148 @@ answers are "yes":
    different resistance curves — yes, misleading. Same machine, window
    seat vs door — no.)
 
-Any "no" → the detail is **realization context**: a tag on the
-`logged_exercises` row.
+Any "no" → the detail is **realization context**: a **setup** on the
+`logged_exercises` row (`setup_label` + `load_basis`), replacing the
+2026-10 tag mechanism (amended 2026-12-12 by owner decision).
 
 The reasoning behind the test: identity is *enforced at write time* (the
 picker), context is *optional at write time*. Only distinctions whose
-absence would corrupt the default "last session / progression" view
-deserve write-time enforcement. A missing tag makes one row less
-detailed; a wrong identity makes every chart silently wrong.
+absence would corrupt the movement directory deserve write-time
+enforcement. A missing setup label leaves a row on the plain setup; a
+wrong identity misfiles the movement across every view.
 
-**Established applications** (decided 2026-10, re-litigate explicitly if
-ever revisited): equipment class and body angle live in the NAME when a
-lifter would name them unprompted (`Incline Barbell Press`, `Machine
-Chest Fly`, `Cable Row`) but NOT when the program explicitly allows
-either (`Shoulder Press`, `Tibia Raise` — machine is merely the default
-tag). `Leg Press Calf Raise` and `Standing Machine Calf Raise` are two
-identities (3-for-3 on the test); grip/attachment/style are always tags
+**Established applications** (decided 2026-10, amended 2026-12-12 for
+the setup model; re-litigate explicitly if ever revisited): equipment
+class and body angle live in the NAME when a lifter would name them
+unprompted (`Incline Barbell Press`, `Machine Chest Fly`, `Cable Row`)
+but NOT when the program explicitly allows either (`Shoulder Press`,
+`Tibia Raise` — `machine` is merely the authored setup label).
+`Leg Press Calf Raise` and `Standing Machine Calf Raise` are two
+identities (3-for-3 on the test); grip/attachment/style are setups
 (`Lat Pulldown` + `underhand`, `Machine Ab Crunch` + `eccentric`,
 `Face Pull` + `rope`). Station-instance qualifiers — the same lift on
-different hardware (`single-pulley` vs `dual-pulley`, `station-1` vs
-`station-2` for duplicate machines) — are always tags: rack-side
-choices, one axis per tag, one token per value; the progression read
-may filter by them, identity never splits (decided 2026-09).
+different hardware (`single pulley` vs `dual pulley`, `station 1` vs
+`station 2` for duplicate machines) — are setups: rack-side choices;
+progression, records, and charts compare per setup, identity never
+splits.
 
 Moving the boundary is cheap in both directions (split = insert + update
-by tag; merge = read-time union) but still a decision, not a refactor.
+by setup; merge = Settings → "Your setups" merge or read-time union)
+but still a decision, not a refactor.
 
-## 2. Tags — the single context mechanism
+## 2. The setup — the single context mechanism (amended 2026-12-12, owner decision)
 
-`logged_exercises.tags TEXT[]` is the ONLY structured home for
-realization context. No per-dimension columns, no catalog-declared
-dimension tables, no vocabulary CHECKs.
+Why tags were chosen originally (owner, 2026-12-12): *"We went with
+tagging originally because trying to make every combination of every
+exercise (standing, sitting? ez bar grip, rope grip? cable, barbell,
+machine? etc etc) is impossible."* The setup model keeps that freedom
+without tag-axis machinery.
 
-- **Suggested tags** ride the program slots (`SplitSlot.suggestedTags`)
-  and pre-fill the session draft; the user edits freely at log time.
-- **Free-form tags** autocomplete from `TAG_VOCABULARY_SEED`
-  (`shared/exercises/splits.ts` — folded from the old grip-options seed,
-  normalized unprefixed) plus the user's own previously-used tags
-  (distinct `unnest` over history).
-- Normalization is lowercase-kebab at the input boundary
-  (`TagChips.normalizeTag`); the DB stores whatever TS sends, so
-  vocabulary extends without migrations.
-- Tags never affect identity, eligibility, or progression defaults.
-  Progression comparisons MAY filter by tag at read time; they never
-  partition silently.
-- **Tag axes** (2026-09): mutually exclusive qualifier families are
-  declared in TS (`TAG_AXES` in splits.ts — grip, attachment,
-  implement, stance, pulley, station) and enforced at the input
-  boundary ONLY (the draft toggle): adding a member replaces its
-  axis siblings. The DB store stays flat `TEXT[]` — no dimension
-  tables, no CHECKs, and rows written before the axes keep whatever
-  they carry. Free tags outside every axis co-exist with everything.
+A **setup** is the unit of memory: a movement plus a short free label
+(at most 48 characters, `MAX_SETUP_LABEL_LENGTH` / `normalizeSetupLabel`
+in `shared/utils/setupLabel.ts`; `null` = the plain setup) plus a **load
+basis**, `'total'` or `'per-side'` (`LoadBasis`). It is named once at
+the rack and picked from the lifter's own list (`deriveSetupList` in
+`services/setupPlan.ts`) after that.
 
-## 3. The promotion rule
+- **Storage (no data backfill):** `logged_exercises.setup_label text`
+  and `logged_exercises.load_basis text`, both nullable (migration
+  `20270502000000_setup_model.sql`, no CHECK constraints — vocabulary
+  stays in TypeScript). Existing rows keep both columns `NULL`; no
+  backfill writes into history. A row with no stored label or basis is
+  a legacy row: its label derives from its old `tags` and its basis from
+  `SIDES_TAGS` (`per-side`, `per-arm`, `per-leg`) at the moment of
+  reading through `rowSetupLabel` and `rowLoadBasis` in
+  `services/setupPlan.ts` (backed by `legacySetupFromTags` and
+  `legacyBasisFromTags` in `services/loadBasis.ts`). New rows write
+  `tags: []`. The `tags` column stays as raw history and is never
+  written with content again.
+- **Defaults at session start (`resolveDefaultSetup` in
+  `services/setupPlan.ts`):**
+  1. the program slot's pinned setup (`ProgramSlotOverride.setupLabel`,
+     where `null` pins the plain setup), else
+  2. the movement's most recent setup from history, else
+  3. the slot's authored label (`SplitSlot.setupLabel`), else
+  4. plain (`null`).
 
-A tag (or any free-text distinction) is promoted to a column, registry
-table, or structured field only when **both** hold:
+  Load basis follows the chosen setup's most recent row before any
+  catalog default (`defaultLoadBasis` in `services/loadBasis.ts`:
+  barbells are locked to `total` via `isLoadBasisLocked`; single-implement
+  dumbbell lifts — `SINGLE_IMPLEMENT_DUMBBELL_SLUGS` and
+  `SINGLE_IMPLEMENT_NAME_RE` — and non-dumbbell modalities including
+  kettlebell, cable, machine, and bodyweight default to `total`; paired
+  dumbbell lifts default to `per-side`). A station hydrates at once
+  (`hydrateFromSplit`) and is corrected when late history arrives if the
+  lifter has not touched it (`reconcileUntouchedSetups` in
+  `stores/workoutStore.ts`).
+- **Switching setup mid-session:** with zero sets logged,
+  `setDraftExerciseSetup` changes the station in place; with one or more
+  sets logged, `insertSetupBlockAfter` starts a new station block
+  directly below, and the first block keeps its sets.
+- **Figures and rows:** the logger figure (`TheLogger.tsx`) prints
+  digits only with the load basis as a small caption below (`lb`,
+  `lb per side`, `kg`, `kg per side`). A figure never truncates and
+  never yields space. A setup name prints on a second, wrapping line
+  under the movement name (`RegisterLine` `sublabel`), never inline
+  before it.
+- **Deleted machinery (2026-12-12):** `TAG_AXES`,
+  `TAG_VOCABULARY_SEED`, `TagChips`, the bar law, the `s` weight suffix,
+  `useLastUsedTags`, `findLastTagsByExerciseNames`, `useTopSetsByName`,
+  `deriveProgression`, and the `+5 EARNED` ceiling rule are deleted.
 
-- **(a) Consistency:** the same distinction has been captured ≥10 times
-  with consistent spelling, AND
-- **(b) Demonstrated query need:** the same filter/comparison/grouping
-  was actually attempted twice and tag search couldn't answer it (or
-  required manual tag-listing).
+## 3. The per-setup plan and rename/merge (amended 2026-12-12, owner decision)
 
-(a) without (b) is curiosity; (b) without (a) is un-migratable
-inconsistency — fix the tagging first. Renames are the hidden long-term
-cost of tags (a registry's real payoff); that alone doesn't justify one.
+This section replaces the 2026-10 tag promotion rule (which completed
+its job when `setup_label` and `load_basis` were promoted on 2026-12-12
+by owner decision). Adding any future schema table or column still
+requires owner sign-off (`CLAUDE.md` invariant 4).
 
-Candidates already anticipated, NONE evidenced yet (2026-10, zero real
-usage): a station registry (machine-identity tags), per-tag
-PR-exclusion flags, set-level tags for protocols like drop sets, RPE as
-a set column. Each has its trigger written in the blank-slate design
-record this model came from; don't build ahead of them.
+- **One plan derivation (`derivePlan` in `services/setupPlan.ts`):**
+  every session of the setup (`setupKey(exerciseName, setupLabel)`) is
+  replayed oldest-first across `REP_LADDER` (`4–6`, `6–8`, `8–10`,
+  `10–12`, `12–15`, `15–20` in `services/progressionEngine.ts`):
+  - **`+` (`light`)** climbs the rep range one rung. A weight serves
+    two climbs (`MAX_CLIMBS_PER_WEIGHT = 2`): the third `+` (or `+` at
+    the top rung) adds one weight step (`stepInTotalKg`) and returns to
+    the origin rung.
+  - **`✓` (`right`)** holds weight and rung.
+  - **`−` (`heavy`)** drops one rung; at the origin rung, it drops one
+    weight step.
+  - **Skipped / unrated verdict (`null`)** updates the weight if the
+    lifter changed it and holds the rung (`holding`).
+  - **Manual weight change** (at least half a weight step from the
+    replayed weight) updates to the lifted weight and resets the climb
+    count to `0`.
+  - **Deload week (`applyDeloadToPlan`)** shows and arms the origin
+    range's low end (and on a third `+` at the last instance during
+    deload, holds weight and returns to origin).
+  - **Live verdict preview:** `derivePlanWithCurrentBlock` replays
+    history plus the current block so the Floor prints `NEXT TIME …`.
+- **The progression copy law (2026-12-12, owner decision):** every
+  progression statement names its axis — `REPS` or `WEIGHT` — and for
+  `WEIGHT` its unit (`LB` or `KG`). The word `EARNED` is retired. A bare
+  `UP`, `DOWN`, `+5`, or `-5` with no noun is banned. All station copy
+  comes from `buildStationCopy` (`services/setupPlan.ts`): the Floor
+  prints `SETUP: <label>` (or `+ SETUP`),
+  `PLAN 300×10–12, REPS UP (WAS 8–10)`,
+  `LAST 300×10 (8–10), + LIGHT, 2D AGO`, and after a verdict
+  `NEXT TIME …`.
+- **Per-setup records, charts, and history depth:** records
+  (`deriveSetupRecords`), personal bests (`derivePersonalBests`), the PR
+  timeline (`derivePrTimeline`), the prior record (`derivePriorTopSets`),
+  the receipt (`deriveReceiptBlock`), the number to beat, and every
+  chart (`services/chartData.ts`) partition per setup and compare total
+  load (`totalLoadKg` in `services/loadBasis.ts`). History cache depth
+  is 200 sessions (`HISTORY_LIMIT = 200` in
+  `hooks/queries/useWorkouts.ts`).
+- **Rename and merge (`Your setups` in `app/settings.tsx`):** the one
+  owner-sanctioned carve-out (2026-12-12) to "history is immutable"
+  (`CLAUDE.md` invariant 6). Renaming or merging a setup calls
+  `WorkoutService.relabelSetup` → `WorkoutRepository.relabelSetup`,
+  which rewrites `logged_exercises.setup_label` only, by row id
+  (`selectRelabelRowIds`), at the owner's explicit action. Relabeling
+  into the plain setup writes `''` (never `NULL`) so legacy `tags` never
+  resurface on read.
 
 ## 3.5 Session-time substitution (the swap)
 
@@ -121,8 +197,9 @@ deleted alternatives graph:
   progression.
 - **The swap is ephemeral**: `swapDraftExercise` replaces the draft
   exercise's identity in place (position, Rx label, and logged set rows
-  survive; tags reset — the slot's suggested tags belonged to the
-  original exercise). The program in `splits.ts` never changes.
+  survive; `authoredLabel` clears and setup + load basis re-resolve for
+  the new movement via `resolveDefaultSetup`). The program in
+  `splits.ts` never changes.
 - **No alternatives graph, no eligibility engine** — the inline
   expansion (`AlternativesExpansion`) lists same-family catalog entries
   grouped by modality beneath the tapped row — the row itself is the
@@ -130,23 +207,30 @@ deleted alternatives graph:
   families, custom exercises) points at Remove + Add, which can bring
   in anything, including a typed custom exercise.
 - **Standing overrides are BUILT (promoted by owner decision,
-  2026-10-17):** `programOverrideStore` holds per-slot substitutions
-  (`slotKey = split:day:window:position` → catalog slug + name),
-  persisted client-side. Applied everywhere slots resolve (program
-  display, split-selection preview, session hydration) via
-  `resolveSlots`. An override keeps the slot's programmed Rx and
-  position, clears its suggested tags (they belonged to the programmed
-  exercise), and resets with one tap. The authored program in
-  `splits.ts` remains the asset — overrides are standing substitutions
-  ("this gym has no leg press"), never edits.
+  2026-10-17; setup pins added 2026-12-12):** `programOverrideStore`
+  holds per-slot overrides (`ProgramSlotOverride` in
+  `shared/types/program.ts`, keyed by `liveSlotKey`) persisted
+  client-side: substitutions (`slug`, `name`), Rx edits (`sets`,
+  `reps`), setup pins (`setupLabel`: non-empty string pins that setup,
+  `null` pins the plain setup, absent leaves the authored setup
+  standing — edited via the Program bench's `SetupPinSheet`), and
+  removals. Applied everywhere slots resolve (program display,
+  split-selection preview, session hydration) via `resolveLiveSlots`. A
+  swap keeps the slot's programmed Rx and position, drops the old
+  identity's setup unless the override carries its own, and resets with
+  one tap. The authored program in `splits.ts` remains the asset —
+  overrides are standing substitutions and pins, never edits to the
+  authored split.
 
 ## 4. The program's relationship to identity
 
-`splits.ts` references identities by `ExerciseKey` (a slug union) but
+`splits.ts` references identities by `ExerciseKey` (a slug union) and
+carries an optional authored setup label (`SplitSlot.setupLabel`, used
+on first use before history takes over; absent = plain setup), while
 **persistence joins by NAME** — `data.ts`'s display entry and the seeded
 `exercises` row must agree on the exact name string. Adding a split
 exercise means, in one change: the `ExerciseKey` union + slot in
 `splits.ts`, the display entry in `data.ts`, and (for system identities)
 the seed INSERT in the greenslate migration. Browsable extras
-(`data.ts`` only) get their `exercises` row lazily on first log
+(`data.ts` only) get their `exercises` row lazily on first log
 (find-or-create in `WorkoutRepository.resolveExerciseId`).

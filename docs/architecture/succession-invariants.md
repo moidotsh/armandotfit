@@ -19,8 +19,11 @@
    immutable history; nothing precomputed, ever.
 4. **The program in TypeScript** — the prescription is code; the
    database stores facts, not plans.
-5. **Coarse identity + tags** — the three-question test and the
-   promotion rule.
+5. **Coarse identity + setups** (amended 2026-12-12, owner decision) —
+   the three-question test defines movement identity; rack-side context
+   lives in a per-setup label (≤48 chars) and load basis (`total` or
+   `per-side`), with one plan derivation (`derivePlan`) and rename/merge
+   in Settings as the sole relabel carve-out.
 6. **Stack-from-home + the ticker** — no tab bar; the live session
    stays one tap away on every Desk page.
 

@@ -1,5 +1,18 @@
 # THE INTERVAL — the live figure owns the counter
 
+> **REVISION 2026-12-12 — THE SETUP MODEL AMENDMENT (owner decision).**
+> Per-setup memory (`setup_label` ≤48 chars + `load_basis` `'total' |
+> 'per-side'`) replaces tags across every surface. The logger figure is
+> digits only with its load-basis caption below (`lb`, `lb per side`,
+> `kg`, `kg per side`); figures never truncate and never yield space; a
+> setup name wraps on a second line under the movement name
+> (`RegisterLine` `sublabel`), never inline before it. **The progression
+> copy law:** every progression statement names its axis (`REPS` or
+> `WEIGHT` with unit); `EARNED` is retired, and bare `UP`/`DOWN`/`+5`/`-5`
+> with no noun is banned (`buildStationCopy` in `services/setupPlan.ts`).
+> Settings replaces the promotion-audit line with YOUR SETUPS (rename
+> and merge — the sole relabel carve-out to immutable history).
+
 > **REVISION — THE UPCENDING, PASS ONE: THE FRONT PAGE (the
 > seventeenth pass).** The owner's mandate: full authority — audit
 > everything with fresh eyes, delete what doesn't earn its pixels,
@@ -828,7 +841,10 @@ here.
 - **Spacing scale:** {4, 8, 12, 16, 24, 32, 48}. Gutter 20. Block
   gap 32 between major sections. Statement halo: 24 clear below.
 - **The ruled row** (the register line, re-composed): name left,
-  right-aligned mono figure, one shared baseline, air between. The
+  right-aligned mono figure, one shared baseline, air between (figure
+  never truncates or yields space; an optional setup name wraps on a
+  second line below the movement name via `RegisterLine` `sublabel`,
+  never inline before it — amended 2026-12-12, owner decision). The
   leader dots are deleted. Rows rule themselves with hairlines only
   where the budget allows; a list's own air is the default.
 - **Element budgets (probe-enforced):** ≤1 statement, ≤3 text sizes
@@ -911,32 +927,41 @@ clock · FINISH) → **THE SESSION BOARD** (hairline + rows ONLY — the
 title-row toggle is deleted, MAP is the board's one toggle; every
 station a ruled row, the done-count figure right-aligned; the
 current row is the only bold-ink row; rows with no sets yet carry
-no figure) → THE STATION (name statement, TARGET whisper, the count
-figure, SWAP/REMOVE furniture) → THE LEDGER (done sets as ruled
-rows: ordinal left, `62.5 × 8` right, remove per row) →
-NEXT-STATION whisper → docked **THE LOGGER** (pillars 5 + 7): the
-live figure at 72 — the armed expression in work, the rest clock in
-rest — one shared stepper pair beneath, LOG SET (ink verb 56, full
-width). Carry-forward prefill, last-tags prefill, swap bench,
-add-from-library, notes + FINISH sheet — all function unchanged.
+no figure) → THE STATION (name statement, `SETUP: <label>` or `+ SETUP`,
+`PLAN …` and `LAST …` from `buildStationCopy` — naming `REPS` or
+`WEIGHT` + unit, `NEXT TIME …` after a verdict — the count figure,
+SWAP/REMOVE furniture) → THE LEDGER (done sets as ruled rows: ordinal
+left, `62.5 × 8` right, remove per row) → NEXT-STATION whisper → docked
+**THE LOGGER** (pillars 5 + 7): the live figure at 72 (digits only,
+load-basis caption `lb` / `lb per side` / `kg` / `kg per side` beneath)
+— the armed expression in work, the rest clock in rest — one shared
+stepper pair beneath, LOG SET (ink verb 56, full width). Per-setup
+defaults (`resolveDefaultSetup` + `derivePlan`), setup switching (in
+place at 0 sets, new station block at ≥1 set), carry-forward prefill,
+swap bench, add-from-library, notes + FINISH sheet (amended 2026-12-12,
+owner decision).
 
 ### `/workout-detail?id=` — THE RECEIPT
 Question: "what was that?" Focal: tonnage as THE LIVE FIGURE'S Desk
 case — mono 72 in ink (a receipt is settled fact, not record — no
 red), unit riding at the whisper scale. Second: the fact whisper
 (date · D# · window · counts) as one mono line. Quiet:
-per-exercise ledgers as ruled rows + tags whisper, the note, CONTINUE
-THE DAY (the day continues as a NEW block SEEDED with this session's
-stations — names + tags carry, the Rx recovers, set rows start fresh;
-the settled block never reopens — its history stays on its receipt),
-delete (two-step, arms by ink — pass 14A).
+per-exercise ledgers as ruled rows + setup label and basis caption
+(record marks compare `totalLoadKg` per setup), the note, CONTINUE THE
+DAY (the day continues as a NEW block SEEDED with this session's
+stations — names + setup (`setupLabel` + `loadBasis`) carry, the Rx
+recovers, set rows start fresh; the settled block never reopens — its
+history stays on its receipt), delete (two-step, arms by ink — pass
+14A).
 
 ### `/program` — THE TIMETABLE
 Question: "what's the program?" Focal: day 1's title (statement;
 later chapters subheads, era names as whispers). Chapters
-air-separated; slots as ruled rows (name left, Rx figure right); a
-standing substitution reads in red Rx (the live edit). Plan-time
-SWAP rides the bench.
+air-separated; slots as ruled rows (name left, Rx figure right, setup
+sublabel beneath when authored or pinned); a standing substitution
+reads in red Rx (the live edit). Plan-time SWAP, Rx edit, and setup
+pin (`SetupPinSheet`, `null` pins plain — 2026-12-12, owner decision)
+ride the bench.
 
 ### `/exercise-database` — THE DIRECTORY
 Question: "find a lift." Focal: the search field (statement scale,
@@ -948,18 +973,20 @@ open during a live session.
 
 ### `/exercise-detail?slug=` — THE SPEC SHEET
 Question: "what is this lift?" Focal: the NAME (statement). Second:
-the number to beat — LAST top set as the ruled row (weight × reps
-figures + its date) under its whisper. Quiet: the trajectory's
-trend line leading, instructions as one reading block (18), the
-muscle measure as two text lines, equipment whisper, ADD TO SESSION
-(ink verb) when a draft is live.
+the number to beat — per-setup top set as the ruled row (weight × reps
+figures + its date, comparing `totalLoadKg`) under its whisper. Quiet:
+the per-setup trajectory's trend line leading, instructions as one
+reading block (18), the muscle measure as two text lines, equipment
+whisper, ADD TO SESSION (ink verb) when a draft is live.
 
 ### `/progression` — THE RECORDS
 Question: "how strong, how consistent?" Focal: the streak NUMBER —
 mono 72 in red (the record mark IS the live figure here). Second:
-THE BESTS — the five best lifts as ruled rows (`62.5 × 8` in
-redText figures with its date). Quiet: totals as one mono line; the
-PR timeline as ruled rows; the analytics link.
+THE BESTS — the five best lifts per setup (comparing `totalLoadKg`,
+setup label on its own wrapping line under the movement name so the
+date-leading facts line never breaks inside a date). Quiet: totals as
+one mono line; the per-setup PR timeline as ruled rows; the analytics
+link.
 
 ### `/analytics` — THE LEDGER
 Question: "how regular — and how is it trending?" Focal: the count
@@ -976,7 +1003,8 @@ BODY (the weigh-in line — ≥2 points or nothing), the range pick.
 Question: "how is it set?" Focal: the current theme word restating
 with each pick (statement). Quiet: theme segmented (ink-invert),
 the rest-interval row (mono figures, ±15), rest-day marks, weight
-unit, install/version rows, the promotion audit line, SIGN OUT (the
+unit, install/version rows, YOUR SETUPS (rename and merge setups —
+the sole relabel carve-out, 2026-12-12 owner decision), SIGN OUT (the
 one verb; the destructive tail keeps its scroll-as-protection).
 Dev showcase link stays.
 
@@ -1080,8 +1108,10 @@ balance line (computed → rendered); the receipt head (36 → 72).
 
 ## 0. Not design territory (restated)
 
-The data spine (six tables, immutable history, computed-at-read,
-tags-not-columns, the program in TS, kg storage), the route
+The data spine (raw-fact tables, immutable history with the 2026-12-12
+Settings relabel carve-out, computed-at-read, per-setup memory —
+`setup_label` + `load_basis` replacing tags on 2026-12-12 by owner
+decision — the program in TS, kg storage), the route
 contract, the auth guard, PWA plumbing (the mirror trio), the
 accessibility floor, the 13 audits, the 490px law, and the shell
 sync (arqavellum keeps its own values; structure ports both ways —
