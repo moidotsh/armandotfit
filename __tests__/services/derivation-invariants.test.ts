@@ -14,6 +14,8 @@ import {
   MUSCLE_GROUPS,
 } from '../../services/chartData';
 import { computePersonalBests } from '../../services/progressionService';
+import { setupKey, totalLoadKg } from '../../services/loadBasis';
+import { rowLoadBasis, rowSetupLabel } from '../../services/setupPlan';
 import { e1rm } from '../../services/sessionMath';
 import type { SessionWithDetails } from '../../shared/types';
 
@@ -150,18 +152,20 @@ describe('derived-chart invariants over randomized histories', () => {
     }
   });
 
-  it('personal bests dominate every set they summarize', () => {
+  it('personal bests dominate every set they summarize (per setup)', () => {
     for (const seed of SEEDS) {
       const history = genHistory(seed, 40);
       const bests = computePersonalBests(history);
-      const byName = new Map(bests.map((b) => [b.exerciseName.toLowerCase(), b]));
+      const bySetup = new Map(bests.map((b) => [b.key, b]));
       for (const s of history) {
         for (const ex of s.exercises) {
-          const best = byName.get(ex.exerciseName.toLowerCase());
+          const key = setupKey(ex.exerciseName, rowSetupLabel(ex));
+          const basis = rowLoadBasis(ex);
+          const best = bySetup.get(key);
           if (!best) continue;
           for (const set of ex.sets) {
-            expect(best.bestE1rm, `seed ${seed}`).toBeGreaterThanOrEqual(
-              e1rm(set.weight, set.reps),
+            expect(best.bestE1rm, `seed ${seed} ${key}`).toBeGreaterThanOrEqual(
+              e1rm(totalLoadKg(set.weight, basis), set.reps),
             );
           }
         }

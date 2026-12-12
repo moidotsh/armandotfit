@@ -27,11 +27,21 @@ import { SectionWhisper } from './SectionWhisper';
 import { NextStation } from './NextStation';
 import { QueryErrorNote } from './QueryErrorNote';
 import { useToast, useAppTheme } from '../../context';
-import { useWorkoutDetail, useDeleteSession, useWeightUnit, useLastUsedTags, useRecentSessionDetails } from '../../hooks';
+import { useWorkoutDetail, useDeleteSession, useWeightUnit, useSessionHistory } from '../../hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/react-query';
 import { navigateToRegister, navigateToWorkoutDetail, safeGoBack } from '../../navigation';
-import { resolveLiveSlots, sumVolume, WorkoutService, derivePriorTopSets } from '../../services';
+import {
+  resolveLiveSlots,
+  setVolumeKg,
+  WorkoutService,
+  derivePriorTopSets,
+  rowSetupLabel,
+  rowLoadBasis,
+  setupKey,
+  totalLoadKg,
+  type LoadBasis,
+} from '../../services';
 import { bodyweightAsOf } from '../../utils/bodyweight';
 import { getWeightHistory } from '../../utils/supabase/repositories';
 import {
@@ -42,7 +52,7 @@ import {
   useWorkoutStore,
 } from '../../stores';
 import { INTERVAL, PAGE_GUTTER, PRESS_DIP, PRESS_DIP_PLATE, theme } from '../../constants';
-import { eraFor, SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG, isPerSideInstance } from '../../shared/exercises';
+import { eraFor, SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../../shared/exercises';
 import {
   CARDIO_STATIONS,
   formatCardioDuration,
@@ -54,7 +64,129 @@ import {
   formatVolumeWeight,
   weightUnitLabel,
   joinFacts,
+  type WeightUnit,
 } from '../../utils';
+
+export interface ReceiptBlockInput {
+  exerciseName: string;
+  setupLabel?: string | null;
+  loadBasis?: string | null;
+  tags?: ReadonlyArray<string> | null;
+  sets: ReadonlyArray<{
+    weight: number | null;
+    reps: number | null;
+  }>;
+}
+
+export interface ReceiptDerivedSet {
+  ordinal: number;
+  figure: string;
+  isRecord: boolean;
+  totalLoadKg: number;
+}
+
+export interface ReceiptDerivedBlock {
+  key: string;
+  setupLabel: string | null;
+  loadBasis: LoadBasis;
+  basisCaption: string;
+  hasRecord: boolean;
+  sets: ReceiptDerivedSet[];
+}
+
+/** Caption printed under a receipt block's set figures. */
+export function formatBasisCaption(basis: LoadBasis, unit: WeightUnit): string {
+  const u = weightUnitLabel(unit);
+  return basis === 'per-side' ? `${u} per side` : u;
+}
+
+/**
+ * Pure per-block receipt derivation: resolves the setup label and load
+ * basis (including legacy tag fallback), formats digits-only figures and
+ * the basis caption, and checks the record mark against the prior record
+ * of THIS setup only (strictly before this session).
+ */
+export function deriveReceiptBlock(args: {
+  exercise: ReceiptBlockInput;
+  unit: WeightUnit;
+  priorRecordKg: ReadonlyMap<string, number>;
+  hasBodyweight?: boolean;
+}): ReceiptDerivedBlock {
+  const { exercise, unit, priorRecordKg, hasBodyweight = false } = args;
+  const rowMeta = {
+    exerciseName: exercise.exerciseName,
+    setupLabel: exercise.setupLabel,
+    loadBasis: exercise.loadBasis,
+    tags: exercise.tags,
+    sets: [] as const,
+  };
+  const setupLabel = rowSetupLabel(rowMeta);
+  const loadBasis = rowLoadBasis(rowMeta);
+  const key = setupKey(exercise.exerciseName, setupLabel);
+  const basisCaption = formatBasisCaption(loadBasis, unit);
+  const priorBestTotalKg = priorRecordKg.get(key) ?? 0;
+
+  let bestTotalKg = 0;
+  for (const s of exercise.sets) {
+    const w = s.weight ?? 0;
+    if (w > 0) {
+      const t = totalLoadKg(w, loadBasis);
+      if (t > bestTotalKg) bestTotalKg = t;
+    }
+  }
+  const hasRecord = priorBestTotalKg > 0 && bestTotalKg > priorBestTotalKg;
+
+  const sets: ReceiptDerivedSet[] = exercise.sets.map((s, idx) => {
+    const hasLoad = s.weight != null && s.weight > 0;
+    const setTotalKg = hasLoad ? totalLoadKg(s.weight!, loadBasis) : 0;
+    const isRecord = hasLoad && priorBestTotalKg > 0 && setTotalKg > priorBestTotalKg;
+    const reps = s.reps ?? 0;
+    const figure = hasBodyweight
+      ? hasLoad
+        ? `a+${roundDisplayWeight(toDisplayWeight(s.weight!, unit))} × ${reps}`
+        : `a × ${reps}`
+      : `${roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))} × ${reps}`;
+    return {
+      ordinal: idx + 1,
+      figure,
+      isRecord,
+      totalLoadKg: setTotalKg,
+    };
+  });
+
+  return {
+    key,
+    setupLabel,
+    loadBasis,
+    basisCaption,
+    hasRecord,
+    sets,
+  };
+}
+
+/** Pure session tonnage in storage kg through the one load accessor (`setVolumeKg`). */
+export function deriveReceiptTonnageKg(
+  exercises: ReadonlyArray<ReceiptBlockInput>,
+  bodyweightKg: number | null,
+): number {
+  return exercises.reduce((total, ex) => {
+    const entry = SYSTEM_EXERCISES.find((sys) => sys.name === ex.exerciseName);
+    const factor = entry?.bodyweightLoadFactor;
+    const effectiveBw =
+      factor != null && bodyweightKg != null ? factor * bodyweightKg : undefined;
+    const basis = rowLoadBasis({
+      exerciseName: ex.exerciseName,
+      setupLabel: ex.setupLabel,
+      loadBasis: ex.loadBasis,
+      tags: ex.tags,
+      sets: [],
+    });
+    return (
+      total +
+      ex.sets.reduce((acc, s) => acc + setVolumeKg(s, basis, effectiveBw), 0)
+    );
+  }, 0);
+}
 
 export interface ReceiptProps {
   /** The session id from the route (?id=). */
@@ -67,12 +199,10 @@ export function Receipt({ id }: ReceiptProps) {
   const unit = useWeightUnit();
   const existingQuery = useWorkoutDetail(id);
   const deleteSessionMutation = useDeleteSession();
-  // THE PRIOR RECORD (the upending pass): the all-time top per
-  // exercise name from sessions that STARTED BEFORE this one — the
-  // receipt's own rows never inflate their own baseline (the Floor's
-  // law, mirrored: the draft cannot inflate its own bar). Shares the
-  // history cache; a slice is all the baseline needs.
-  const historyQuery = useRecentSessionDetails(60);
+  // THE PRIOR RECORD: the all-time top per (movement, setup) from
+  // sessions that STARTED BEFORE this one — the receipt's own rows
+  // never inflate their own baseline. Shares the history cache.
+  const historyQuery = useSessionHistory();
   const priorRecordKg = React.useMemo(
     () =>
       existingQuery.data
@@ -177,12 +307,6 @@ export function Receipt({ id }: ReceiptProps) {
   }, [deleteSessionMutation.isSuccess, showToast]);
 
   const session = existingQuery.data;
-  // The untagged nudge: an exercise logged bare, that HAS tags in
-  // other sessions, whispers what it wore last time — history stays
-  // immutable; the nudge aims the NEXT session's prefill.
-  const lastTags = useLastUsedTags(
-    session ? session.exercises.filter((e) => e.tags.length === 0).map((e) => e.exerciseName) : null,
-  ).data ?? new Map<string, string[]>();
   // AM and PM are separate rows; the start hour restores the window.
   const windowLabel = session
     ? new Date(session.startedAt).getHours() < 12
@@ -209,25 +333,15 @@ export function Receipt({ id }: ReceiptProps) {
     : null;
 
   const totalKg = session
-    ? session.exercises.reduce((n, e) => {
-        const entry = SYSTEM_EXERCISES.find(
-          (sys) => sys.name === e.exerciseName,
-        );
-        const factor = entry?.bodyweightLoadFactor;
-        const effectiveBw =
-          factor != null && bodyweightKg != null
-            ? factor * bodyweightKg
-            : undefined;
-        return n + sumVolume(e.sets, effectiveBw, isPerSideInstance(e.tags));
-      }, 0)
+    ? deriveReceiptTonnageKg(session.exercises, bodyweightKg)
     : 0;
 
   // CONTINUE THE DAY — the day continues as a NEW block SEEDED with
-  // this session's own stations: names + tags carry, the program's Rx
-  // recovers where the slot resolves (standing substitutions included),
-  // set rows start fresh (the settled block's history stays right here
-  // on its receipt). Cardio stations seed as machines. The wood-chops
-  // case still works — add from the library on top.
+  // this session's own stations: names, setupLabel, and loadBasis
+  // carry; the program's Rx recovers where the slot resolves (standing
+  // substitutions included), set rows start fresh (the settled block's
+  // history stays right here on its receipt). Cardio stations seed as
+  // machines.
   const continueSession = useWorkoutStore((s) => s.continueSession);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   // THE LIVE PROGRAM — the day continues under whatever program is
@@ -266,6 +380,8 @@ export function Receipt({ id }: ReceiptProps) {
         exerciseSlug:
           slot?.exercise ?? SYSTEM_EXERCISES.find((e) => e.name === ex.exerciseName)?.slug ?? '',
         tags: ex.tags,
+        setupLabel: rowSetupLabel(ex),
+        loadBasis: rowLoadBasis(ex),
         targetRx: slot ? rxLabel(slot) : null,
         sets: ex.sets.map((s) => ({ weight: s.weight, reps: s.reps })),
       };
@@ -346,249 +462,221 @@ export function Receipt({ id }: ReceiptProps) {
               testID="workout-detail-empty"
             />
           ) : null}
-          {session.exercises.map((ex) => (
+          {session.exercises.map((ex) => {
+            const entry = SYSTEM_EXERCISES.find(
+              (sys) => sys.name === ex.exerciseName,
+            );
+            const bwFactor = entry?.bodyweightLoadFactor;
+            const hasBw = bwFactor != null && bwFactor > 0 && bodyweightKg != null;
+            const block = deriveReceiptBlock({
+              exercise: ex,
+              unit,
+              priorRecordKg,
+              hasBodyweight: hasBw,
+            });
+            return (
             <View key={ex.id} style={styles.receiptBlock}>
-              {(() => {
-                // THE HEAD — name left, + right. Always the same two
-                // elements; the + never moves, the name never truncates.
-                // The bodyweight declaration and tags share the sub-row.
-                const entry = SYSTEM_EXERCISES.find(
-                  (sys) => sys.name === ex.exerciseName,
-                );
-                const bwFactor = entry?.bodyweightLoadFactor;
-                const hasBw = bwFactor != null && bwFactor > 0 && bodyweightKg != null;
-                return (
-                  <>
-                    <View style={styles.receiptExHead}>
-                      <Text style={[styles.exerciseName, { color: colors.text }]} numberOfLines={1}>
-                        {ex.exerciseName || 'Exercise'}
-                      </Text>
-                      <Pressable
-                        onPress={() => {
-                          const last = ex.sets[ex.sets.length - 1];
-                          void handleAddSet(
-                            ex.id,
-                            last?.weight ?? null,
-                            last?.reps ?? 10,
-                          );
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Add a set to ${ex.exerciseName}`}
-                        style={({ pressed }) => [
-                          styles.headAddBtn,
-                          pressed ? { opacity: PRESS_DIP } : null,
-                        ]}
-                        testID={`receipt-add-set-${ex.id}`}
-                      >
-                        <Plus size={14} color={colors.textMuted} />
-                      </Pressable>
-                    </View>
-                    {(hasBw || ex.tags.length > 0) ? (
-                      <View style={styles.receiptSubHead}>
-                        <Text
-                          style={[
-                            styles.tagsLine,
-                            styles.subHeadTags,
-                            { color: colors.textMuted },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {ex.tags.length > 0 ? joinFacts(ex.tags) : ''}
-                        </Text>
-                        {hasBw ? (
-                          <Text
-                            style={[styles.tagsLine, { color: colors.brandText }]}
-                            numberOfLines={1}
-                            testID={`receipt-bw-decl-${ex.id}`}
-                          >
-                            let a = BW×{bwFactor} = {roundDisplayWeight(
-                              toDisplayWeight(bwFactor! * bodyweightKg!, unit),
-                            )}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ) : null}
-                  </>
-                );
-              })()}
-              {ex.tags.length === 0 && (lastTags.get(ex.exerciseName)?.length ?? 0) > 0 ? (
-                <Text style={[styles.tagsLine, { color: colors.textMuted }]} numberOfLines={1}>
-                  {joinFacts(['no tags', `last time: ${joinFacts(lastTags.get(ex.exerciseName)!)}`])}
+              {/* THE HEAD — name left, + right. Always the same two
+                  elements; the + never moves, the name never truncates.
+                  The setup label and bodyweight declaration share the sub-row. */}
+              <View style={styles.receiptExHead}>
+                <Text style={[styles.exerciseName, { color: colors.text }]} numberOfLines={1}>
+                  {ex.exerciseName || 'Exercise'}
                 </Text>
+                <Pressable
+                  onPress={() => {
+                    const last = ex.sets[ex.sets.length - 1];
+                    void handleAddSet(
+                      ex.id,
+                      last?.weight ?? null,
+                      last?.reps ?? 10,
+                    );
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add a set to ${ex.exerciseName}`}
+                  style={({ pressed }) => [
+                    styles.headAddBtn,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID={`receipt-add-set-${ex.id}`}
+                >
+                  <Plus size={14} color={colors.textMuted} />
+                </Pressable>
+              </View>
+              {(hasBw || block.setupLabel != null) ? (
+                <View style={styles.receiptSubHead}>
+                  <Text
+                    style={[
+                      styles.tagsLine,
+                      styles.subHeadTags,
+                      { color: colors.textMuted },
+                    ]}
+                    numberOfLines={1}
+                    testID={`receipt-setup-${ex.id}`}
+                  >
+                    {block.setupLabel ?? ''}
+                  </Text>
+                  {hasBw ? (
+                    <Text
+                      style={[styles.tagsLine, { color: colors.brandText }]}
+                      numberOfLines={1}
+                      testID={`receipt-bw-decl-${ex.id}`}
+                    >
+                      let a = BW×{bwFactor} = {roundDisplayWeight(
+                        toDisplayWeight(bwFactor! * bodyweightKg!, unit),
+                      )}
+                    </Text>
+                  ) : null}
+                </View>
               ) : null}
 
               {/* A set wears the record red when it beats THE PRIOR
-                  RECORD — the all-time top from sessions that started
-                  before this one (the Floor's mark, settled). One red
-                  meaning everywhere: a session-max that beats nothing
-                  prints ink (the old rule wallpapered red on every
-                  receipt's heaviest set); the tonnage stays ink
-                  (settled fact). */}
-              {(() => {
-                // THE BODYWEIGHT ROW — a set with no loaded weight on a
-                // bodyweight exercise reads 'a × 20' (bodyweight), an
-                // added load 'a+62.5 × 8' — never '0 × 20' (the raw
-                // null). The record red rides LOADED weight only (the
-                // Floor's rule).
-                const entry = SYSTEM_EXERCISES.find(
-                  (sys) => sys.name === ex.exerciseName,
-                );
-                const bwFactor = entry?.bodyweightLoadFactor;
-                const bwEffKg =
-                  bwFactor != null && bodyweightKg != null
-                    ? bwFactor * bodyweightKg
-                    : null;
-                const priorBest = priorRecordKg.get(ex.exerciseName) ?? 0;
-                // ── ADD SET — the missed set joins the receipt ──
-                const lastSet = ex.sets[ex.sets.length - 1];
-                // The sides grammar: a per-side instance's rows read the
-                // notebook's '30s × 8' (display only — the row stores
-                // the one limb's number).
-                const perSide = isPerSideInstance(ex.tags);
-                const suffix = perSide ? 's' : '';
-                return (
-                  <>
-                    {ex.sets.map((s) => {
-                      const hasLoad = s.weight != null && s.weight > 0;
-                      const isBw = bwEffKg != null;
-                      const isRecord = hasLoad && priorBest > 0 && s.weight! > priorBest;
-                      const figure = isBw
-                        ? hasLoad
-                          ? `a+${roundDisplayWeight(toDisplayWeight(s.weight!, unit))}${suffix} × ${s.reps}`
-                          : `a × ${s.reps}`
-                        : `${roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))}${suffix} × ${s.reps}`;
-                      const isEditing = editingSet?.setId === s.id;
-                      if (isEditing && editingSet) {
-                        return (
-                          <View
-                            key={s.id}
-                            style={styles.editRow}
-                            testID={`receipt-set-edit-${ex.id}-${s.position}`}
-                          >
-                            <Text style={[styles.editPos, { color: colors.textMuted }]}>
-                              {s.position}
-                            </Text>
-                            <TextInput
-                              value={editingSet.weight}
-                              onChangeText={(v) => setEditingSet({ ...editingSet, weight: v })}
-                              placeholder="lb"
-                              placeholderTextColor={colors.textMuted}
-                              keyboardType="numeric"
-                              style={[
-                                styles.editInlineInput,
-                                { backgroundColor: colors.glass.inputBackground, color: colors.text },
-                              ]}
-                              testID="set-edit-weight"
-                              onSubmitEditing={() => void handleSaveSet()}
-                            />
-                            <Text style={[styles.editTimes, { color: colors.textMuted }]}>×</Text>
-                            <TextInput
-                              value={editingSet.reps}
-                              onChangeText={(v) => setEditingSet({ ...editingSet, reps: v })}
-                              placeholder="reps"
-                              placeholderTextColor={colors.textMuted}
-                              keyboardType="numeric"
-                              style={[
-                                styles.editInlineInput,
-                                styles.editInlineInputNarrow,
-                                { backgroundColor: colors.glass.inputBackground, color: colors.text },
-                              ]}
-                              testID="set-edit-reps"
-                              onSubmitEditing={() => void handleSaveSet()}
-                            />
-                            <Pressable
-                              onPress={() => {
-                                if (confirmDeleteSet) {
-                                  void handleDeleteSet(editingSet.setId);
-                                  setConfirmDeleteSet(false);
-                                } else {
-                                  setConfirmDeleteSet(true);
-                                }
-                              }}
-                              accessibilityRole="button"
-                              accessibilityLabel={confirmDeleteSet ? 'Tap again to delete set' : 'Delete set'}
-                              style={({ pressed }) => [
-                                styles.editMiniBtn,
-                                confirmDeleteSet
-                                  ? { backgroundColor: colors.alert }
-                                  : null,
-                                pressed ? { opacity: PRESS_DIP } : null,
-                              ]}
-                              testID="set-edit-delete"
-                            >
-                              <Text
-                                style={[
-                                  styles.editMiniLabel,
-                                  { color: confirmDeleteSet ? colors.background : colors.alert },
-                                ]}
-                              >
-                                {confirmDeleteSet ? '!' : '×'}
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => setEditingSet(null)}
-                              accessibilityRole="button"
-                              accessibilityLabel="Cancel edit"
-                              style={({ pressed }) => [
-                                styles.editMiniBtn,
-                                pressed ? { opacity: PRESS_DIP } : null,
-                              ]}
-                              testID="set-edit-cancel"
-                            >
-                              <Text style={[styles.editMiniLabel, { color: colors.text }]}>‹</Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => void handleSaveSet()}
-                              accessibilityRole="button"
-                              accessibilityLabel="Save set"
-                              style={({ pressed }) => [
-                                styles.editMiniBtn,
-                                { backgroundColor: colors.text },
-                                pressed ? { opacity: PRESS_DIP_PLATE } : null,
-                              ]}
-                              testID="set-edit-save"
-                            >
-                              <Text style={[styles.editMiniLabel, { color: colors.background }]}>✓</Text>
-                            </Pressable>
-                          </View>
-                        );
-                      }
-                      return (
-                        <Pressable
-                          key={s.id}
-                          onPress={() =>
-                            setEditingSet({
-                              setId: s.id,
-                              exerciseId: ex.id,
-                              weight:
-                                s.weight != null
-                                  ? String(roundDisplayWeight(toDisplayWeight(s.weight, unit)))
-                                  : '',
-                              reps: String(s.reps ?? ''),
-                            })
+                  RECORD of THIS setup — the all-time top from sessions
+                  that started before this one. Figures are digits only;
+                  the load basis prints as the muted caption below. */}
+              {ex.sets.map((s, idx) => {
+                const derived = block.sets[idx];
+                const figure = derived.figure;
+                const isRecord = derived.isRecord;
+                const isEditing = editingSet?.setId === s.id;
+                if (isEditing && editingSet) {
+                  return (
+                    <View
+                      key={s.id}
+                      style={styles.editRow}
+                      testID={`receipt-set-edit-${ex.id}-${s.position}`}
+                    >
+                      <Text style={[styles.editPos, { color: colors.textMuted }]}>
+                        {s.position}
+                      </Text>
+                      <TextInput
+                        value={editingSet.weight}
+                        onChangeText={(v) => setEditingSet({ ...editingSet, weight: v })}
+                        placeholder={weightUnitLabel(unit)}
+                        placeholderTextColor={colors.textMuted}
+                        keyboardType="numeric"
+                        style={[
+                          styles.editInlineInput,
+                          { backgroundColor: colors.glass.inputBackground, color: colors.text },
+                        ]}
+                        testID="set-edit-weight"
+                        onSubmitEditing={() => void handleSaveSet()}
+                      />
+                      <Text style={[styles.editTimes, { color: colors.textMuted }]}>×</Text>
+                      <TextInput
+                        value={editingSet.reps}
+                        onChangeText={(v) => setEditingSet({ ...editingSet, reps: v })}
+                        placeholder="reps"
+                        placeholderTextColor={colors.textMuted}
+                        keyboardType="numeric"
+                        style={[
+                          styles.editInlineInput,
+                          styles.editInlineInputNarrow,
+                          { backgroundColor: colors.glass.inputBackground, color: colors.text },
+                        ]}
+                        testID="set-edit-reps"
+                        onSubmitEditing={() => void handleSaveSet()}
+                      />
+                      <Pressable
+                        onPress={() => {
+                          if (confirmDeleteSet) {
+                            void handleDeleteSet(editingSet.setId);
+                            setConfirmDeleteSet(false);
+                          } else {
+                            setConfirmDeleteSet(true);
                           }
-                          accessibilityRole="button"
-                          accessibilityLabel={`Edit set ${s.position}: ${figure}${isRecord ? ' — personal record' : ''}`}
-                          style={({ pressed }) => [
-                            { minHeight: 44, justifyContent: 'center' },
-                            pressed ? { opacity: PRESS_DIP } : null,
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={confirmDeleteSet ? 'Tap again to delete set' : 'Delete set'}
+                        style={({ pressed }) => [
+                          styles.editMiniBtn,
+                          confirmDeleteSet
+                            ? { backgroundColor: colors.alert }
+                            : null,
+                          pressed ? { opacity: PRESS_DIP } : null,
+                        ]}
+                        testID="set-edit-delete"
+                      >
+                        <Text
+                          style={[
+                            styles.editMiniLabel,
+                            { color: confirmDeleteSet ? colors.background : colors.alert },
                           ]}
-                          testID={`receipt-set-${ex.id}-${s.position}`}
                         >
-                          <RegisterLine
-                            monoLabel
-                            label={String(ex.sets.indexOf(s) + 1)}
-                            figure={figure}
-                            figureTone={isRecord ? 'record' : 'ink'}
-                          />
-                        </Pressable>
-                      );
-                    })}
-                  </>
+                          {confirmDeleteSet ? '!' : '×'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setEditingSet(null)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Cancel edit"
+                        style={({ pressed }) => [
+                          styles.editMiniBtn,
+                          pressed ? { opacity: PRESS_DIP } : null,
+                        ]}
+                        testID="set-edit-cancel"
+                      >
+                        <Text style={[styles.editMiniLabel, { color: colors.text }]}>‹</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleSaveSet()}
+                        accessibilityRole="button"
+                        accessibilityLabel="Save set"
+                        style={({ pressed }) => [
+                          styles.editMiniBtn,
+                          { backgroundColor: colors.text },
+                          pressed ? { opacity: PRESS_DIP_PLATE } : null,
+                        ]}
+                        testID="set-edit-save"
+                      >
+                        <Text style={[styles.editMiniLabel, { color: colors.background }]}>✓</Text>
+                      </Pressable>
+                    </View>
+                  );
+                }
+                return (
+                  <Pressable
+                    key={s.id}
+                    onPress={() =>
+                      setEditingSet({
+                        setId: s.id,
+                        exerciseId: ex.id,
+                        weight:
+                          s.weight != null
+                            ? String(roundDisplayWeight(toDisplayWeight(s.weight, unit)))
+                            : '',
+                        reps: String(s.reps ?? ''),
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit set ${s.position}: ${figure} ${block.basisCaption}${isRecord ? ' — personal record' : ''}`}
+                    style={({ pressed }) => [
+                      { minHeight: 44, justifyContent: 'center' },
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID={`receipt-set-${ex.id}-${s.position}`}
+                  >
+                    <RegisterLine
+                      monoLabel
+                      label={String(derived.ordinal)}
+                      figure={figure}
+                      figureTone={isRecord ? 'record' : 'ink'}
+                    />
+                  </Pressable>
                 );
-              })()}
+              })}
+              {block.sets.length > 0 ? (
+                <Text
+                  style={[styles.tagsLine, styles.basisCaption, { color: colors.textMuted }]}
+                  numberOfLines={1}
+                  testID={`receipt-basis-${ex.id}`}
+                >
+                  {block.basisCaption}
+                </Text>
+              ) : null}
             </View>
-          ))}
+            );
+          })}
           {/* THE CARDIO — one ruled row per sitting: the duration as the
               mono prefix, the station + its prescription as the label,
               the console's outcomes right-aligned. Settled fact — ink,
@@ -704,6 +792,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   tagsLine: { ...theme.typography.mobileLedger },
+  basisCaption: { textAlign: 'right' },
 
   // INLINE SET EDIT — the row IS the form.
   editRow: {

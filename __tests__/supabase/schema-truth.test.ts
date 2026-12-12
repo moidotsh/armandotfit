@@ -56,19 +56,6 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     ).not.toContain('created_at');
   });
 
-  it('the last-tags query orders by the embedded session recency', () => {
-    const repo = read('utils/supabase/repositories/WorkoutRepository.ts');
-    // The load-bearing shape (probed against the live project):
-    //   select=tags,exercise:exercises(name),sessions(started_at)
-    //   &order=sessions(started_at).desc&limit=300
-    expect(repo).toContain(
-      "'tags, exercise:exercises(name), sessions(started_at)'",
-    );
-    expect(repo).toContain(
-      ".order('started_at', { referencedTable: 'sessions', ascending: false })",
-    );
-  });
-
   it('the shared history types carry no createdAt on history rows', () => {
     const types = read('shared/types/workout.ts');
     expect(

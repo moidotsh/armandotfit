@@ -445,43 +445,6 @@ export class WorkoutRepository
     }
   }
 
-  /**
-   * The user's most-recent tags per exercise NAME — the "what did I use
-   * last time" prefill. Scans the caller's recent logged_exercises
-   * (RLS-scoped through the session ownership chain) and keeps the
-   * newest row per name. Recency is the PARENT session's started_at
-   * (logged_exercises carries no timestamp of its own — ordering by
-   * the embed keeps one bounded round-trip). Personal scale.
-   */
-  async findLastTagsByExerciseNames(
-    names: string[],
-  ): Promise<RepositoryResult<Map<string, string[]>>> {
-    const result = new Map<string, string[]>();
-    if (names.length === 0) return ok(result);
-    try {
-      const { data, error } = await supabase
-        .from(WorkoutRepository.LOGGED_EXERCISES)
-        .select('tags, exercise:exercises(name), sessions(started_at)')
-        .order('started_at', { referencedTable: 'sessions', ascending: false })
-        .limit(300);
-      if (error) throw error;
-      const wanted = new Set(names.map((n) => n.toLowerCase()));
-      for (const row of data as unknown as Array<{
-        tags: string[] | null;
-        exercise: { name: string } | null;
-      }>) {
-        const name = row.exercise?.name;
-        if (!name) continue;
-        const key = name.toLowerCase();
-        if (!wanted.has(key) || result.has(key)) continue;
-        result.set(key, row.tags ?? []);
-      }
-      return ok(result);
-    } catch (e) {
-      return this.handleError('findLastTagsByExerciseNames', e);
-    }
-  }
-
   /** Fetch an exercise's display name by id (null when unreadable). */
   private async getExerciseName(exerciseId: ID): Promise<string | null> {
     const { data } = await supabase

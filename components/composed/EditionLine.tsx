@@ -12,13 +12,52 @@ import { useAppTheme } from '../../context';
 import { theme,
   PRESS_DIP
 } from '../../constants';
-import { sumVolume } from '../../services';
+import { rowLoadBasis, setVolumeKg } from '../../services';
 import { bodyweightAsOf } from '../../utils/bodyweight';
 import { useBodyweightHistory } from '../../hooks/queries';
-import { SYSTEM_EXERCISES, isPerSideInstance } from '../../shared/exercises';
+import { SYSTEM_EXERCISES } from '../../shared/exercises';
 import { useWeightUnit } from '../../hooks';
-import { formatVolumeWeight, weightUnitLabel, joinFacts } from '../../utils';
+import { formatVolumeWeight, joinFacts } from '../../utils';
 import type { LoggedExerciseWithSets, TrainingSession } from '../../shared/types';
+
+export interface EditionExerciseInput {
+  exerciseName: string;
+  setupLabel?: string | null;
+  loadBasis?: string | null;
+  tags?: ReadonlyArray<string> | null;
+  sets?: ReadonlyArray<{ weight: number | null; reps: number | null }>;
+}
+
+/** Pure session tonnage in storage kg through `setVolumeKg` with each block's own basis. */
+export function deriveEditionTonnageKg(
+  exercises: ReadonlyArray<EditionExerciseInput>,
+  startedAt: string,
+  bodyweightEntries: ReadonlyArray<{ weightKg: number; recordedAt: string }> = [],
+): number {
+  const bw =
+    bodyweightEntries.length > 0
+      ? bodyweightAsOf(bodyweightEntries, startedAt)
+      : null;
+  return exercises.reduce((n, e) => {
+    const entry = SYSTEM_EXERCISES.find((sys) => sys.name === e.exerciseName);
+    const factor = entry?.bodyweightLoadFactor;
+    const effectiveBw = factor != null && bw != null ? factor * bw : undefined;
+    const basis = rowLoadBasis({
+      exerciseName: e.exerciseName,
+      setupLabel: e.setupLabel,
+      loadBasis: e.loadBasis,
+      tags: e.tags,
+      sets: [],
+    });
+    return (
+      n +
+      (e.sets ?? []).reduce(
+        (acc, s) => acc + setVolumeKg(s, basis, effectiveBw),
+        0,
+      )
+    );
+  }, 0);
+}
 
 export interface EditionLineProps {
   session: Pick<TrainingSession, 'id' | 'startedAt' | 'splitDay'> & {
@@ -47,20 +86,11 @@ export function EditionLine({ session, onPress, lead = false }: EditionLineProps
     day: 'numeric',
   });
   const bodyweightQuery = useBodyweightHistory();
-  const tonnage = (session.exercises ?? []).reduce((n, e) => {
-    const entry = SYSTEM_EXERCISES.find(
-      (sys) => sys.name === e.exerciseName,
-    );
-    const factor = entry?.bodyweightLoadFactor;
-    const effectiveBw =
-      factor != null && bodyweightQuery.data && bodyweightQuery.data.length > 0
-        ? (() => {
-            const bw = bodyweightAsOf(bodyweightQuery.data, session.startedAt);
-            return bw != null ? factor * bw : undefined;
-          })()
-        : undefined;
-    return n + sumVolume(e.sets ?? [], effectiveBw, isPerSideInstance(e.tags));
-  }, 0);
+  const tonnage = deriveEditionTonnageKg(
+    session.exercises ?? [],
+    session.startedAt,
+    bodyweightQuery.data ?? [],
+  );
 
   // THE ARCHIVE ROW SPLITS (the atelier pass): the identity parts
   // read left, the tonnage claims its own right-aligned post — the

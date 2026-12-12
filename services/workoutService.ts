@@ -107,16 +107,6 @@ export class WorkoutService {
   }
 
   /**
-   * The user's most-recent tags per exercise name — the "what did I use
-   * last time" session-start prefill.
-   */
-  static async getLastTagsByExerciseNames(
-    names: string[],
-  ): Promise<RepositoryResult<Map<string, string[]>>> {
-    return workoutRepository.findLastTagsByExerciseNames(names);
-  }
-
-  /**
    * Recent sessions with full nesting — the read path for
    * progression + analytics, which compute everything client-side.
    */

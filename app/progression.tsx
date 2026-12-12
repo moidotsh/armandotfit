@@ -22,35 +22,23 @@ import {
   navigateToSplitSelection,
   safeGoBack,
 } from '../navigation';
-import { useDashboardSummary, usePersonalBests, useWeightUnit, useRecentSessionDetails, useProfile, useUpdateProfile } from '../hooks';
+import {
+  useDashboardSummary,
+  usePersonalBests,
+  useWeightUnit,
+  useSessionHistory,
+  useProfile,
+  useUpdateProfile,
+  useBodyweightHistory,
+} from '../hooks';
 import { logger } from '../utils/logger';
-import { SYSTEM_EXERCISES, isPerSideInstance } from '../shared/exercises';
+import { SYSTEM_EXERCISES } from '../shared/exercises';
 import { INTERVAL, PAGE_GUTTER, PRESS_DIP, theme } from '../constants';
-import { e1rm } from '../services';
+import { derivePrTimeline, effectiveE1rmKg } from '../services';
 import { bodyweightAsOf } from '../utils/bodyweight';
-import { useBodyweightHistory } from '../hooks/queries';
-import { derivePrTimeline } from '../services';
-import { toDisplayWeight, roundDisplayWeight, weightUnitLabel, formatWeight, joinFacts } from '../utils';
+import { weightUnitLabel, formatWeight, joinFacts } from '../utils';
 
 const PB_COUNT = 5;
-
-/** The exercise acronym — first letter of each word, uppercased. */
-function acronymFor(name: string): string {
-  return name
-    .split(/\s+/)
-    .map((w) => w[0] ?? '')
-    .join('')
-    .toUpperCase();
-}
-
-/** The tag acronym — first letter of each hyphen-separated word. */
-function tagAcronym(tag: string): string {
-  return tag
-    .split('-')
-    .map((w) => w[0] ?? '')
-    .join('')
-    .toUpperCase();
-}
 
 /** Local calendar today, 'YYYY-MM-DD' — the sick mark's key. */
 function localTodayKey(): string {
@@ -88,46 +76,16 @@ export default function ProgressionScreen() {
     );
   }, [profileReady, outSick, sickDays, todayKey, updateProfile]);
   
-  const historyQuery = useRecentSessionDetails(60);
+  const historyQuery = useSessionHistory();
 
-  // THE BODYWEIGHT — calisthenic e1RMs compute from the effective
-  // load (factor × as-of bodyweight + any added load), the same 'a'
-  // the receipt declares. Raw weight alone understates bodyweight work.
+  // THE BODYWEIGHT — calisthenic e1RMs compute strictly in storage
+  // kilograms (factor × as-of bodyweight + totalLoadKg), never mixing
+  // display pounds into a kilogram bodyweight.
   const bodyweightQuery = useBodyweightHistory();
   const bodyweightAt = (iso: string) =>
     bodyweightQuery.data && bodyweightQuery.data.length > 0
       ? bodyweightAsOf(bodyweightQuery.data, iso)
       : null;
-  const calisthenicE1rm = (
-    exerciseName: string,
-    loggedWeight: number,
-    reps: number,
-    atIso: string,
-    rawE1rm: number,
-  ): number => {
-    const entry = SYSTEM_EXERCISES.find((e) => e.name === exerciseName);
-    const factor = entry?.bodyweightLoadFactor;
-    if (factor == null || factor <= 0) return rawE1rm;
-    const bw = bodyweightAt(atIso);
-    if (bw == null || bw <= 0) return rawE1rm;
-    const effective = factor * bw + loggedWeight;
-    return e1rm(effective, reps);
-  };
-
-  // THE TAG MAP — exercise name → its most-recent tags (the acronym's
-  // muted prefix: CCLR = captains-chair + Leg Raise).
-  const tagMap = useMemo(() => {
-    const map = new Map<string, string[]>();
-    const history = historyQuery.data ?? [];
-    for (const session of history) {
-      for (const ex of session.exercises ?? []) {
-        if (ex.exerciseName && ex.tags?.length > 0) {
-          map.set(ex.exerciseName, ex.tags);
-        }
-      }
-    }
-    return map;
-  }, [historyQuery.data]);
 
   const prTimeline = useMemo(
     () => derivePrTimeline(historyQuery.data ?? [], 8),
@@ -135,11 +93,7 @@ export default function ProgressionScreen() {
   );
   const summary = summaryQuery.data;
   const isEmpty = (summary?.totalSessions ?? 0) === 0;
-  const pbs = (pbQuery.data ?? []).slice(0, PB_COUNT)
-    .map((pb) => ({
-      ...pb,
-      bestWeight: roundDisplayWeight(toDisplayWeight(pb.bestWeight, unit)),
-    }));
+  const pbs = (pbQuery.data ?? []).slice(0, PB_COUNT);
 
   return (
     <BoardShell
@@ -232,49 +186,48 @@ export default function ProgressionScreen() {
               </SectionWhisper>
               <View>
                 {pbs.map((pb) => {
-                  const lastTags = tagMap.get(pb.exerciseName) ?? [];
-                  const tagPart = lastTags.map(tagAcronym).join('');
-
                   // Identity joins by NAME (data.ts) — resolve the
                   // slug + the bodyweight factor at read time.
                   const entry = SYSTEM_EXERCISES.find((e) => e.name === pb.exerciseName);
                   const slug = entry?.slug;
-                  const isCalisthenic = (entry?.bodyweightLoadFactor ?? 0) > 0;
-                  const adjustedE1rm = calisthenicE1rm(
-                    pb.exerciseName,
-                    pb.bestWeight,
-                    pb.bestReps,
-                    pb.bestAt,
-                    pb.bestE1rm,
-                  );
+                  const bwFactor = entry?.bodyweightLoadFactor;
+                  const isCalisthenic = (bwFactor ?? 0) > 0;
+                  const bwKg = isCalisthenic ? bodyweightAt(pb.bestAt) : null;
+                  const adjustedE1rm = effectiveE1rmKg({
+                    weightKg: pb.bestWeight,
+                    reps: pb.bestReps,
+                    loadBasis: pb.loadBasis,
+                    bodyweightKg: bwKg,
+                    bodyweightFactor: bwFactor,
+                  });
+                  const displayWeight = formatWeight(pb.bestWeight, unit);
                   return (
                     <Pressable
-                      key={pb.exerciseName}
+                      key={pb.key}
                       onPress={slug ? () => navigateToExerciseDetail(slug) : undefined}
                       accessibilityRole={slug ? 'button' : undefined}
-                      accessibilityLabel={`${pb.exerciseName} — e1RM ${Math.round(pb.bestE1rm)}, best ${pb.bestWeight}${isPerSideInstance(tagMap.get(pb.exerciseName)) ? 's' : ''} for ${pb.bestReps}`}
+                      accessibilityLabel={`${pb.exerciseName}${pb.setupLabel ? `, ${pb.setupLabel}` : ''} — e1RM ${formatWeight(adjustedE1rm, unit)} ${weightUnitLabel(unit)}, best ${displayWeight}${pb.loadBasis === 'per-side' ? ` ${weightUnitLabel(unit)} per side` : ''} for ${pb.bestReps}`}
                       style={({ pressed }) => [
                         styles.bestsEntry,
                         pressed ? { opacity: PRESS_DIP } : null,
                       ]}
-                      testID={`gauge-wall-row-${pb.exerciseName}`}
+                      testID={`gauge-wall-row-${pb.key}`}
                     >
-                      {/* The exercise IS the row — row rank, full ink. */}
+                      {/* The exercise IS the row — row rank, full ink; non-plain setup prints muted beside it. */}
                       <View style={styles.bestsHead}>
                         <Text style={[styles.bestsName, { color: colors.text }]} numberOfLines={1}>
-                          {tagPart ? (
-                            <Text style={{ color: colors.textMuted }}>{tagPart} </Text>
+                          {pb.setupLabel ? (
+                            <Text style={{ color: colors.textMuted }}>{pb.setupLabel} </Text>
                           ) : null}
                           {pb.exerciseName}
                         </Text>
                         {/* e1RM — the headline number. */}
                         <Text style={[styles.bestsE1rm, { color: colors.text }]} numberOfLines={1}>
-                          {isCalisthenic && entry?.bodyweightLoadFactor != null ? (
+                          {isCalisthenic && bwFactor != null && bwKg != null ? (
                             (() => {
                               // a + X = e1RM — subtract the bodyweight
-                              // component so the notation sums honestly.
-                              const bw = bodyweightAt(pb.bestAt) ?? 0;
-                              const aVal = entry.bodyweightLoadFactor * bw;
+                              // component (kg) so the notation sums honestly.
+                              const aVal = bwFactor * bwKg;
                               const remainder = adjustedE1rm - aVal;
                               return (
                                 <>
@@ -292,7 +245,7 @@ export default function ProgressionScreen() {
                       <Text style={[styles.bestsMeta, { color: colors.textMuted }]} numberOfLines={1}>
                         {new Date(pb.bestAt).toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' })}
                         {' · '}
-                        {pb.bestWeight}{isPerSideInstance(tagMap.get(pb.exerciseName)) ? 's' : ''} × {pb.bestReps}
+                        {displayWeight} × {pb.bestReps}
                         {' · e1RM'}
                       </Text>
                     </Pressable>
@@ -312,23 +265,17 @@ export default function ProgressionScreen() {
                 THE PR TIMELINE
               </SectionWhisper>
               <View testID="pr-timeline">
-                {prTimeline.map((pr, i) => {
-                  const lastTags = tagMap.get(pr.exerciseName) ?? [];
-                  const tagPart = lastTags.map(tagAcronym).join('');
-                  const prEntry = SYSTEM_EXERCISES.find((e) => e.name === pr.exerciseName);
-                  const prIsCalisthenic = (prEntry?.bodyweightLoadFactor ?? 0) > 0;
-                  return (
+                {prTimeline.map((pr, i) => (
                   <RegisterLine
-                    key={`${pr.at}-${pr.exerciseName}-${i}`}
+                    key={`${pr.at}-${pr.key}-${i}`}
                     monoPrefix={new Date(pr.at).toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' })}
                     label={pr.exerciseName}
-                    labelMuted={tagPart || undefined}
+                    labelMuted={pr.setupLabel ?? undefined}
                     figure={`${formatWeight(pr.weight, unit)} × ${pr.reps}`}
-                    accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)} for ${pr.reps}`}
+                    accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per side' : ''} for ${pr.reps}`}
                     testID={`pr-timeline-line-${i}`}
                   />
-                  );
-                })}
+                ))}
               </View>
             </View>
           ) : null}

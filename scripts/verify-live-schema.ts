@@ -84,11 +84,6 @@ const EMBED_SHAPES: Array<{ table: string; select: string; why: string }> = [
     select: '*,logged_exercises(*,exercise:exercises(name),logged_sets(*))',
     why: 'findRecentWithDetails / findByIdWithDetails',
   },
-  {
-    table: 'logged_exercises',
-    select: 'tags,exercise:exercises(name),sessions(started_at)',
-    why: 'findLastTagsByExerciseNames (the live-400 fix shape)',
-  },
 ];
 
 type Row = { check: string; status: 'ok' | 'fail'; detail: string };
