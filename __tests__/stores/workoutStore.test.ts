@@ -38,45 +38,6 @@ describe('workoutStore', () => {
     expect(exercises[0].targetRx).toBe('3 × 8–10');
   });
 
-  it('toggles tags on a draft exercise', () => {
-    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
-    const localId = useWorkoutStore.getState().addExerciseToDraft({
-      exerciseName: 'Leg Press',
-    });
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'window-machine');
-    expect(
-      useWorkoutStore.getState().draft!.exercises[0].tags,
-    ).toEqual(['window-machine']);
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'window-machine');
-    expect(useWorkoutStore.getState().draft!.exercises[0].tags).toEqual([]);
-  });
-
-  it('respects the tag axes on add — a qualifier sibling leaves when its rival arrives', () => {
-    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
-    const localId = useWorkoutStore.getState().addExerciseToDraft({
-      exerciseName: 'Lat Pulldown',
-    });
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'underhand');
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'single-pulley');
-    // Different axes co-exist: grip + pulleys.
-    expect(useWorkoutStore.getState().draft!.exercises[0].tags).toEqual([
-      'underhand',
-      'single-pulley',
-    ]);
-    // Same axis: dual-pulley replaces single-pulley; underhand stays.
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'dual-pulley');
-    expect(useWorkoutStore.getState().draft!.exercises[0].tags).toEqual([
-      'underhand',
-      'dual-pulley',
-    ]);
-    // Grip flips too — overhand replaces underhand.
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'overhand');
-    expect(useWorkoutStore.getState().draft!.exercises[0].tags).toEqual([
-      'dual-pulley',
-      'overhand',
-    ]);
-  });
-
   it('appendDraftSlots appends the other window without disturbing the current station', () => {
     useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'twoADay' }, day: 1, sessionMode: 'am' });
     useWorkoutStore.getState().hydrateFromSplit([
@@ -375,14 +336,17 @@ describe('workoutStore', () => {
     });
   });
 
-  it('swapDraftExercise swaps identity in place — position, Rx, and set rows survive; tags reset', () => {
+  it('swapDraftExercise swaps identity in place — position, Rx, and set rows survive; setup resolves for new movement', () => {
     useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'twoADay' }, day: 2, sessionMode: 'pm' });
     useWorkoutStore.getState().hydrateFromSplit(
       getSlotsForDay('twoADay', 2, 'pm'),
     );
     const target = useWorkoutStore.getState().draft!.exercises[0]; // Lat Pulldown
     useWorkoutStore.getState().addSetToDraft(target.localId, { reps: 8, weight: 100 });
-    useWorkoutStore.getState().toggleDraftExerciseTag(target.localId, 'underhand');
+    useWorkoutStore.getState().setDraftExerciseSetup(target.localId, {
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+    });
 
     useWorkoutStore.getState().swapDraftExercise(target.localId, {
       exerciseName: 'Pull-up',
@@ -396,6 +360,8 @@ describe('workoutStore', () => {
     expect(swapped.sets).toHaveLength(1); // the logged row survives the identity swap
     expect(swapped.sets.some((set) => set.reps === 8 && set.weight === 100)).toBe(true);
     expect(swapped.tags).toEqual([]);
+    expect(swapped.setupLabel).toBeNull();
+    expect(swapped.loadBasis).toBe('total');
   });
 
   it('resetSession clears the draft', () => {

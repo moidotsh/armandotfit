@@ -507,6 +507,59 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
   };
 }
 
+export interface DerivePlanWithBlockArgs extends DerivePlanArgs {
+  /** Current in-progress station block (or blocks) appended as the newest instance. */
+  currentBlock: PlanExerciseRow | ReadonlyArray<PlanExerciseRow>;
+  /** Optional ISO timestamp for the appended session (defaults strictly newer than history). */
+  nowIso?: string;
+}
+
+/**
+ * Pure helper (D3): runs `derivePlan` on settled history plus the current
+ * live block(s) appended as the newest session instance. Blocks with no
+ * filled sets are ignored so an empty block changes nothing.
+ */
+export function derivePlanWithCurrentBlock(
+  args: DerivePlanWithBlockArgs,
+): PlanResult {
+  const { currentBlock, nowIso, ...planArgs } = args;
+  const rawBlocks: ReadonlyArray<PlanExerciseRow> = Array.isArray(currentBlock)
+    ? currentBlock
+    : [currentBlock];
+  const populatedBlocks: PlanExerciseRow[] = [];
+
+  for (const block of rawBlocks) {
+    const filledSets = block.sets.filter(
+      (s) => s.weight != null && s.reps != null,
+    );
+    if (filledSets.length > 0) {
+      populatedBlocks.push({ ...block, sets: filledSets });
+    }
+  }
+
+  if (populatedBlocks.length === 0) {
+    return derivePlan(planArgs);
+  }
+
+  let latestMs = Date.now();
+  for (const session of planArgs.sessions) {
+    const ms = Date.parse(session.startedAt);
+    if (Number.isFinite(ms) && ms >= latestMs) {
+      latestMs = ms + 1000;
+    }
+  }
+
+  const sessions: PlanSession[] = [
+    ...planArgs.sessions,
+    {
+      startedAt: nowIso ?? new Date(latestMs).toISOString(),
+      exercises: populatedBlocks,
+    },
+  ];
+
+  return derivePlan({ ...planArgs, sessions });
+}
+
 // ── Per-setup all-time records ──────────────────────────────────────────
 
 export function deriveSetupRecords(

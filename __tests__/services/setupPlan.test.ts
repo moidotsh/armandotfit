@@ -9,6 +9,7 @@ import {
   RATING_GLYPH,
   buildStationCopy,
   derivePlan,
+  derivePlanWithCurrentBlock,
   deriveSetupList,
   deriveSetupRecords,
   rangeLabel,
@@ -1414,5 +1415,163 @@ describe('setupPlan - resolveDefaultSetup precedence', () => {
     expect(rendered).toHaveLength(cases.length);
     const tones: readonly PlanTone[] = ['ink', 'secondary', 'muted'];
     expect(tones).toHaveLength(3);
+  });
+});
+
+describe('derivePlanWithCurrentBlock (D3 live-block preview)', () => {
+  const stepKg = fromDisplayWeight(5, 'lb');
+  const baseHistory: PlanSession[] = [
+    makeSession('2026-12-10T10:00:00Z', [
+      {
+        exerciseName: 'Lat Pulldown',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: 'light',
+        sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+      },
+      {
+        exerciseName: 'Lat Pulldown',
+        setupLabel: 'single pulley',
+        loadBasis: 'total',
+        rating: 'right',
+        sets: [{ weight: fromDisplayWeight(120, 'lb'), reps: 10 }],
+      },
+    ]),
+  ];
+
+  it('one block appended: advances the plan using the current block as newest without mutating history', () => {
+    const plan = derivePlanWithCurrentBlock({
+      sessions: baseHistory,
+      currentBlock: {
+        exerciseName: 'Lat Pulldown',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: 'light',
+        sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 12 }],
+      },
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg,
+    });
+
+    expect(baseHistory).toHaveLength(1);
+    expect(plan.instanceCount).toBe(2);
+    expect(plan.today.reason).toBe('reps_climbed');
+    expect(plan.today.range).toEqual([12, 15]);
+    expect(plan.today.prevRange).toEqual([10, 12]);
+  });
+
+  it('two blocks appended: iterates all appended blocks (two lights bump weight; separate setup stays isolated)', () => {
+    const planAfterTwoLights = derivePlanWithCurrentBlock({
+      sessions: baseHistory,
+      currentBlock: [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 12 }],
+        },
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 15 }],
+        },
+      ],
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg,
+    });
+
+    expect(planAfterTwoLights.instanceCount).toBe(3);
+    expect(planAfterTwoLights.today.reason).toBe('weight_up');
+    expect(planAfterTwoLights.today.range).toEqual([8, 10]);
+    expect(
+      roundDisplayWeight(toDisplayWeight(planAfterTwoLights.today.weightKg ?? 0, 'lb')),
+    ).toBe(305);
+
+    // Two blocks of different cable setups in the same live session stay independent.
+    const singlePulleyPlan = derivePlanWithCurrentBlock({
+      sessions: baseHistory,
+      currentBlock: [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 12 }],
+        },
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'single pulley',
+          loadBasis: 'total',
+          rating: 'heavy',
+          sets: [{ weight: fromDisplayWeight(120, 'lb'), reps: 8 }],
+        },
+      ],
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'single pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg,
+    });
+
+    expect(singlePulleyPlan.instanceCount).toBe(2);
+    expect(singlePulleyPlan.today.reason).toBe('weight_down');
+    expect(
+      roundDisplayWeight(toDisplayWeight(singlePulleyPlan.today.weightKg ?? 0, 'lb')),
+    ).toBe(115);
+  });
+
+  it('a block with no sets (or only half-filled sets) changes nothing', () => {
+    const baseline = derivePlan({
+      sessions: baseHistory,
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg,
+    });
+
+    const withEmptySets = derivePlanWithCurrentBlock({
+      sessions: baseHistory,
+      currentBlock: {
+        exerciseName: 'Lat Pulldown',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: 'light',
+        sets: [],
+      },
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg,
+    });
+
+    const withHalfFilledSet = derivePlanWithCurrentBlock({
+      sessions: baseHistory,
+      currentBlock: {
+        exerciseName: 'Lat Pulldown',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: 'heavy',
+        sets: [{ weight: null, reps: 10 }],
+      },
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg,
+    });
+
+    expect(withEmptySets).toEqual(baseline);
+    expect(withHalfFilledSet).toEqual(baseline);
   });
 });

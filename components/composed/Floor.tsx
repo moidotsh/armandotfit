@@ -47,23 +47,26 @@ import {
   navigateToWorkoutDetail,
   replaceWithHome,
 } from '../../navigation';
-import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit, useRecentSessionDetails, type TopSetFact } from '../../hooks';
+import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit } from '../../hooks';
 import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts } from '../../utils';
 import { useWorkoutStore, useIsOnline, useDeloadStore, useSplitPreferenceStore, useProgramOverrideStore } from '../../stores';
 import {
   sessionSaveQueue,
   resolveLiveSlots,
   programWindows,
-  deriveProgression,
-  rangeLabel,
-  sameProgression,
+  derivePlan,
+  derivePlanWithCurrentBlock,
+  deriveSetupList,
+  deriveSetupRecords,
+  buildStationCopy,
+  convertLoadForBasis,
+  setupKey,
+  totalLoadKg,
   currentStationIndex,
   RATING_GLYPH,
-  type RatedInstance,
+  type LoadBasis,
 } from '../../services';
-import { SYSTEM_EXERCISES_BY_SLUG, TAG_VOCABULARY_SEED, TAG_AXES,
-  isPerSideInstance, plateUrl,
-} from '../../shared/exercises';
+import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
 import { plateOffsetFor } from '../../shared/exercises/plateOffsets';
 import {
   nextDefaultSessionMode,
@@ -83,15 +86,13 @@ import {
   type CardioStationKey,
 } from '../../shared/exercises/cardio';
 import { RegisterLine } from './RegisterLine';
-import { TagChips } from './TagChips';
+import {
+  StationLines,
+  applyDeloadToPlan,
+} from './StationLines';
+import { SetupSheet } from './SetupSheet';
 import { InkRail, SwapGlyph } from './InkRail';
 import { NextStation } from './NextStation';
-
-/** The seed's free words — everything OUTSIDE the qualifier axes
- *  (the axes render themselves in the editor). */
-const FREE_TAG_WORDS = TAG_VOCABULARY_SEED.filter(
-  (t) => !TAG_AXES.some((a) => a.members.includes(t) || (a.pattern?.test(t) ?? false)),
-);
 
 /** The armed set's editable values. */
 interface Armed {
@@ -135,7 +136,7 @@ export function Floor() {
   const toArmed = (kg: number | null) =>
     kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, unit));
 
-  // Session lifecycle + stats + prefills (the composite hook).
+  // Session lifecycle + stats + full 200-session cached history.
   const {
     draft,
     isSaving: storeSaving,
@@ -143,7 +144,7 @@ export function Floor() {
     sessionSets,
     sessionKg,
     elapsed,
-    topSets: armedPrefill,
+    history,
   } = useFloorSession();
 
   // THE REST CLOCK — recovery counts after every log (thesis §7);
@@ -211,8 +212,14 @@ export function Floor() {
     otherWindow && draftSession?.day != null
       ? resolveLiveSlots(draftSession.program, draftSession.day, otherWindow, programOverrides, programEdition)
       : [];
-  const toggleDraftExerciseTag = useWorkoutStore(
-    (s) => s.toggleDraftExerciseTag,
+  const setDraftExerciseSetup = useWorkoutStore(
+    (s) => s.setDraftExerciseSetup,
+  );
+  const insertSetupBlockAfter = useWorkoutStore(
+    (s) => s.insertSetupBlockAfter,
+  );
+  const setDraftExerciseNote = useWorkoutStore(
+    (s) => s.setDraftExerciseNote,
   );
   const swapDraftExercise = useWorkoutStore((s) => s.swapDraftExercise);
   // CARDIO (pass C2): the machines' stations + their dock actions.
@@ -258,7 +265,7 @@ export function Floor() {
   const [finishOpen, setFinishOpen] = useState(false);
   const [confirmAddWindow, setConfirmAddWindow] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [tagsOpen, setTagsOpen] = useState(false);
+  const [setupSheetOpen, setSetupSheetOpen] = useState(false);
   // THE FORM CHECK — the station's plate + cues; the reset lives in an
   // effect below (after `exercise` exists), closing all three when the
   // station changes.
@@ -490,65 +497,80 @@ export function Floor() {
     return Number.isFinite(high) && high > 0 ? high : null;
   }, [targetRx]);
 
-  // ── THE PROGRESSION ENGINE (the notebook system) ─────────────────
-  // The station's rated history for THIS key (exercise + exact tag
-  // set), oldest first; the engine replays it to the Rx the session
-  // should run. Once a station has been rated even once, the engine
-  // owns its progression — the legacy earned-step stands down.
-  const sessionDetails = useRecentSessionDetails(30);
-  const ratedHistory = useMemo(() => {
-    if (!exercise) return [] as RatedInstance[];
-    const sessions = [...(sessionDetails.data ?? [])].reverse();
-    const out: RatedInstance[] = [];
-    for (const sess of sessions) {
-      for (const ex of sess.exercises) {
-        if (ex.rating == null) continue;
-        if (ex.exerciseName !== exercise.exerciseName) continue;
-        if (!sameProgression(exercise.exerciseName, ex.tags, exercise.tags)) continue;
-        const top = ex.sets.reduce((m, x) => Math.max(m, x.weight), 0);
-        out.push({ weight: top > 0 ? top : null, rating: ex.rating });
-      }
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionDetails.data, exercise?.exerciseName, exercise?.tags.join(',')]);
-
-  // The engine replays STORAGE weights (kg) — the step must cross
-  // the unit boundary with them: 5 lb of iron is ~2.27 kg, NOT 5 kg
-  // (the bug that turned 50 lb − one step into "39 lb").
-  const step = fromDisplayWeight(weightStep(unit), unit);
+  // ── THE SETUP PLAN (per-setup replay over the full 200-session cache) ──
+  // Weight, rep range, last-session line, and arming all derive from one
+  // source of truth (`derivePlan` + `buildStationCopy`).
+  const stepKg = fromDisplayWeight(weightStep(unit), unit);
   const originRange: readonly [number, number] = [
     targetRepsLow ?? 8,
     targetRepsHigh ?? 10,
   ];
-  const progressionActive = ratedHistory.length > 0;
-  const beforeRx = useMemo(
-    () => deriveProgression(originRange, ratedHistory, step),
-    [originRange[0], originRange[1], ratedHistory, step],
+  const rawPlan = useMemo(() => {
+    if (!exercise) return null;
+    return derivePlan({
+      sessions: history,
+      exerciseName: exercise.exerciseName,
+      setupLabel: exercise.setupLabel,
+      loadBasis: exercise.loadBasis,
+      originRange,
+      stepKg,
+      deload,
+    });
+  }, [
+    history,
+    exercise?.exerciseName,
+    exercise?.setupLabel,
+    exercise?.loadBasis,
+    originRange[0],
+    originRange[1],
+    stepKg,
+    deload,
+  ]);
+  const plan = useMemo(
+    () => (rawPlan ? applyDeloadToPlan(rawPlan, originRange, deload) : null),
+    [rawPlan, originRange[0], originRange[1], deload],
   );
-  // The engine's verdict for THIS session's Rx: hint + armed prefill
-  // ride it; the legacy earned-step stands down.
-  const effRepsLow = progressionActive ? beforeRx.range[0] : targetRepsLow;
-  const effRepsHigh = progressionActive ? beforeRx.range[1] : targetRepsHigh;
 
-  // THE DELOAD TARGET — the Rx low end while the deload week runs.
-  const targetShown = useMemo(() => {
-    if (!targetRx || !deload) return targetRx;
-    const sets = targetRx.split('×')[0]?.trim();
-    const hint = targetRx.split('×')[1]?.trim();
-    const lowReps = hint ? parseInt(hint.split(/[\u2013\u2014-]/)[0], 10) : NaN;
-    const minSets = sets ? parseInt(sets, 10) : NaN;
-    if (Number.isFinite(lowReps) && Number.isFinite(minSets)) {
-      return `${minSets}×${lowReps}`;
-    }
-    return targetRx;
-  }, [targetRx, deload]);
+  const formatDisplayWeight = (kg: number | null): string | null =>
+    kg == null ? null : String(roundDisplayWeight(toDisplayWeight(kg, unit)));
 
-  // The armed set for the current station: whatever the user has set,
-  // else carry-forward from this exercise's last logged set, else the
-  // previous session's TOP set for this exercise name, else fresh
-  // ground — reps default to the target range's low end (the
-  // program's ask), weight stays an empty rail until the bar loads.
+  const stationCopy = useMemo(() => {
+    if (!exercise || !plan) return null;
+    return buildStationCopy({
+      setupLabel: exercise.setupLabel,
+      last: plan.last
+        ? {
+            weightDisplay: formatDisplayWeight(plan.last.weightKg) ?? '-',
+            reps: plan.last.reps,
+            range: plan.last.range,
+            rating: plan.last.rating,
+            at: plan.last.at,
+          }
+        : null,
+      today: {
+        weightDisplay: formatDisplayWeight(plan.today.weightKg),
+        range: plan.today.range,
+        reason: plan.today.reason,
+        prevRange: plan.today.prevRange,
+      },
+      stepDisplay: String(weightStep(unit)),
+      unit,
+      targetSets: targetSets > 0 ? targetSets : null,
+      loadBasis: exercise.loadBasis,
+      nowMs: Date.now(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exercise?.setupLabel, exercise?.loadBasis, plan, unit, targetSets]);
+
+  // All setups for the current movement (feeds SetupSheet).
+  const movementSetups = useMemo(
+    () => (exercise ? deriveSetupList(history, exercise.exerciseName) : []),
+    [history, exercise?.exerciseName],
+  );
+
+  // The armed set for the current station: whatever the user manually set
+  // (kept until setup or basis changes), else carry-forward from this
+  // station's last logged set, else the plan's derived weight and reps.
   const armed: Armed = useMemo(() => {
     const explicit = armedByExercise[exercise?.localId ?? ''];
     if (explicit) return explicit;
@@ -556,25 +578,79 @@ export function Floor() {
       ? exercise.sets[exercise.sets.length - 1]
       : null;
     if (lastSet) return { weight: toArmed(lastSet.weight), reps: lastSet.reps };
-    const lastTime: TopSetFact | undefined = exercise
-      ? armedPrefill.get(exercise.exerciseName.toLowerCase())
-      : undefined;
-    if (lastTime) return { weight: toArmed(lastTime.weight), reps: lastTime.reps };
-    return { weight: null, reps: effRepsLow };
-  }, [armedByExercise, exercise, armedPrefill, effRepsLow, unit]);
+    if (plan) {
+      return {
+        weight: toArmed(plan.today.weightKg),
+        reps: plan.today.reps,
+      };
+    }
+    return { weight: null, reps: targetRepsLow };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [armedByExercise, exercise, plan, targetRepsLow, unit]);
 
   const setArmed = (next: Armed) => {
     if (!exercise) return;
     setArmedByExercise((prev) => ({ ...prev, [exercise.localId]: next }));
   };
 
-  // THE RECORD IN THE ROOM — the all-time top set for this exercise
-  // name from settled history (this draft hasn't saved, so it cannot
-  // inflate its own bar). A logged set that beats it wears the
-  // RECORD mark; a first-ever set beats nothing (the bests register
-  // lists it as the current best — a different sentence).
-  const recordKg = exercise
-    ? armedPrefill.get(exercise.exerciseName.toLowerCase())?.weight ?? null
+  // Switching setup on a station (D6):
+  // - 0 sets logged -> update in place and clear manual armed entry so
+  //   the plan re-arms immediately.
+  // - >= 1 set logged -> insert a new station block directly after the
+  //   current one (old block keeps its sets) and advance to it.
+  const handleSelectSetup = (next: {
+    setupLabel: string | null;
+    loadBasis: LoadBasis;
+  }) => {
+    if (!exercise) return;
+    const sameSetup =
+      setupKey(exercise.exerciseName, exercise.setupLabel) ===
+        setupKey(exercise.exerciseName, next.setupLabel) &&
+      exercise.loadBasis === next.loadBasis;
+    if (sameSetup) return;
+
+    if (exercise.sets.length === 0) {
+      setDraftExerciseSetup(exercise.localId, next);
+      setArmedByExercise((prev) => {
+        if (!(exercise.localId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[exercise.localId];
+        return copy;
+      });
+      return;
+    }
+
+    insertSetupBlockAfter(exercise.localId, next);
+    setStationIndex(index + 1);
+  };
+
+  // Switching load basis (D7): convert the armed weight between pair total
+  // and one side (60 -> 30, 30 -> 60) and update the station's basis.
+  const handleChangeLoadBasis = (nextBasis: LoadBasis) => {
+    if (!exercise || exercise.loadBasis === nextBasis) return;
+    if (armed.weight != null) {
+      const converted = convertLoadForBasis(
+        armed.weight,
+        exercise.loadBasis,
+        nextBasis,
+      );
+      setArmedByExercise((prev) => ({
+        ...prev,
+        [exercise.localId]: { weight: converted, reps: armed.reps },
+      }));
+    }
+    setDraftExerciseSetup(exercise.localId, {
+      setupLabel: exercise.setupLabel,
+      loadBasis: nextBasis,
+    });
+  };
+
+  // THE RECORD IN THE ROOM (D12) — all-time top load for THIS setup from
+  // settled history (compared in totalLoadKg so basis switches stay honest).
+  const setupRecords = useMemo(() => deriveSetupRecords(history), [history]);
+  const recordTotalKg = exercise
+    ? (setupRecords.get(setupKey(exercise.exerciseName, exercise.setupLabel))
+        ?.bestTotalKg ?? null)
     : null;
 
   // PREDICTIVE ARMING — the field the recent sets were actually
@@ -591,27 +667,63 @@ export function Floor() {
     return 'weight';
   }, [exercise]);
 
-  // THE EARNED STEP (double progression, computed at read): last
-  // time's TOP set for this exercise hit the rep-range ceiling at
-  // the armed weight ⇒ the next increment is earned. Suppressed in a
-  // deload week and when the bar hasn't been met.
-  const earnedStep: number | null = useMemo(() => {
-    // The progression engine owns overload once a station is rated —
-    // the legacy earned-step stands down (one truth per station).
-    if (progressionActive) return null;
-    if (deload) return null;
-    if (!exercise || armed.weight == null || targetRepsHigh == null) return null;
-    const fact = armedPrefill.get(exercise.exerciseName.toLowerCase());
-    if (!fact) return null;
-    const armedKg = fromDisplayWeight(armed.weight, unit);
-    if (Math.abs(fact.weight - armedKg) > 0.01) return null;
-    if (fact.reps < targetRepsHigh) return null;
-    return weightStep(unit);
-  }, [deload, exercise, armed.weight, armedPrefill, targetRepsHigh, unit, progressionActive]);
-
-  const repsHint = progressionActive
-    ? rangeLabel(beforeRx.range)
-    : targetRx?.split('×')[1]?.trim() ?? null;
+  // NEXT PREVIEW (D3) — buildStationCopy run on history plus the current
+  // station block as its newest instance after a verdict is selected.
+  const nextCopy = useMemo(() => {
+    if (!exercise || !exercise.rating || exercise.sets.length === 0) return null;
+    const afterPlan = derivePlanWithCurrentBlock({
+      sessions: history,
+      currentBlock: {
+        exerciseName: exercise.exerciseName,
+        setupLabel: exercise.setupLabel,
+        loadBasis: exercise.loadBasis,
+        rating: exercise.rating,
+        sets: exercise.sets,
+      },
+      exerciseName: exercise.exerciseName,
+      setupLabel: exercise.setupLabel,
+      loadBasis: exercise.loadBasis,
+      originRange,
+      stepKg,
+      deload: false,
+    });
+    return buildStationCopy({
+      setupLabel: exercise.setupLabel,
+      last: afterPlan.last
+        ? {
+            weightDisplay: formatDisplayWeight(afterPlan.last.weightKg) ?? '-',
+            reps: afterPlan.last.reps,
+            range: afterPlan.last.range,
+            rating: afterPlan.last.rating,
+            at: afterPlan.last.at,
+          }
+        : null,
+      today: {
+        weightDisplay: formatDisplayWeight(afterPlan.today.weightKg),
+        range: afterPlan.today.range,
+        reason: afterPlan.today.reason,
+        prevRange: afterPlan.today.prevRange,
+      },
+      stepDisplay: String(weightStep(unit)),
+      unit,
+      targetSets: targetSets > 0 ? targetSets : null,
+      loadBasis: exercise.loadBasis,
+      nowMs: Date.now(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    exercise?.exerciseName,
+    exercise?.setupLabel,
+    exercise?.loadBasis,
+    exercise?.rating,
+    exercise?.sets,
+    history,
+    originRange[0],
+    originRange[1],
+    stepKg,
+    unit,
+    targetSets,
+  ]);
 
   // The rest line — the clock's read side; it runs the one default
   // interval and answers to nobody.
@@ -866,7 +978,11 @@ export function Floor() {
               <Pressable
                 onPress={() => {
                   if (confirmAddWindow) {
-                    appendDraftSlots(otherSlots);
+                    appendDraftSlots(otherSlots, {
+                      sessions: history,
+                      overrides: programOverrides,
+                      window: otherWindow,
+                    });
                     setConfirmAddWindow(false);
                   } else {
                     setConfirmAddWindow(true);
@@ -934,13 +1050,7 @@ export function Floor() {
                   {exercise.exerciseName}
                 </Text>
                 <View style={styles.stationMeta}>
-                  {targetRx ? (
-                    <Text style={[styles.stationRx, { color: colors.textMuted }]}>
-                      {`TARGET ${targetShown}${deload ? ' · DELOAD' : ''}`}
-                    </Text>
-                  ) : null}
-                  {/* THE COUNT — done sets over the program's ask, the
-                      mono figure beside the target. */}
+                  {/* THE COUNT — done sets over the program's ask. */}
                   <Text
                     style={[styles.countFigure, { color: colors.text }]}
                     testID="stage-count"
@@ -967,37 +1077,15 @@ export function Floor() {
                 </View>
               </View>
 
-              {/* Tags — one whisper line; the editor opens one tap
-                  deeper (tags prefill from last time; mid-set editing
-                  is the exception, not the default). */}
-              <Pressable
-                onPress={() => setTagsOpen((o) => !o)}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  exercise.tags.length > 0
-                    ? `Edit tags — ${exercise.tags.join(', ')}`
-                    : 'Add tags'
-                }
-                style={({ pressed }) => [styles.tagsToggle, pressed ? { opacity: PRESS_DIP } : null]}
-              >
-                <Text style={[styles.tagsToggleText, { color: colors.textMuted }]} numberOfLines={1}>
-                  {exercise.tags.length > 0 ? joinFacts(exercise.tags) : '+ TAGS'}
-                </Text>
-              </Pressable>
-              {tagsOpen ? (
-                <TagChips
-                  tags={exercise.tags}
-                  // The unlabeled run carries the FREE vocabulary
-                  // (the seed's non-axis words — incline, eccentric,
-                  // per-leg…); the editor's axes render everything
-                  // structured. The program's own hints already ride
-                  // the chip row (they prefill as active tags).
-                  suggestions={FREE_TAG_WORDS.filter(
-                    (t) => !exercise.tags.includes(t),
-                  ).slice(0, 4)}
-                  onToggleTag={(tag) => toggleDraftExerciseTag(exercise.localId, tag)}
-                  onAddTag={(tag) => toggleDraftExerciseTag(exercise.localId, tag)}
-                  testID={`tag-chips-${exercise.localId}`}
+              {/* SETUP, PLAN and LAST — rendered by StationLines from
+                  buildStationCopy, replacing + TAGS and the static TARGET
+                  whisper 1-for-1. */}
+              {stationCopy ? (
+                <StationLines
+                  copy={stationCopy}
+                  setupLabel={exercise.setupLabel}
+                  onPressSetup={() => setSetupSheetOpen(true)}
+                  testID="stage-station-lines"
                 />
               ) : null}
 
@@ -1137,8 +1225,9 @@ export function Floor() {
               {exercise.sets.length > 0 ? (
                 <View style={styles.ledger}>
                   {exercise.sets.map((s) => {
+                    const setTotalKg = totalLoadKg(s.weight ?? 0, exercise.loadBasis);
                     const isRecord =
-                      recordKg != null && (s.weight ?? 0) > recordKg && (s.weight ?? 0) > 0;
+                      recordTotalKg != null && setTotalKg > recordTotalKg && setTotalKg > 0;
                     return (
                     <View
                       key={s.localId}
@@ -1234,24 +1323,22 @@ export function Floor() {
                       </Pressable>
                     ))}
                   </View>
-                  {exercise.rating ? (
-                    <Text style={[styles.ratingNext, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {(() => {
-                        const topNow = exercise.sets.reduce(
-                          (m, x) => Math.max(m, x.weight ?? 0),
-                          beforeRx.weight ?? 0,
-                        );
-                        const after = deriveProgression(originRange, [
-                          ...ratedHistory,
-                          { weight: topNow > 0 ? topNow : null, rating: exercise.rating },
-                        ], step);
-                        const w = after.weight != null
-                          ? `${roundDisplayWeight(toDisplayWeight(after.weight, unit))} ${unit}`
-                          : '—';
-                        const verb =
-                          after.mode === 'reps' ? 'REPS \u2191' : after.mode === 'weight' ? 'WEIGHT \u2191' : 'HOLDING';
-                        return `NEXT \u00b7 ${w} \u00d7 ${rangeLabel(after.range)} \u00b7 ${verb}`;
-                      })()}
+                  {nextCopy ? (
+                    <Text
+                      style={[
+                        styles.ratingNext,
+                        {
+                          color:
+                            nextCopy.tone === 'ink'
+                              ? colors.text
+                              : nextCopy.tone === 'secondary'
+                                ? colors.textSecondary
+                                : colors.textMuted,
+                        },
+                      ]}
+                      testID="stage-rating-next"
+                    >
+                      {nextCopy.planLine}
                     </Text>
                   ) : null}
                 </View>
@@ -1403,39 +1490,12 @@ export function Floor() {
             setNumber={exercise.sets.length + 1}
             weight={armed.weight}
             reps={armed.reps}
-            repsHint={repsHint}
-            perSide={isPerSideInstance(exercise?.tags)}
+            kickerTarget={stationCopy?.kickerTarget ?? null}
+            loadBasis={exercise.loadBasis}
+            basisCaption={stationCopy?.basisCaption}
             rest={restLine}
             suggestArm={suggestArm}
-            earnedStep={earnedStep}
             unit={unit}
-            programmedReps={
-              targetRepsLow != null && targetRepsHigh != null
-                ? [targetRepsLow, targetRepsHigh]
-                : null
-            }
-            programmedSets={targetSets}
-            onLogAverage={(reps, sets) => {
-              if (!exercise) return;
-              // The average log: N identical rows at the armed weight
-              // × the selected average (the notebook line, one tap).
-              for (let i = 0; i < sets; i++) {
-                addSetToDraft(exercise.localId, {
-                  weight: fromDisplayWeight(armed.weight ?? 0, unit),
-                  reps,
-                });
-              }
-              setArmedByExercise((prev) => ({
-                ...prev,
-                [exercise.localId]: { weight: armed.weight ?? 0, reps },
-              }));
-              hapticImpactLight();
-              restClock.startRest();
-              restPrevRef.current = { active: true, settled: false };
-              setAnnouncement(
-                `${sets} sets logged — ${armed.weight ?? 0} ${unit} × ${reps} average · rest started`,
-              );
-            }}
             onLog={handleLog}
             onChangeWeight={(weight) => setArmed({ ...armed, weight })}
             onChangeReps={(reps) => setArmed({ ...armed, reps })}
@@ -1526,11 +1586,31 @@ export function Floor() {
             onSwap={(next) => {
               const target = pickerFor;
               if (!target) return;
-              swapDraftExercise(target, next);
+              swapDraftExercise(target, next, history);
               setPickerFor(null);
               showToast('success', next.exerciseName);
             }}
             testID="live-swap-picker"
+          />
+        ) : null}
+
+        {/* Setup switcher, load-basis toggle, and station note (D6, D7, D10, D11). */}
+        {exercise ? (
+          <SetupSheet
+            open={setupSheetOpen}
+            onOpenChange={setSetupSheetOpen}
+            exerciseName={exercise.exerciseName}
+            modality={plateEntry?.modality}
+            currentSetupLabel={exercise.setupLabel}
+            currentLoadBasis={exercise.loadBasis}
+            note={exercise.note}
+            setups={movementSetups}
+            unit={unit}
+            loggedSetsCount={exercise.sets.length}
+            onSelectSetup={handleSelectSetup}
+            onChangeLoadBasis={handleChangeLoadBasis}
+            onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
+            testID="stage-setup-sheet"
           />
         ) : null}
       </View>
@@ -1661,10 +1741,7 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: 44,
   },
-  stationRx: {
-    ...theme.typography.mobileEyebrow,
-  },
-  // THE COUNT — the done/asked figure beside the target whisper.
+  // THE COUNT — the done/asked figure in the station meta row.
   countFigure: {
     ...theme.typography.mobileFigure,
     fontWeight: '700',
@@ -1701,13 +1778,6 @@ const styles = StyleSheet.create({
   ledgerRemoveGlyph: {
     ...theme.typography.mobileFigure,
     fontWeight: '600',
-  },
-  tagsToggle: {
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  tagsToggleText: {
-    ...theme.typography.mobileLedger,
   },
   // ── THE FORM CHECK (mid-workout reference) ─────────────────────────
   formToggle: {

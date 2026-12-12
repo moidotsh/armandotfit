@@ -68,8 +68,6 @@ export interface TheLoggerProps {
   reps: number | null;
   /** Target string from buildStationCopy (e.g. "TGT 8–10 (REPS UP)"). */
   kickerTarget?: string | null;
-  /** Programmed rep-range hint ("8–10") — legacy fallback until Commit 2. */
-  repsHint?: string | null;
   /** THE REST LINE — present while a rest runs or has settled. */
   rest?: RestLine | null;
   /**
@@ -85,16 +83,6 @@ export interface TheLoggerProps {
   loadBasis?: LoadBasis;
   /** Caption under the weight figure from buildStationCopy ('lb per side', 'kg per side', 'lb', 'kg'). */
   basisCaption?: string;
-  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
-  perSide?: boolean;
-  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
-  earnedStep?: number | null;
-  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
-  programmedReps?: [number, number] | null;
-  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
-  programmedSets?: number;
-  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
-  onLogAverage?: (reps: number, sets: number) => void;
   onLog: () => void;
   onChangeWeight: (weight: number | null) => void;
   onChangeReps: (reps: number | null) => void;
@@ -263,7 +251,6 @@ export function TheLogger({
   weight,
   reps,
   kickerTarget = null,
-  repsHint = null,
   rest = null,
   suggestArm,
   unit = 'kg',
@@ -338,9 +325,7 @@ export function TheLogger({
 
   const kickerText = kickerTarget
     ? `SET ${String(setNumber).padStart(2, '0')} · ${kickerTarget}`
-    : repsHint
-      ? `SET ${String(setNumber).padStart(2, '0')} · TGT ${repsHint}`
-      : `SET ${String(setNumber).padStart(2, '0')}`;
+    : `SET ${String(setNumber).padStart(2, '0')}`;
 
   // THE LIVE QUESTION — while rest runs, the clock owns the counter
   // and the expression demotes (interval-thesis §7).

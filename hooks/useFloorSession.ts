@@ -24,7 +24,7 @@ import {
   useProgramOverrideStore,
   useSplitPreferenceStore,
 } from '../stores';
-import { useSessionHistory, useTopSetsByName } from './queries';
+import { useSessionHistory } from './queries';
 import { useNowTick } from './useNowTick';
 import { resolveLiveSlots, setVolumeKg, formatElapsed } from '../services';
 
@@ -89,9 +89,6 @@ export function useFloorSession() {
     : 0;
   const elapsed = draft?.date ? formatElapsed(draft.date, nowTick) : '00:00';
 
-  // Legacy topSets kept until Commit 2 migrates Floor.tsx onto derivePlan.
-  const topSets = useTopSetsByName().map;
-
   return {
     draft,
     isSessionActive,
@@ -101,6 +98,5 @@ export function useFloorSession() {
     sessionKg,
     elapsed,
     history,
-    topSets,
   };
 }

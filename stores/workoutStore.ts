@@ -46,7 +46,6 @@ import type {
   PreferredSplit,
   ProgramSlotOverride,
 } from '../shared/types';
-import { tagsWithAxisRespected } from '../shared/exercises';
 import type { ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
 import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
@@ -261,10 +260,6 @@ interface WorkoutState {
     exerciseLocalId: string,
     setup: { setupLabel: string | null; loadBasis: LoadBasis },
   ) => string;
-  /** Toggle a tag on a draft exercise (add if absent, remove if present). */
-  toggleDraftExerciseTag: (exerciseLocalId: string, tag: string) => void;
-  /** Replace a draft exercise's tags wholesale (last-used prefill). */
-  setDraftExerciseTags: (exerciseLocalId: string, tags: string[]) => void;
   /** Set the station's progression rating (single choice). */
   setDraftExerciseRating: (exerciseLocalId: string, rating: EffortRating) => void;
   /**
@@ -779,42 +774,6 @@ export const useWorkoutStore = create<WorkoutState>()(
                     tags: [],
                     setupLabel: resolved.label,
                     loadBasis: resolved.loadBasis,
-                  }
-                : e
-            ),
-          },
-        });
-      },
-
-      setDraftExerciseTags: (exerciseLocalId, tags) => {
-        const draft = get().draft;
-        if (!draft) return;
-        set({
-          draft: {
-            ...draft,
-            exercises: draft.exercises.map((e) =>
-              e.localId === exerciseLocalId ? { ...e, tags } : e
-            ),
-          },
-        });
-      },
-
-      toggleDraftExerciseTag: (exerciseLocalId, tag) => {
-        const draft = get().draft;
-        if (!draft) return;
-        set({
-          draft: {
-            ...draft,
-            exercises: draft.exercises.map((e) =>
-              e.localId === exerciseLocalId
-                ? {
-                    ...e,
-                    // Remove is plain; ADD respects the tag axes — a
-                    // qualifier's sibling leaves when it arrives (you
-                    // cannot be single-pulley AND dual-pulley).
-                    tags: e.tags.includes(tag)
-                      ? e.tags.filter((t) => t !== tag)
-                      : tagsWithAxisRespected(e.tags, tag),
                   }
                 : e
             ),
