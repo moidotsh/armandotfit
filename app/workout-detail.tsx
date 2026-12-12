@@ -11,7 +11,7 @@
 // redirect, and the handoff. The data orchestration lives in
 // hooks/useFloorSession.ts; the views own their mutations.
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,18 +26,41 @@ export default function WorkoutDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useAppTheme();
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
+  // Wait for Zustand's async persist middleware to finish rehydrating
+  // `armandotfit:session-draft` before redirecting on `!isSessionActive`.
+  // Without this gate, a clean SSR hydration commits its first render
+  // while `isSessionActive` is still `false` and fires
+  // `replaceWithSplitSelection()` before the saved draft arrives.
+  const [storeHydrated, setStoreHydrated] = useState(() =>
+    useWorkoutStore.persist.hasHydrated(),
+  );
 
-  // If no id and no active draft, redirect to the selector — by
-  // REPLACE, and as the flow's ONE navigation. Save/discard reset the
-  // session and rely on this redirect alone: a back() fired beside it
-  // (deferred under the curtain) popped the redirect after it landed
-  // and left this screen stranded on the spinner (the race that broke
-  // finish/discard).
   useEffect(() => {
-    if (!id && !isSessionActive) {
+    if (useWorkoutStore.persist.hasHydrated()) {
+      setStoreHydrated(true);
+      return;
+    }
+    const unsub = useWorkoutStore.persist.onFinishHydration(() => {
+      setStoreHydrated(true);
+    });
+    if (useWorkoutStore.persist.hasHydrated()) {
+      setStoreHydrated(true);
+    }
+    return unsub;
+  }, []);
+
+  // If no id and no active draft (after persisted-draft rehydration),
+  // redirect to the selector — by REPLACE, and as the flow's ONE
+  // navigation. Save/discard reset the session and rely on this
+  // redirect alone: a back() fired beside it (deferred under the
+  // curtain) popped the redirect after it landed and left this screen
+  // stranded on the spinner (the race that broke finish/discard).
+  useEffect(() => {
+    if (!storeHydrated) return;
+    if (!id && !isSessionActive && !useWorkoutStore.getState().isSessionActive) {
       replaceWithSplitSelection();
     }
-  }, [id, isSessionActive]);
+  }, [id, isSessionActive, storeHydrated]);
 
   if (id) {
     return <Receipt id={id} />;
