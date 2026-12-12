@@ -118,7 +118,7 @@ describe('SessionStrip — THE TIMETABLE ticker', () => {
     expect(a11yLabel.endsWith('Resume session')).toBe(true);
   });
 
-  it('switches line one to REST with real countdown and next set figure while resting', () => {
+  it('switches line one to REST with real countdown and no Next set figure while resting', () => {
     useRestStore.setState({ endsAt: Date.now() + 89_000 });
 
     const { container } = render(
@@ -129,14 +129,15 @@ describe('SessionStrip — THE TIMETABLE ticker', () => {
 
     const strip = container.querySelector('[testid="session-strip"]');
     const texts = strip?.querySelectorAll('text') ?? [];
-    expect(texts[0]?.textContent).toBe(joinFacts(['REST', '1:29', 'Next set 100 × 15']));
+    expect(texts[0]?.textContent).toBe(joinFacts(['REST', '1:29']));
+    expect(texts[0]?.textContent).not.toContain('Next set');
 
     const a11yLabel = strip?.getAttribute('accessibilitylabel') ?? '';
     expect(a11yLabel.startsWith('Session in progress')).toBe(true);
     expect(a11yLabel.endsWith('Resume session')).toBe(true);
   });
 
-  it('omits Next set during rest when current station has no logged set', () => {
+  it('shows REST and countdown during rest when current station has no logged set', () => {
     useRestStore.setState({ endsAt: Date.now() + 60_000 });
     const draft = useWorkoutStore.getState().draft!;
     useWorkoutStore.setState({

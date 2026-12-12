@@ -742,13 +742,14 @@ export function Floor() {
     targetSets,
   ]);
 
-  // The rest line — the clock's read side; it runs the one default
-  // interval and answers to nobody.
+  // The rest line — the clock's read side; runs the default interval
+  // and accepts ±15 s adjustments from the rest band.
   const restLine: RestLine | null = restClock.active
     ? {
         readout: restClock.readout,
         settled: restClock.settled,
         onDismiss: restClock.dismissRest,
+        onAdjust: restClock.adjustRest,
       }
     : null;
 
@@ -1510,6 +1511,7 @@ export function Floor() {
         ) : exercise ? (
           <TheLogger
             setNumber={exercise.sets.length + 1}
+            plannedSets={targetSets > 0 ? targetSets : null}
             weight={armed.weight}
             reps={armed.reps}
             kickerTarget={stationCopy?.kickerTarget ?? null}

@@ -59,6 +59,7 @@ interface RestState {
   // SECTION: UI
   endsAt: number | null;
   startRest: (sec?: number) => void;
+  adjustRest: (deltaSeconds: number) => void;
   dismissRest: () => void;
 }
 
@@ -80,6 +81,17 @@ export const useRestStore = create<RestState>()((set, get) => ({
   startRest: (sec) => {
     const s = Math.max(1, Math.min(REST_MAX_SEC, sec ?? REST_DEFAULT_SEC));
     set({ endsAt: Date.now() + s * 1000 });
+  },
+  adjustRest: (deltaSeconds) => {
+    const endsAt = get().endsAt;
+    if (endsAt == null) return;
+    const now = Date.now();
+    if (Math.floor((endsAt - now) / 1000) <= 0) return;
+    const nextEndsAt = Math.max(
+      now,
+      Math.min(now + REST_MAX_SEC * 1000, endsAt + deltaSeconds * 1000),
+    );
+    set({ endsAt: nextEndsAt });
   },
   dismissRest: () => set({ endsAt: null }),
 }));

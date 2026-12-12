@@ -771,9 +771,8 @@ function formatProgressionReason(
 
 export function buildStationCopy(input: StationCopyInput): StationCopy {
   const setupLine = normalizeSetupLabel(input.setupLabel);
-  const unitUpper = input.unit.toUpperCase();
   const basisCaption =
-    input.loadBasis === 'per-side' ? `${input.unit} per side` : input.unit;
+    input.loadBasis === 'per-side' ? `${input.unit} per side` : `${input.unit} total`;
   const tone = toneForReason(input.today.reason);
 
   const lastLine = input.last
@@ -796,33 +795,33 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
   switch (input.today.reason) {
     case 'reps_climbed':
       planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
-      kickerTarget = `TGT ${rangeToken} (REPS UP)`;
+      kickerTarget = `target ${rangeToken}, reps climb`;
       break;
     case 'weight_up':
       planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
-      kickerTarget = `TGT ${rangeToken} (WEIGHT +${input.stepDisplay} ${unitUpper})`;
+      kickerTarget = `target ${rangeToken}, weight up ${input.stepDisplay} ${input.unit}`;
       break;
     case 'reps_dropped':
       planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
-      kickerTarget = `TGT ${rangeToken} (REPS DOWN)`;
+      kickerTarget = `target ${rangeToken}, reps drop`;
       break;
     case 'weight_down':
       planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, ${progressionReason}`;
-      kickerTarget = `TGT ${rangeToken} (WEIGHT -${input.stepDisplay} ${unitUpper})`;
+      kickerTarget = `target ${rangeToken}, weight down ${input.stepDisplay} ${input.unit}`;
       break;
     case 'holding':
       planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, HOLDING`;
-      kickerTarget = `TGT ${rangeToken}`;
+      kickerTarget = `target ${rangeToken}`;
       break;
     case 'first_time': {
       const setsToken = input.targetSets != null ? String(input.targetSets) : '-';
       planLine = `${prefix} ${setsToken}${COPY_MULTIPLY}${rangeToken}, FIRST TIME`;
-      kickerTarget = `TGT ${rangeToken}`;
+      kickerTarget = `target ${rangeToken}`;
       break;
     }
     case 'deload':
       planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${input.today.range[0]}, DELOAD`;
-      kickerTarget = `TGT ${input.today.range[0]}, DELOAD`;
+      kickerTarget = `target ${input.today.range[0]}, deload`;
       break;
   }
 

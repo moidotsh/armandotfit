@@ -5,12 +5,12 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../../context';
-import { useNowTick, useRestClock, useWeightUnit } from '../../hooks';
+import { useNowTick, useRestClock } from '../../hooks';
 import { useWorkoutStore } from '../../stores';
 import { replaceWithWorkoutDetail } from '../../navigation';
 import { theme, PRESS_DIP_PLATE } from '../../constants';
 import { formatElapsed, currentStationIndex } from '../../services';
-import { joinFacts, roundDisplayWeight, toDisplayWeight } from '../../utils';
+import { joinFacts } from '../../utils';
 
 function plannedSetsFromRx(targetRx: string | null | undefined): number {
   const parsed = parseInt(targetRx?.split('×')[0] ?? '', 10);
@@ -23,7 +23,6 @@ export function SessionStrip() {
   const draft = useWorkoutStore((s) => s.draft);
   const now = useNowTick();
   const restClock = useRestClock();
-  const unit = useWeightUnit();
 
   const elapsed = startedAt ? formatElapsed(startedAt, now) : '00:00';
   const currentExercise =
@@ -42,23 +41,13 @@ export function SessionStrip() {
         : null;
 
   const isResting = restClock.active && !restClock.settled;
-  const lastSet =
-    currentExercise && currentExercise.sets.length > 0
-      ? currentExercise.sets[currentExercise.sets.length - 1]
-      : null;
-  const nextSetText =
-    lastSet && lastSet.reps != null
-      ? lastSet.weight != null && lastSet.weight > 0
-        ? `Next set ${roundDisplayWeight(toDisplayWeight(lastSet.weight, unit))} × ${lastSet.reps}`
-        : `Next set × ${lastSet.reps}`
-      : null;
 
   const lineOne = isResting
-    ? joinFacts(['REST', restClock.readout, nextSetText])
+    ? joinFacts(['REST', restClock.readout])
     : joinFacts(['LIVE', elapsed, setSummary]);
 
   const accessibilityLabel = isResting
-    ? `Session in progress, resting ${restClock.readout}${nextSetText ? `, ${nextSetText}` : ''}${station ? `, at ${station}` : ''}. Resume session`
+    ? `Session in progress, resting ${restClock.readout}${station ? `, at ${station}` : ''}. Resume session`
     : `Session in progress, ${elapsed} elapsed${setSummary ? `, ${setSummary}` : ''}${station ? `, at ${station}` : ''}. Resume session`;
 
   return (

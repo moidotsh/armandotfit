@@ -10,10 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { useFloorSession } from '../../hooks';
+import { useFloorSession, useRestClock } from '../../hooks';
 import {
   useAuthStore,
   useProgramOverrideStore,
+  useRestStore,
   useWorkoutStore,
 } from '../../stores';
 import { WorkoutService } from '../../services';
@@ -284,5 +285,69 @@ describe('useFloorSession — history-aware default setup hydration', () => {
 
     expect(result.current.draft!.exercises[0].setupLabel).toBe('single pulley');
     expect(result.current.draft!.exercises[0].loadBasis).toBe('per-side');
+  });
+});
+
+describe('useRestClock — adjustRest', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+    useRestStore.setState({ endsAt: null });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useRestStore.setState({ endsAt: null });
+  });
+
+  it('shifts a running rest end, floors at zero, and is a no-op once settled or dismissed', () => {
+    const { result } = renderHook(() => useRestClock());
+
+    // Dismissed (no active rest): adjustRest is a no-op.
+    act(() => {
+      result.current.adjustRest(15);
+    });
+    expect(result.current.active).toBe(false);
+    expect(result.current.remainingSec).toBe(0);
+
+    // Start a 90s rest and shift +15 s and -15 s.
+    act(() => {
+      result.current.startRest(90);
+    });
+    expect(result.current.readout).toBe('1:30');
+
+    act(() => {
+      result.current.adjustRest(15);
+    });
+    expect(result.current.remainingSec).toBe(105);
+    expect(result.current.readout).toBe('1:45');
+
+    act(() => {
+      result.current.adjustRest(-15);
+    });
+    expect(result.current.remainingSec).toBe(90);
+    expect(result.current.readout).toBe('1:30');
+
+    // Floor at zero when subtracting more than remaining seconds.
+    act(() => {
+      result.current.startRest(10);
+    });
+    expect(result.current.readout).toBe('0:10');
+
+    act(() => {
+      result.current.adjustRest(-15);
+    });
+    expect(result.current.remainingSec).toBe(0);
+    expect(result.current.readout).toBe('0:00');
+    expect(result.current.settled).toBe(true);
+
+    // Once settled, adjustRest is a no-op.
+    const settledEndsAt = useRestStore.getState().endsAt;
+    act(() => {
+      result.current.adjustRest(15);
+    });
+    expect(useRestStore.getState().endsAt).toBe(settledEndsAt);
+    expect(result.current.remainingSec).toBe(0);
+    expect(result.current.settled).toBe(true);
   });
 });

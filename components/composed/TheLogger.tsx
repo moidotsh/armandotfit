@@ -1,37 +1,28 @@
 // components/composed/TheLogger.tsx
 //
-// THE LOGGER — THE ONE-FIELD INSTRUMENT under THE INTERVAL (docs/
-// architecture/interval-thesis.md §2, §7 — the flagship's fastest
-// surface). THE LIVE FIGURE owns the counter rank, and the question
-// changes by the second:
+// THE LOGGER — THE ONE-FIELD INSTRUMENT under THE TIMETABLE (owner-sanctioned
+// 2026-12-12): one live figure, one stepper, and the full-bleed red rest band.
 //
-//   WORK  — the armed expression `62.5 × 8` at mono 72: the armed
-//           field 700 ink + the 2px rule, the UNARMED field demoted
-//           (400, muted — ink is state; three countable signals:
-//           rule, weight, ink).
-//   REST  — the clock takes the counter (72, red — the live pulse),
-//           the figure itself the dismiss target; the armed
-//           expression demotes to the statement rank (36, muted —
-//           both fields; the armed one keeps its 2px rule). No
-//           steppers flank the clock: the interval is the interval
-//           (1:30, untuned) — a ± beside the rx read as weight.
-//           LOG SET stays full-width ink: logging early is always
-//           one tap.
+//   ARMED — top row (`Set {n} · {target}` left, `Step {step}` right),
+//           figure row (armed field at 112 with a 4px red rule and its
+//           load-basis caption below; unarmed field beside it at 40/500
+//           muted with `×` between — tapping the small field swaps sizes
+//           by repaint), one square ruled stepper below adjusting the armed
+//           field, and the full-width ink LOG SET plate.
+//   REST  — full-bleed red band (`Rest` / `Skip`, 112 countdown clock as
+//           dismiss target, side-by-side 48px `− 15 s` and `+ 15 s` outlined
+//           buttons), followed by the next-set row (`Next set`, small 40/700
+//           armed + 2px red rule beside 40/500 muted), the same one stepper,
+//           and LOG SET.
+//   SETTLED — the band leaves, the armed dock returns, and the top row's
+//           right side reads `Rest finished · tap to clear` as a pressable
+//           that dismisses it.
 //
-// The exchange is THE RE-WEIGHT — a repaint at LOG and at settle,
-// never an animation (THE STILL SYSTEM holds). THE ONE-FIELD LAW
-// governs the FIGURE: exactly one armed field, tap to arm, tap again
-// to type. THE STEPPERS are two dedicated pairs — one per figure,
-// both always live (weight by its own step 2.5 kg / 5 lb, reps by
-// one rep): stepping never asks arming, mid-rest included. The most
-// common log in existence still costs ONE THUMB, ONE TAP on LOG SET.
-//
-// 2027-01 refinements (behavior, unchanged): steppers HOLD TO
-// REPEAT (400 ms delay, 80 ms cadence — paired cleanup per R4a);
-// the armed field RE-ARMS PREDICTIVELY per set (`suggestArm`);
-// the figure prints digits only with its load-basis caption below.
-// Inputs parse to number|null (empty string → null — Number('') is 0,
-// which would false-positive as "0 kg").
+// The exchange between armed, rest, and settled is a repaint inside a
+// constant-height upper slot: nothing above the dock moves (THE STILL SYSTEM).
+// Steppers hold-to-repeat (400 ms delay, 80 ms cadence, paired cleanup per R4a),
+// predictive arming (`suggestArm`) applies on new sets without stomping an edit,
+// and inputs parse digits only (empty string -> null, never 0).
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -41,32 +32,41 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Minus, Plus } from '@tamagui/lucide-icons-2';
 import { inkSurface } from '../MobilePremium';
 import { useAppTheme } from '../../context';
-import { theme, ANIMATION,
+import {
+  theme,
+  ANIMATION,
   PRESS_DIP,
-  PRESS_DIP_PLATE
+  PRESS_DIP_PLATE,
 } from '../../constants';
 import type { LoadBasis } from '../../services';
-
-import { weightStep, hapticSelection, hapticImpactRigid } from '../../utils';
+import {
+  joinFacts,
+  weightStep,
+  hapticSelection,
+  hapticImpactRigid,
+} from '../../utils';
 import type { WeightUnit } from '../../utils/weight';
 import { parseNumber } from './parseNumber';
 
-/** The rest row's read-side shape — a quiet countdown under the
- *  kicker; Floor owns the clock. */
+/** The rest row's read-side shape — Floor owns the clock. */
 export interface RestLine {
   readout: string;
   settled: boolean;
   onDismiss: () => void;
+  onAdjust?: (deltaSeconds: number) => void;
 }
 
 export interface TheLoggerProps {
   /** The next set's ordinal (logged sets + 1) — display only. */
   setNumber: number;
+  /** Planned set count for the station; sets beyond it read "beyond the plan". */
+  plannedSets?: number | null;
   weight: number | null;
   reps: number | null;
-  /** Target string from buildStationCopy (e.g. "TGT 8–10 (REPS UP)"). */
+  /** Plain target string from buildStationCopy (e.g. "target 8–10, reps climb"). */
   kickerTarget?: string | null;
   /** THE REST LINE — present while a rest runs or has settled. */
   rest?: RestLine | null;
@@ -81,7 +81,7 @@ export interface TheLoggerProps {
   unit?: WeightUnit;
   /** Load basis for the weight figure ('total' | 'per-side'). */
   loadBasis?: LoadBasis;
-  /** Caption under the weight figure from buildStationCopy ('lb per side', 'kg per side', 'lb', 'kg'). */
+  /** Caption under the weight figure from buildStationCopy ('lb per side', 'kg per side', 'lb total', 'kg total'). */
   basisCaption?: string;
   onLog: () => void;
   onChangeWeight: (weight: number | null) => void;
@@ -89,8 +89,8 @@ export interface TheLoggerProps {
   testID?: string;
 }
 
-/** One stepper button — 44×44 measured, hold-to-repeat (400 ms
- *  delay, 80 ms cadence; both timers paired-cleared per R4a). */
+/** One stepper cell — 64 wide × 56 tall, hold-to-repeat (400 ms delay,
+ *  80 ms cadence; both timers paired-cleared per R4a). */
 function StepButton({
   dir,
   label,
@@ -105,6 +105,9 @@ function StepButton({
   const { colors } = useAppTheme();
   const delayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const onPressRef = useRef(onPress);
+  onPressRef.current = onPress;
+
   const stop = () => {
     if (delayRef.current != null) clearTimeout(delayRef.current);
     if (intervalRef.current != null) clearInterval(intervalRef.current);
@@ -113,18 +116,18 @@ function StepButton({
   };
   // R4a: a hold that outlives the button still clears.
   useEffect(() => stop, []);
-  // The repeat is an ENRICHMENT, never the path: onPress does the
-  // work (RN-web's synthesized touch taps reliably fire onPress;
-  // press-in/out arm and clear the hold loop where they flow).
+
+  // The repeat is an ENRICHMENT, never the path: onPress does the work.
   const armHold = () => {
     stop();
-    // THE HOLD PULSE (the haptic grammar): the repeat arms with the
-    // rigid tap — machined feel, no visual motion (the still law).
     hapticImpactRigid();
     delayRef.current = setTimeout(() => {
-      intervalRef.current = setInterval(onPress, ANIMATION.FAST_INTERVAL);
+      intervalRef.current = setInterval(() => {
+        onPressRef.current();
+      }, ANIMATION.FAST_INTERVAL);
     }, ANIMATION.LONG_PRESS_DELAY);
   };
+
   return (
     <Pressable
       onPress={onPress}
@@ -133,67 +136,56 @@ function StepButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => [
-        // THE BORDERLESS STEPPER (the atelier pass): the +/− glyphs
-        // stand free of their little plates — the panel tier's last
-        // hiding place, retired at micro scale. The 44px target and
-        // the press dip hold; the air carries the rest.
-        styles.stepper,
+        styles.stepperCell,
         pressed ? { opacity: PRESS_DIP } : null,
       ]}
       testID={testID}
     >
-      <Text style={[styles.stepperGlyph, { color: colors.text }]}>
-        {dir > 0 ? '+' : '−'}
-      </Text>
+      {dir > 0 ? (
+        <Plus size={22} color={colors.text} strokeWidth={2} />
+      ) : (
+        <Minus size={22} color={colors.text} strokeWidth={2} />
+      )}
     </Pressable>
   );
 }
 
-/** One figure of the armed expression: the printed value (mono) or
- * the numeric keyboard while editing. INK IS STATE — the armed field
- * carries the full voice (700 ink), the unarmed field is always
- * demoted (400, muted), and the 2px ink rule marks the ARMED field —
- * position is state, not motion (interval-thesis §2, §7). */
+/** One figure of the armed pair: printed value or numeric keyboard while
+ *  editing. Armed rides mobileCounter (112/700) over a 4px brand rule;
+ *  unarmed rides mobileHero (40/500 muted). In the rest next-set row both
+ *  ride 40 (armed 700 + 2px brand rule, unarmed 500 muted). */
 function ExpressionField({
   value,
   editing,
   armed,
   demoted,
   unset = false,
-  boxStyle,
   onDraft,
   commitDraft,
   accessibilityLabel,
   inputAccessibilityLabel,
-  onOpenKeyboard,
   onPressField,
   testID,
 }: {
   value: string;
   editing: boolean;
   armed: boolean;
-  /** The rest clock owns the counter — the whole expression demotes
-   * to the statement rank in muted ink (the rule still marks the
-   * armed field). */
+  /** Next-set row under the rest band: both figures at 40 (armed 700 + 2px rule, unarmed 500 muted). */
   demoted: boolean;
-  /** No value yet: the dash reads the muted ladder even while armed —
-   * ink is for figures, never for the absence of one. */
+  /** No value yet: dash renders muted even while armed. */
   unset?: boolean;
-  boxStyle: object;
   onDraft: (text: string) => void;
   commitDraft: () => void;
   accessibilityLabel: string;
   inputAccessibilityLabel: string;
-  onOpenKeyboard: () => void;
   onPressField: () => void;
   testID: string;
 }) {
   const { colors } = useAppTheme();
+
   if (editing) {
     return (
-      <View style={[boxStyle, styles.fieldHold]}>
-        {/* The edit-state input carries the SAME fixed geometry as the
-            figure it replaces — typing never moves anything. */}
+      <View style={styles.fieldHold}>
         <TextInput
           value={value}
           onChangeText={onDraft}
@@ -209,9 +201,27 @@ function ExpressionField({
           ]}
           testID={`${testID}-input`}
         />
+        <View
+          style={[
+            demoted ? styles.armedRuleDemoted : styles.armedRule,
+            { backgroundColor: colors.brand },
+          ]}
+          accessibilityElementsHidden
+        />
       </View>
     );
   }
+
+  const figureStyle = demoted
+    ? armed
+      ? styles.figureDemotedArmed
+      : styles.figureDemotedUnarmed
+    : armed
+      ? styles.figureArmed
+      : styles.figureUnarmed;
+
+  const textColor = armed && !unset ? colors.text : colors.textMuted;
+
   return (
     <Pressable
       onPress={onPressField}
@@ -219,26 +229,22 @@ function ExpressionField({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected: armed }}
       style={({ pressed }) => [
-        boxStyle,
         styles.fieldHold,
         pressed ? { opacity: PRESS_DIP } : null,
       ]}
       testID={testID}
     >
       <Text
-        style={[
-          demoted ? styles.figureDemoted : styles.figure,
-          !armed && (demoted ? styles.figureUnarmedDemoted : styles.figureUnarmed),
-          { color: armed && !demoted && !unset ? colors.text : colors.textMuted },
-        ]}
+        style={[figureStyle, { color: textColor }]}
         numberOfLines={1}
       >
         {value}
       </Text>
-      {/* THE ARMED MARK — the 2px ink rule under the armed field,
-          in both states (the steppers' target is never in doubt). */}
       <View
-        style={[styles.armedRule, { backgroundColor: armed ? colors.text : 'transparent' }]}
+        style={[
+          demoted ? styles.armedRuleDemoted : styles.armedRule,
+          { backgroundColor: armed ? colors.brand : 'transparent' },
+        ]}
         testID={armed ? 'armed-field-mark' : undefined}
         accessibilityElementsHidden
       />
@@ -248,6 +254,7 @@ function ExpressionField({
 
 export function TheLogger({
   setNumber,
+  plannedSets = null,
   weight,
   reps,
   kickerTarget = null,
@@ -261,15 +268,13 @@ export function TheLogger({
   onChangeReps,
   testID,
 }: TheLoggerProps) {
-
   const { colors } = useAppTheme();
   const ready = weight != null && reps != null;
   const tid = testID ?? 'the-logger';
 
-  // THE ONE-FIELD LAW: exactly one armed field at a time. Arming
-  // governs the KEYBOARD only — tapping the other field arms it,
-  // tapping the armed field opens the keyboard. The stepper pairs
-  // below are dedicated per figure and never re-aim.
+  // THE ONE-FIELD LAW: exactly one armed field at a time. Tapping the
+  // unarmed field swaps sizes and arms it; tapping the armed field opens
+  // the numeric keyboard. The single stepper below adjusts the armed field.
   const [field, setField] = useState<'weight' | 'reps'>('weight');
   const [editing, setEditing] = useState<'weight' | 'reps' | null>(null);
   const [draftText, setDraftText] = useState('');
@@ -295,6 +300,7 @@ export function TheLogger({
     setField(which);
     setEditing(which);
   };
+
   const commitDraft = () => {
     if (editing === 'weight') onChangeWeight(parseNumber(draftText));
     if (editing === 'reps') onChangeReps(parseNumber(draftText));
@@ -319,17 +325,39 @@ export function TheLogger({
   const repsText = reps == null ? '—' : String(Math.max(0, Math.round(reps)));
 
   const resolvedBasisCaption =
-    basisCaption ?? (loadBasis === 'per-side' ? `${unit} per side` : unit);
+    basisCaption ?? (loadBasis === 'per-side' ? `${unit} per side` : `${unit} total`);
   const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
   const basisWords = loadBasis === 'per-side' ? `${unitWords} per side` : unitWords;
 
-  const kickerText = kickerTarget
-    ? `SET ${String(setNumber).padStart(2, '0')} · ${kickerTarget}`
-    : `SET ${String(setNumber).padStart(2, '0')}`;
+  const isBeyondPlan =
+    plannedSets != null && plannedSets > 0 && setNumber > plannedSets;
+  const kickerText = isBeyondPlan
+    ? joinFacts([`Set ${setNumber}`, 'beyond the plan'])
+    : kickerTarget
+      ? joinFacts([`Set ${setNumber}`, kickerTarget])
+      : `Set ${setNumber}`;
 
-  // THE LIVE QUESTION — while rest runs, the clock owns the counter
-  // and the expression demotes (interval-thesis §7).
+  const armedStepLabel =
+    field === 'weight' ? `${weightStepLabel} ${unit}` : '1 rep';
+
   const restRunning = rest != null && !rest.settled;
+  const restSettled = rest != null && rest.settled;
+
+  const handlePressWeight = () => {
+    if (field === 'weight') openKeyboard('weight');
+    else {
+      hapticSelection();
+      setField('weight');
+    }
+  };
+
+  const handlePressReps = () => {
+    if (field === 'reps') openKeyboard('reps');
+    else {
+      hapticSelection();
+      setField('reps');
+    }
+  };
 
   return (
     <View
@@ -337,408 +365,528 @@ export function TheLogger({
       style={[
         styles.plate,
         {
-          borderTopColor: colors.text,
+          borderTopColor: restRunning ? colors.brand : colors.text,
         },
       ]}
       accessibilityLabel={`Logger, set ${setNumber}: weight ${weight == null ? 'not set' : `${weight} ${basisWords}`}, reps ${reps == null ? 'not set' : `${reps} reps`}`}
     >
-      {/* THE KICKER — the dock's folio: the set ordinal + the target,
-          printed caps. Fixed ABOVE the exchanged figure in BOTH states,
-          so THE RE-WEIGHT swaps only the figure below it — the dock
-          keeps one constant grammar (the sight amendment). */}
-      <View style={styles.kickerRow}>
-        <Text
-          style={[styles.kicker, { color: colors.textMuted }]}
-          testID={`${tid}-kicker`}
-        >
-          {kickerText}
-        </Text>
+      {/* CONSTANT-HEIGHT EXCHANGE SLOT — armed dock and rest band trade places
+          by repaint at one exact height so nothing above the dock moves. */}
+      <View style={styles.exchangeSlot} testID={`${tid}-exchange-slot`}>
+        {restRunning ? (
+          <>
+            {/* THE REST BAND — full-bleed red plate taking the counter whole. */}
+            <View
+              style={[styles.restBand, { backgroundColor: colors.brand }]}
+              testID={`${tid}-rest`}
+            >
+              <View style={styles.bandTop}>
+                <Text style={[styles.eyebrowText, { color: colors.textOnBrand }]}>
+                  Rest
+                </Text>
+                <Pressable
+                  onPress={rest.onDismiss}
+                  accessibilityRole="button"
+                  accessibilityLabel="Skip rest"
+                  hitSlop={12}
+                  style={({ pressed }) => [
+                    styles.bandSkip,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID={`${tid}-rest-skip`}
+                >
+                  <Text style={[styles.eyebrowText, { color: colors.textOnBrand }]}>
+                    Skip
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                onPress={rest.onDismiss}
+                accessibilityRole="button"
+                accessibilityLabel={`Rest ${rest.readout} running — tap to clear`}
+                style={({ pressed }) => [
+                  styles.bandClockTap,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID={`${tid}-rest-readout`}
+              >
+                <Text
+                  style={[styles.clockFigure, { color: colors.textOnBrand }]}
+                  numberOfLines={1}
+                >
+                  {rest.readout}
+                </Text>
+              </Pressable>
+
+              <View style={styles.bandControls}>
+                <Pressable
+                  onPress={() => rest.onAdjust?.(-15)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Minus 15 s"
+                  style={({ pressed }) => [
+                    styles.bandControlButton,
+                    { borderColor: colors.textOnBrand },
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID={`${tid}-rest-minus-15`}
+                >
+                  <Minus size={16} color={colors.textOnBrand} strokeWidth={2} />
+                  <Text style={[styles.bandControlLabel, { color: colors.textOnBrand }]}>
+                    15 s
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => rest.onAdjust?.(15)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Plus 15 s"
+                  style={({ pressed }) => [
+                    styles.bandControlButton,
+                    { borderColor: colors.textOnBrand },
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID={`${tid}-rest-plus-15`}
+                >
+                  <Plus size={16} color={colors.textOnBrand} strokeWidth={2} />
+                  <Text style={[styles.bandControlLabel, { color: colors.textOnBrand }]}>
+                    15 s
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* NEXT-SET ROW — small 40px pair directly below the red band. */}
+            <View style={styles.nextSetRow} testID={`${tid}-next-set-row`}>
+              <Text style={[styles.eyebrowText, styles.nextSetLabel, { color: colors.textMuted }]}>
+                Next set
+              </Text>
+              <View style={styles.nextSetPair} testID={`${tid}-figure-row`}>
+                <ExpressionField
+                  value={editing === 'weight' ? draftText : weightText}
+                  editing={editing === 'weight'}
+                  armed={field === 'weight' && editing === null}
+                  demoted
+                  unset={weight == null}
+                  onDraft={setDraftText}
+                  commitDraft={commitDraft}
+                  accessibilityLabel={`Weight, currently ${weight == null ? 'not set' : `${weight} ${basisWords}`} — tap to arm weight`}
+                  inputAccessibilityLabel={`Weight input in ${basisWords}`}
+                  onPressField={handlePressWeight}
+                  testID={`${tid}-weight-tap`}
+                />
+                <Text style={[styles.multiplierDemoted, { color: colors.textMuted }]}>
+                  ×
+                </Text>
+                <ExpressionField
+                  value={editing === 'reps' ? draftText : repsText}
+                  editing={editing === 'reps'}
+                  armed={field === 'reps' && editing === null}
+                  demoted
+                  unset={reps == null}
+                  onDraft={setDraftText}
+                  commitDraft={commitDraft}
+                  accessibilityLabel={`Reps, currently ${reps == null ? 'not set' : `${reps} reps`} — tap to arm reps`}
+                  inputAccessibilityLabel="Reps input in reps"
+                  onPressField={handlePressReps}
+                  testID={`${tid}-reps-tap`}
+                />
+              </View>
+            </View>
+          </>
+        ) : (
+          <View style={styles.armedBody}>
+            {/* TOP ROW — Set {n} · {target} (or beyond the plan) left;
+                Step {step} right (or Rest finished · tap to clear when settled). */}
+            <View style={styles.kickerRow}>
+              <Text
+                style={[styles.eyebrowText, styles.kickerLeft, { color: colors.textSecondary }]}
+                testID={`${tid}-kicker`}
+              >
+                {kickerText}
+              </Text>
+              {restSettled ? (
+                <View testID={`${tid}-rest`}>
+                  <Pressable
+                    onPress={rest.onDismiss}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Rest ${rest.readout}, finished — tap to clear`}
+                    hitSlop={10}
+                    style={({ pressed }) => [
+                      styles.restSettledTap,
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID={`${tid}-rest-readout`}
+                  >
+                    <Text style={[styles.eyebrowText, { color: colors.textMuted }]}>
+                      {joinFacts(['Rest finished', 'tap to clear'])}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Text
+                  style={[styles.eyebrowText, styles.kickerRight, { color: colors.textMuted }]}
+                  testID={`${tid}-step-hint`}
+                >
+                  {`Step ${armedStepLabel}`}
+                </Text>
+              )}
+            </View>
+
+            {/* FIGURE ROW — armed field at 112 with 4px brand rule and caption;
+                unarmed field beside it at 40/500 muted. Natural sizing never clips. */}
+            <View style={styles.expressionStage}>
+              <View style={styles.expressionRow} testID={`${tid}-figure-row`}>
+                <View style={styles.figWrap}>
+                  <ExpressionField
+                    value={editing === 'weight' ? draftText : weightText}
+                    editing={editing === 'weight'}
+                    armed={field === 'weight' && editing === null}
+                    demoted={false}
+                    unset={weight == null}
+                    onDraft={setDraftText}
+                    commitDraft={commitDraft}
+                    accessibilityLabel={`Weight, currently ${weight == null ? 'not set' : `${weight} ${basisWords}`} — tap to arm weight`}
+                    inputAccessibilityLabel={`Weight input in ${basisWords}`}
+                    onPressField={handlePressWeight}
+                    testID={`${tid}-weight-tap`}
+                  />
+                  <View style={styles.captionSlot}>
+                    {field === 'weight' ? (
+                      <Text
+                        style={[styles.eyebrowText, { color: colors.textMuted }]}
+                        testID={`${tid}-basis-caption`}
+                      >
+                        {resolvedBasisCaption}
+                      </Text>
+                    ) : (
+                      <Text style={styles.eyebrowText} accessibilityElementsHidden>
+                        {' '}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+
+                <Text style={[styles.multiplier, { color: colors.textMuted }]}>
+                  ×
+                </Text>
+
+                <View style={styles.figWrap}>
+                  <ExpressionField
+                    value={editing === 'reps' ? draftText : repsText}
+                    editing={editing === 'reps'}
+                    armed={field === 'reps' && editing === null}
+                    demoted={false}
+                    unset={reps == null}
+                    onDraft={setDraftText}
+                    commitDraft={commitDraft}
+                    accessibilityLabel={`Reps, currently ${reps == null ? 'not set' : `${reps} reps`} — tap to arm reps`}
+                    inputAccessibilityLabel="Reps input in reps"
+                    onPressField={handlePressReps}
+                    testID={`${tid}-reps-tap`}
+                  />
+                  <View style={styles.captionSlot}>
+                    {field === 'reps' ? (
+                      <Text
+                        style={[styles.eyebrowText, { color: colors.textMuted }]}
+                        testID={`${tid}-reps-caption`}
+                      >
+                        reps
+                      </Text>
+                    ) : (
+                      <Text style={styles.eyebrowText} accessibilityElementsHidden>
+                        {' '}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
 
-      {/* THE LIVE QUESTION (thesis §7). While rest RUNS the clock
-          owns THE LIVE FIGURE — 72 mono in RED INK (the live pulse),
-          itself the dismiss target. NO STEPPERS FLANK IT: the
-          interval is the interval (1:30, untuned — a ± beside the rx
-          read as weight). The armed expression demotes to the
-          statement rank; the armed field keeps its 2px rule. At
-          settle the expression re-weights back to the counter and
-          recovery collapses to the QUIET ROW (muted readout, tap to
-          clear). The exchange is a repaint — nothing moves (THE
-          STILL SYSTEM). */}
-      {rest ? (
-        rest.settled ? (
-          <View style={styles.restRow} testID={`${tid}-rest`}>
-            <Pressable
-              onPress={rest.onDismiss}
-              accessibilityRole="button"
-              accessibilityLabel={`Rest ${rest.readout}, finished — tap to clear`}
-              style={({ pressed }) => [styles.restReadoutTap, pressed ? { opacity: PRESS_DIP } : null]}
-              testID={`${tid}-rest-readout`}
-            >
-              <Text style={[styles.restWord, { color: colors.textMuted }]}>REST</Text>
-              <Text style={[styles.restFigure, { color: colors.textMuted }]}>
-                {rest.readout}
-              </Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={styles.clockRow} testID={`${tid}-rest`}>
-            {/* The clock IS the dismiss target — the whole block, no
-                tuning furniture beside it. */}
-            <Pressable
-              onPress={rest.onDismiss}
-              accessibilityRole="button"
-              accessibilityLabel={`Rest ${rest.readout} running — tap to clear`}
-              style={({ pressed }) => [styles.clockTap, pressed ? { opacity: PRESS_DIP } : null]}
-              testID={`${tid}-rest-readout`}
-            >
-              <Text style={[styles.clockFigure, { color: colors.brandText }]}>
-                {rest.readout}
-              </Text>
-            </Pressable>
-          </View>
-        )
-      ) : null}
-
-      {/* THE ARMED EXPRESSION — `62.5 × 8` at the counter in work;
-          the statement rank, muted, while the clock runs. The armed
-          field wears the 2px rule in both states; values swap,
-          nothing moves — THE RE-WEIGHT is a repaint. */}
-      <View style={styles.expressionRow}>
-        <ExpressionField
-          value={editing === 'weight' ? draftText : weightText}
-          editing={editing === 'weight'}
-          armed={field === 'weight' && editing === null}
-          demoted={restRunning}
-          unset={weight == null}
-          boxStyle={restRunning ? styles.weightBoxRest : styles.weightBox}
-          onDraft={setDraftText}
-          commitDraft={commitDraft}
-          accessibilityLabel={`Weight, currently ${weight == null ? 'not set' : `${weight} ${basisWords}`} — tap to arm weight`}
-          inputAccessibilityLabel={`Weight input in ${basisWords}`}
-          onOpenKeyboard={() => openKeyboard('weight')}
-          onPressField={() => {
-            // THE ARM TICK (the haptic grammar): arming a field is a
-            // selection — the tick says which field owns the steppers.
-            if (field === 'weight') openKeyboard('weight');
-            else {
-              hapticSelection();
-              setField('weight');
-            }
-          }}
-          testID={`${tid}-weight-tap`}
+      {/* ONE STEPPER — square, 1px hairline frame and dividers, 56 tall,
+          64px minus/plus cells, adjusting whichever field is armed (live mid-rest). */}
+      <View
+        style={[styles.stepper, { borderColor: colors.border }]}
+        testID={`${tid}-stepper`}
+      >
+        <StepButton
+          dir={-1}
+          label={
+            field === 'weight'
+              ? `Decrease weight by ${weightStepLabel} ${unitWords}`
+              : 'Decrease reps by 1 rep'
+          }
+          onPress={() => bump(field, -1)}
+          testID={field === 'weight' ? `${tid}-weight-dec` : `${tid}-reps-dec`}
         />
-        <Text
+        <View
           style={[
-            styles.multiplier,
-            restRunning ? styles.multiplierDemoted : null,
-            { color: colors.textMuted },
+            styles.stepperValueCell,
+            {
+              borderLeftColor: colors.border,
+              borderRightColor: colors.border,
+            },
           ]}
         >
-          ×
-        </Text>
-        <ExpressionField
-          value={editing === 'reps' ? draftText : repsText}
-          editing={editing === 'reps'}
-          armed={field === 'reps' && editing === null}
-          demoted={restRunning}
-          unset={reps == null}
-          boxStyle={restRunning ? styles.repsBoxRest : styles.repsBox}
-          onDraft={setDraftText}
-          commitDraft={commitDraft}
-          accessibilityLabel={`Reps, currently ${reps == null ? 'not set' : `${reps} reps`} — tap to arm reps`}
-          inputAccessibilityLabel="Reps input in reps"
-          onOpenKeyboard={() => openKeyboard('reps')}
-          onPressField={() => {
-            if (field === 'reps') openKeyboard('reps');
-            else {
-              hapticSelection();
-              setField('reps');
+          <Text
+            style={[styles.stepperValue, { color: colors.text }]}
+            testID={
+              field === 'weight'
+                ? `${tid}-weight-step-label`
+                : `${tid}-reps-step-label`
             }
-          }}
-          testID={`${tid}-reps-tap`}
+            numberOfLines={1}
+          >
+            {armedStepLabel}
+          </Text>
+        </View>
+        <StepButton
+          dir={1}
+          label={
+            field === 'weight'
+              ? `Increase weight by ${weightStepLabel} ${unitWords}`
+              : 'Increase reps by 1 rep'
+          }
+          onPress={() => bump(field, 1)}
+          testID={field === 'weight' ? `${tid}-weight-inc` : `${tid}-reps-inc`}
         />
       </View>
 
-      {/* THE BASIS CAPTION — sits directly beneath the weight digits
-          ('lb per side', 'kg per side', 'lb', or 'kg'), muted mono. */}
-      <View style={styles.captionRow}>
-        <View style={styles.weightCaptionBox}>
-          <Text
-            style={[styles.basisCaption, { color: colors.textMuted }]}
-            testID={`${tid}-basis-caption`}
-          >
-            {resolvedBasisCaption}
-          </Text>
-        </View>
-        <View style={styles.multiplierSpacer} />
-        <View style={styles.repsCaptionBox} />
-      </View>
-
-      {/* THE STEPPER PAIRS — one per figure, both always live. The
-          weight pair steps by its own step (2.5 kg / 5 lb), the reps
-          pair by one rep; no arming needed to step — arming governs
-          the keyboard (tap the armed field, tap again to type). The
-          reps pair survives mid-rest: gassed on set one, the plan
-          bends with a thumb, not a field hunt. */}
-      <View style={styles.stepperRow}>
-        <View style={styles.stepperPair}>
-          <StepButton
-            dir={-1}
-            label={`Decrease weight by ${weightStepLabel} ${unitWords}`}
-            onPress={() => bump('weight', -1)}
-            testID={`${tid}-weight-dec`}
-          />
-          <Text
-            style={[styles.stepperStep, { color: colors.textMuted }]}
-            testID={`${tid}-weight-step-label`}
-          >
-            {`${weightStepLabel} ${unit}`}
-          </Text>
-          <StepButton
-            dir={1}
-            label={`Increase weight by ${weightStepLabel} ${unitWords}`}
-            onPress={() => bump('weight', 1)}
-            testID={`${tid}-weight-inc`}
-          />
-        </View>
-        <View style={styles.stepperPair}>
-          <StepButton
-            dir={-1}
-            label="Decrease reps by 1 rep"
-            onPress={() => bump('reps', -1)}
-            testID={`${tid}-reps-dec`}
-          />
-          <Text
-            style={[styles.stepperStep, { color: colors.textMuted }]}
-            testID={`${tid}-reps-step-label`}
-          >
-            1 rep
-          </Text>
-          <StepButton
-            dir={1}
-            label="Increase reps by 1 rep"
-            onPress={() => bump('reps', 1)}
-            testID={`${tid}-reps-inc`}
-          />
-        </View>
-      </View>
-
+      {/* LOG SET — full-width ink plate, unchanged. */}
       <Pressable
         onPress={onLog}
         accessibilityRole="button"
-        accessibilityLabel={ready ? `Log set, weight ${weight} ${basisWords}, ${reps} reps` : 'Log set'}
+        accessibilityLabel={
+          ready
+            ? `Log set, weight ${weight} ${basisWords}, ${reps} reps`
+            : 'Log set'
+        }
         style={({ pressed }) => [
           styles.logButton,
-          // The verb's ink plate wears the paper's tooth (the atelier
-          // pass): stock, not screen.
           inkSurface(colors.buttonBackground),
           pressed ? { opacity: PRESS_DIP_PLATE } : null,
         ]}
         testID={`${tid}-log`}
       >
-        <Text style={[styles.logLabel, { color: colors.textOnBrand }]}>LOG SET</Text>
+        <Text style={[styles.logLabel, { color: colors.textOnBrand }]}>
+          LOG SET
+        </Text>
       </Pressable>
     </View>
   );
 }
 
+const EXCHANGE_SLOT_HEIGHT = 235;
+
 const styles = StyleSheet.create({
-  // THE DOCK — the screen's one 2px rule carries the logger (no
-  // shadow: nothing in the app is lifted; the still law). The extra
-  // bottom air keeps LOG SET clear of the bezel's rounded corners.
   plate: {
     borderTopWidth: 2,
     paddingHorizontal: 20,
-    paddingTop: 4,
+    paddingTop: 0,
     paddingBottom: 20,
   },
-  // THE QUIET REST — one muted row; the readout tap is the clear.
-  restRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    marginTop: 0,
+  exchangeSlot: {
+    height: EXCHANGE_SLOT_HEIGHT,
   },
-  restReadoutTap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
+  armedBody: {
+    flex: 1,
+    paddingTop: 10,
   },
-  restWord: {
+  eyebrowText: {
     ...theme.typography.mobileEyebrow,
-  },
-  restFigure: {
-    ...theme.typography.mobileFigure,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  // ── THE CLOCK — the live figure while rest runs (thesis §7) ──────
-  // The red readout alone; the whole clock block is the dismiss
-  // target. NO steppers flank it — the interval is the interval.
-  clockRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    marginTop: 2,
-    minHeight: 96,
-  },
-  clockTap: {
-    alignItems: 'center',
-    minWidth: 150,
-    minHeight: 96,
-    justifyContent: 'center',
-  },
-  clockFigure: {
-    ...theme.typography.mobileCounter,
+    textTransform: 'uppercase',
   },
   kickerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    minHeight: 24,
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 2,
+    minHeight: 20,
   },
-  kicker: {
-    ...theme.typography.mobileEyebrow,
+  kickerLeft: {
+    flexShrink: 1,
   },
-  // THE BASIS CAPTION — sits directly beneath the weight digits,
-  // preserving the expression row's horizontal alignment.
-  captionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  kickerRight: {
+    flexShrink: 0,
+  },
+  restSettledTap: {
     justifyContent: 'center',
-    gap: 10,
-    marginTop: 2,
   },
-  weightCaptionBox: {
-    width: 218,
-    alignItems: 'center',
+  expressionStage: {
+    flex: 1,
+    justifyContent: 'center',
   },
-  multiplierSpacer: {
-    width: 14,
-  },
-  repsCaptionBox: {
-    width: 96,
-  },
-  basisCaption: {
-    ...theme.typography.mobileLedger,
-    textAlign: 'center',
-  },
-  // THE ARMED EXPRESSION — fixed boxes so growth never reflows the
-  // row: weight spans the decimal's room, reps two digits.
   expressionRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     gap: 10,
-    marginTop: 2,
+  },
+  figWrap: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    flexShrink: 0,
   },
   fieldHold: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    minWidth: 44,
+    flexShrink: 0,
   },
-  // The fixed boxes — growth never reflows the row: weight spans
-  // the decimal's room, reps two digits.
-  weightBox: {
-    width: 218,
-    minHeight: 78,
-    justifyContent: 'flex-end',
+  captionSlot: {
+    height: 18,
+    marginTop: 2,
+    justifyContent: 'center',
   },
-  repsBox: {
-    width: 96,
-    minHeight: 78,
-    justifyContent: 'flex-end',
-  },
-  // The demoted boxes keep the WORK row's widths (nothing reflows
-  // horizontally when the question changes) and shrink to the
-  // statement rank's height.
-  weightBoxRest: {
-    width: 218,
-    minHeight: 42,
-    justifyContent: 'flex-end',
-  },
-  repsBoxRest: {
-    width: 96,
-    minHeight: 42,
-    justifyContent: 'flex-end',
-  },
-  // ── THE EXPRESSION'S LADDER (ink is state, thesis §2) ────────────
-  // Work: the armed figure rides the counter (700 ink); the unarmed
-  // demotes to 400 muted. Rest: the whole expression demotes to the
-  // statement rank in muted mono (armed 500 + the rule, unarmed 400).
-  figure: {
+  figureArmed: {
     ...theme.typography.mobileCounter,
   },
   figureUnarmed: {
-    fontWeight: '400',
-  },
-  figureDemoted: {
     ...theme.typography.mobileHero,
-    fontFamily: theme.typography.mobileCounter.fontFamily,
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
-  figureUnarmedDemoted: {
-    fontWeight: '400',
+  figureDemotedArmed: {
+    ...theme.typography.mobileHero,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
-  // The edit-state input carries its rank's own geometry — typing
-  // never moves anything, in either state.
+  figureDemotedUnarmed: {
+    ...theme.typography.mobileHero,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
   input: {
     ...theme.typography.mobileCounter,
-    width: '100%',
-    textAlign: 'center',
+    minWidth: 112,
+    padding: 0,
   },
   inputDemoted: {
     ...theme.typography.mobileHero,
-    fontFamily: theme.typography.mobileCounter.fontFamily,
-    fontWeight: '500',
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    width: '100%',
-    textAlign: 'center',
+    minWidth: 64,
+    padding: 0,
   },
   armedRule: {
+    width: '100%',
+    height: 4,
+    marginTop: 2,
+  },
+  armedRuleDemoted: {
     width: '100%',
     height: 2,
     marginTop: 2,
   },
   multiplier: {
-    ...theme.typography.mobileFigure,
-    marginBottom: 16,
+    ...theme.typography.mobileTitle,
+    fontWeight: '400',
+    marginBottom: 28,
+    flexShrink: 0,
   },
   multiplierDemoted: {
-    marginBottom: 6,
+    ...theme.typography.mobileFigure,
+    fontWeight: '400',
+    flexShrink: 0,
   },
-  stepperRow: {
+  // ── THE REST BAND ───────────────────────────────────────────────────────
+  restBand: {
+    marginHorizontal: -20,
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 8,
+    borderWidth: 0,
+    borderRadius: theme.shapes.control,
+  },
+  bandTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 18,
+  },
+  bandSkip: {
+    justifyContent: 'center',
+  },
+  bandClockTap: {
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    height: 101,
+  },
+  clockFigure: {
+    ...theme.typography.mobileCounter,
+  },
+  bandControls: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  bandControlButton: {
+    flex: 1,
+    height: 48,
+    borderWidth: 1,
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
-    marginTop: 4,
+    gap: 6,
   },
-  // One pair per figure — the label is the pair's caption, the pair
-  // never re-aims (no arming to step).
-  stepperPair: {
+  bandControlLabel: {
+    ...theme.typography.mobileLedger,
+    fontWeight: '600',
+  },
+  // ── NEXT-SET ROW ────────────────────────────────────────────────────────
+  nextSetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: 44,
+    marginTop: 6,
+  },
+  nextSetLabel: {
+    flexShrink: 0,
+  },
+  nextSetPair: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
   },
+  // ── ONE STEPPER ─────────────────────────────────────────────────────────
   stepper: {
-    width: 44,
-    height: 44,
+    width: '100%',
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderWidth: 1,
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
+    marginTop: 8,
+  },
+  stepperCell: {
+    width: 64,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
   },
-  stepperGlyph: {
-    ...theme.typography.mobileFigure,
+  stepperValueCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: 8,
+  },
+  stepperValue: {
+    ...theme.typography.mobileLedger,
     fontWeight: '600',
   },
-  stepperStep: {
-    ...theme.typography.mobileEyebrow,
-    minWidth: 48,
-    textAlign: 'center',
-  },
+  // ── LOG SET ─────────────────────────────────────────────────────────────
   logButton: {
     height: 48,
     borderRadius: theme.shapes.control,

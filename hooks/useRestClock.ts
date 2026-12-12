@@ -16,6 +16,7 @@ export function useRestClock() {
   const now = useNowTick();
   const endsAt = useRestStore((s) => s.endsAt);
   const startRest = useRestStore((s) => s.startRest);
+  const adjustRest = useRestStore((s) => s.adjustRest);
   const dismissRest = useRestStore((s) => s.dismissRest);
 
   const active = endsAt != null;
@@ -32,5 +33,5 @@ export function useRestClock() {
     return `${m}:${String(s).padStart(2, '0')}`;
   }, [remainingSec]);
 
-  return { active, remainingSec, settled, readout, startRest, dismissRest };
+  return { active, remainingSec, settled, readout, startRest, adjustRest, dismissRest };
 }
