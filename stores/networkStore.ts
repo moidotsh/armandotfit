@@ -57,22 +57,17 @@ interface NetworkState {
   initializeListeners: () => () => void;
 }
 
-/**
- * Resolve browser connectivity safely across SSR (Node 21+ defines
- * `globalThis.navigator` with `navigator.onLine === undefined`, which
- * used to evaluate falsy during `expo export` and bake OfflineBanner
- * into every pre-rendered route HTML, triggering React hydration #418).
- */
-export function resolveOnlineStatus(nav?: { onLine?: unknown }): boolean {
-  return typeof nav?.onLine === 'boolean' ? nav.onLine : true;
+function getInitialOnlineStatus(): boolean {
+  if (isWeb) {
+    return typeof navigator !== 'undefined' ? navigator.onLine : true;
+  }
+  return true;
 }
 
 export const useNetworkStore = create<NetworkState>((set, get) => ({
   // SECTION: UI
-  // Always boot online so SSR and initial client hydration agree; real
-  // browser connectivity reconciles immediately in initializeListeners().
-  isOnline: true,
-  lastOnlineTime: null,
+  isOnline: getInitialOnlineStatus(),
+  lastOnlineTime: getInitialOnlineStatus() ? Date.now() : null,
   lastOfflineTime: null,
 
   setOnline: () => set({ isOnline: true, lastOnlineTime: Date.now() }),
@@ -83,9 +78,6 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       // Native target — consumer extends this. For now, no-op.
       logger.warn('general', 'networkStore.initializeListeners called on native — PWA-first arqavellum does not wire NetInfo. Consumer adds this.');
       return () => {};
-    }
-    if (!resolveOnlineStatus(typeof navigator !== 'undefined' ? navigator : undefined)) {
-      get().setOffline();
     }
     const handleOnline = () => get().setOnline();
     const handleOffline = () => get().setOffline();

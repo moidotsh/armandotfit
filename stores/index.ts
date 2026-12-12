@@ -9,7 +9,6 @@ export {
   useIsOnline,
   getNetworkStatus,
   initializeNetworkListeners,
-  resolveOnlineStatus,
 } from './networkStore';
 export { zustandStorage } from './storage';
 
