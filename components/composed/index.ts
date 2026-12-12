@@ -7,7 +7,6 @@ export { SessionStrip } from './SessionStrip';
 export { RegisterLine, type RegisterLineProps } from './RegisterLine';
 export { TheLogger, type TheLoggerProps } from './TheLogger';
 export { TheCardioDock, type TheCardioDockProps } from './TheCardioDock';
-export { TagChips, type TagChipsProps } from './TagChips';
 export { StationLines, type StationLinesProps } from './StationLines';
 export { SetupSheet, type SetupSheetProps } from './SetupSheet';
 export { InkRail, SwapGlyph, zoneStepFor, type InkRailProps } from './InkRail';
@@ -16,12 +15,15 @@ export {
   RemoveSlotGlyph,
   RestoreSlotGlyph,
   AddExerciseRow,
-  TagsGlyph,
+  SetupGlyph,
   RxEditSheet,
-  TagEditSheet,
+  SetupPinSheet,
+  buildSetupPinChoices,
   AddExerciseSheet,
   type RxEditSheetProps,
-  type TagEditSheetProps,
+  type SetupPinSheetProps,
+  type SetupPinChoice,
+  type BuildSetupPinChoicesArgs,
   type AddExerciseSheetProps,
   type SlotBench,
 } from './ProgramEdit';

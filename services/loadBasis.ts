@@ -16,8 +16,7 @@ export const SINGLE_IMPLEMENT_DUMBBELL_SLUGS: readonly string[] = [
   'plie-dumbbell-squat',
 ];
 
-// Copied from shared/exercises/splits.ts (TAG_AXES, lines 337-345) in the
-// canonical legacy backfill axis order: stance, grip, attachment, implement,
+// Canonical legacy backfill axis order: stance, grip, attachment, implement,
 // pulley, station.
 const LEGACY_AXIS_MEMBERS: readonly (readonly string[])[] = [
   ['seated', 'standing', 'kneeling'],

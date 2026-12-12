@@ -46,13 +46,14 @@ import {
   RestoreSlotGlyph,
   RxEditSheet,
   SectionWhisper,
+  SetupGlyph,
+  SetupPinSheet,
   SwapGlyph,
-  TagEditSheet,
-  TagsGlyph,
   type SlotBench,
 } from '../components/composed';
 import { navigateToExerciseDetail, navigateToOtherSplits, navigateToProgram, navigateToStarterProgram, navigateToSplitLab, safeGoBack } from '../navigation';
 import { useAppTheme, useToast } from '../context';
+import { useSessionHistory } from '../hooks';
 import { useSplitPreferenceStore, useProgramOverrideStore } from '../stores';
 import {
   resolveLiveSlots,
@@ -62,6 +63,7 @@ import {
   nextAddedPosition,
   programOverridePrefix,
   derivePlanMuscleShare,
+  deriveSetupList,
   generatedBoard,
   isSameLiveProgram,
   liveProgramLabel,
@@ -128,6 +130,8 @@ export default function ProgramScreen() {
   const overrides = useProgramOverrideStore((s) => s.overrides);
   const setOverride = useProgramOverrideStore((s) => s.setOverride);
   const clearOverride = useProgramOverrideStore((s) => s.clearOverride);
+  const historyQuery = useSessionHistory();
+  const history = historyQuery.data ?? [];
 
   // ── EDIT MODE — the pencil in a days view's head opens the bench:
   // rows gain ⇄ / ✕ / a tappable Rx and each window gains an
@@ -146,10 +150,10 @@ export default function ProgramScreen() {
   const nameFor = (slug: string) => SYSTEM_EXERCISES_BY_SLUG[slug]?.name ?? slug;
 
   /** Capture a slot's whole state at open time — the swap bench, the
-   * Rx bench, and the tags bench read the capture; no key parsing
+   * Rx bench, and the setup pin bench read the capture; no key parsing
    * anywhere. */
   const openBench = (
-    mode: 'swap' | 'rx' | 'tags',
+    mode: 'swap' | 'rx' | 'setup',
     program: LiveProgram,
     edition: ProgramEdition,
     day: number,
@@ -166,12 +170,13 @@ export default function ProgramScreen() {
       currentName: nameFor(slot.exercise),
       sets: slot.sets,
       reps: slot.reps,
-      tags: [],
+      setupLabel: slot.setupLabel ?? null,
       defaultSlug: def?.exercise ?? '',
       defaultName: def ? nameFor(def.exercise) : '',
       defaultSets: def?.sets ?? slot.sets,
       defaultReps: def?.reps ?? slot.reps,
-      defaultTags: [],
+      defaultSetupLabel: def && def.exercise === slot.exercise ? (def.setupLabel ?? null) : null,
+      isSetupPinned: overrides[key]?.setupLabel !== undefined,
       isEdited: key in overrides,
     });
   };
@@ -213,11 +218,11 @@ export default function ProgramScreen() {
           />
         ) : null}
         {editing ? (
-          <TagsGlyph
-            onPress={() => openBench('tags', program, edition, day, window, slot)}
+          <SetupGlyph
+            onPress={() => openBench('setup', program, edition, day, window, slot)}
             label={name}
-            active={overrides[key]?.tags != null}
-            testID={`${baseTestID}-tags-${key}`}
+            active={overrides[key]?.setupLabel !== undefined}
+            testID={`${baseTestID}-setup-${key}`}
           />
         ) : null}
         {editing ? (
@@ -342,28 +347,26 @@ export default function ProgramScreen() {
             }}
             testID="program-swap-picker"
           />
-        ) : b.mode === 'tags' ? (
-          <TagEditSheet
+        ) : b.mode === 'setup' ? (
+          <SetupPinSheet
             open
             onOpenChange={(next) => {
               if (!next) setBench(null);
             }}
             exerciseName={b.currentName}
-            tags={b.tags}
-            defaultTags={b.defaultTags}
-            isEdited={b.isEdited}
-            onSave={(tags) => {
-              setOverride(b.key, { tags });
-              showToast(
-                'success',
-                `${b.currentName} — ${tags.length > 0 ? tags.join(' · ') : 'logs bare'}`,
-              );
+            currentSetupLabel={b.setupLabel}
+            defaultSetupLabel={b.defaultSetupLabel}
+            isPinned={b.isSetupPinned}
+            historySetups={deriveSetupList(history, b.currentName)}
+            onPin={(setupLabel) => {
+              setOverride(b.key, { setupLabel });
+              showToast('success', `${b.currentName} — ${setupLabel ?? 'Plain setup'}`);
             }}
-            onRestoreDefault={() => {
-              clearOverride(b.key);
-              showToast('success', `${b.defaultName || b.currentName} — back to the default`);
+            onClearPin={() => {
+              setOverride(b.key, { setupLabel: undefined });
+              showToast('success', `${b.currentName} — using program setup`);
             }}
-            testID="program-tag-editor"
+            testID="program-setup-pin"
           />
         ) : (
           <RxEditSheet

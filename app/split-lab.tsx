@@ -49,13 +49,14 @@ import {
   RestoreSlotGlyph,
   RxEditSheet,
   SectionWhisper,
+  SetupGlyph,
+  SetupPinSheet,
   SwapGlyph,
-  TagEditSheet,
-  TagsGlyph,
   type SlotBench,
 } from '../components/composed';
 import { navigateToExerciseDetail, navigateToSplitLab, safeGoBack } from '../navigation';
 import { useAppTheme, useToast } from '../context';
+import { useSessionHistory } from '../hooks';
 import { useSplitPreferenceStore, useProgramOverrideStore } from '../stores';
 import {
   generateProgram,
@@ -69,6 +70,7 @@ import {
   authoredSlotCount,
   nextAddedPosition,
   programOverridePrefix,
+  deriveSetupList,
   GENERATED_PROGRAM_LABELS,
 } from '../services';
 import type { LiveProgram } from '../shared/types';
@@ -125,6 +127,8 @@ export default function SplitLabScreen() {
   const overrides = useProgramOverrideStore((s) => s.overrides);
   const setOverride = useProgramOverrideStore((s) => s.setOverride);
   const clearOverride = useProgramOverrideStore((s) => s.clearOverride);
+  const historyQuery = useSessionHistory();
+  const history = historyQuery.data ?? [];
 
   // ── EDIT MODE — the pencil opens the board's bench (the program
   // days' own grammar); the sheets capture their slot at open time.
@@ -287,7 +291,7 @@ export default function SplitLabScreen() {
   // stays the generator's pure verdict; only the day list and the
   // figures read the edited board.
   const openBench = (
-    mode: 'swap' | 'rx' | 'tags',
+    mode: 'swap' | 'rx' | 'setup',
     window: 'am' | 'pm',
     slot: ResolvedSlot,
     day: number,
@@ -302,12 +306,13 @@ export default function SplitLabScreen() {
       currentName: nameForSlug(slot.exercise),
       sets: slot.sets,
       reps: slot.reps,
-      tags: [],
+      setupLabel: slot.setupLabel ?? null,
       defaultSlug: def?.exercise ?? '',
       defaultName: def ? nameForSlug(def.exercise) : '',
       defaultSets: def?.sets ?? slot.sets,
       defaultReps: def?.reps ?? slot.reps,
-      defaultTags: [],
+      defaultSetupLabel: def && def.exercise === slot.exercise ? (def.setupLabel ?? null) : null,
+      isSetupPinned: overrides[key]?.setupLabel !== undefined,
       isEdited: key in overrides,
     });
   };
@@ -339,11 +344,11 @@ export default function SplitLabScreen() {
           <SwapGlyph onPress={() => openBench('swap', window, slot, day)} label={name} />
         ) : null}
         {editing ? (
-          <TagsGlyph
-            onPress={() => openBench('tags', window, slot, day)}
+          <SetupGlyph
+            onPress={() => openBench('setup', window, slot, day)}
             label={name}
-            active={overrides[key]?.tags != null}
-            testID={`split-lab-slot-tags-${key}`}
+            active={overrides[key]?.setupLabel !== undefined}
+            testID={`split-lab-slot-setup-${key}`}
           />
         ) : null}
         {editing ? (
@@ -620,28 +625,26 @@ export default function SplitLabScreen() {
             }}
             testID="split-lab-swap-picker"
           />
-        ) : b.mode === 'tags' ? (
-          <TagEditSheet
+        ) : b.mode === 'setup' ? (
+          <SetupPinSheet
             open
             onOpenChange={(next) => {
               if (!next) setBench(null);
             }}
             exerciseName={b.currentName}
-            tags={b.tags}
-            defaultTags={b.defaultTags}
-            isEdited={b.isEdited}
-            onSave={(tags) => {
-              setOverride(b.key, { tags });
-              showToast(
-                'success',
-                `${b.currentName} — ${tags.length > 0 ? tags.join(' · ') : 'logs bare'}`,
-              );
+            currentSetupLabel={b.setupLabel}
+            defaultSetupLabel={b.defaultSetupLabel}
+            isPinned={b.isSetupPinned}
+            historySetups={deriveSetupList(history, b.currentName)}
+            onPin={(setupLabel) => {
+              setOverride(b.key, { setupLabel });
+              showToast('success', `${b.currentName} — ${setupLabel ?? 'Plain setup'}`);
             }}
-            onRestoreDefault={() => {
-              clearOverride(b.key);
-              showToast('success', `${b.defaultName || b.currentName} — back to the default`);
+            onClearPin={() => {
+              setOverride(b.key, { setupLabel: undefined });
+              showToast('success', `${b.currentName} — using program setup`);
             }}
-            testID="split-lab-tag-editor"
+            testID="split-lab-setup-pin"
           />
         ) : (
           <RxEditSheet

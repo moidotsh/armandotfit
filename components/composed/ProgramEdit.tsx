@@ -9,9 +9,9 @@
 //   AddExerciseRow    the window's + ADD EXERCISE line (edit mode only)
 //   RxEditSheet       the prescription bench: set range + rep range as
 //                     steppers, the slot's DEFAULT one tap back
-//   TagEditSheet      the realization bench: the slot's tags (grip,
-//                     attachment, SIDES…) as one TagChips editor —
-//                     the axes render themselves, the bar law holds
+//   SetupPinSheet     the setup bench: pin one setup label (or plain
+//                     setup) on the slot, or clear the pin back to the
+//                     program's own setup
 //   AddExerciseSheet  the catalog picker for adds — search, zone ticks,
 //                     tap to add at the window's next free position
 //
@@ -21,38 +21,51 @@
 // or the page's RESTORE TO DEFAULTS.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Check, Pencil, Plus } from '@tamagui/lucide-icons-2';
-import { MobileSheet, MobilePrimaryButton, MobileStepper, SearchField } from '../MobilePremium';
+import {
+  MobileInput,
+  MobilePrimaryButton,
+  MobileSheet,
+  MobileStepper,
+  SearchField,
+} from '../MobilePremium';
 import { useAppTheme } from '../../context';
-import { SYSTEM_EXERCISES, tagsWithAxisRespected } from '../../shared/exercises';
+import { SYSTEM_EXERCISES } from '../../shared/exercises';
+import {
+  MAX_SETUP_LABEL_LENGTH,
+  normalizeSetupLabel,
+  setupKey,
+  type SetupSummary,
+} from '../../services';
 import { theme, PRESS_DIP } from '../../constants';
 import { zoneStepFor } from './InkRail';
-import { TagChips } from './TagChips';
 
 // ── THE HEAD'S PENCIL ─────────────────────────────────────────────────
 
 /** The edit sheets' captured state — everything about a slot at open
- * time, so the swap bench, the Rx bench, and the tags bench never
+ * time, so the swap bench, the Rx bench, and the setup bench never
  * re-resolve or parse keys. `default*` is the AUTHORED slot (the
  * ↺ DEFAULT row); an empty defaultSlug marks an added slot (no
  * default — removing is its restore). Shared by the program page's
  * two previews and the lab. */
 export interface SlotBench {
-  mode: 'swap' | 'rx' | 'tags';
+  mode: 'swap' | 'rx' | 'setup';
   key: string;
   currentSlug: string;
   currentName: string;
   sets: [number, number];
   reps: [number, number];
-  /** The slot's current realization tags (edited or authored). */
-  tags: string[];
+  /** The slot's current effective setup label (pinned or authored; null = plain). */
+  setupLabel: string | null;
   defaultSlug: string;
   defaultName: string;
   defaultSets: [number, number];
   defaultReps: [number, number];
-  /** The AUTHORED tags — the tags bench's DEFAULT row restores them. */
-  defaultTags: string[];
+  /** The AUTHORED setup label — shown on the clear-pin row. */
+  defaultSetupLabel: string | null;
+  /** True when this slot has a standing setup pin on its override. */
+  isSetupPinned: boolean;
   isEdited: boolean;
 }
 
@@ -185,11 +198,11 @@ export function AddExerciseRow({
   );
 }
 
-// ── THE PRESCRIPTION BENCH ────────────────────────────────────────────
+// ── THE SETUP TRIGGER ─────────────────────────────────────────────────
 
-/** The # trigger — the slot's tags bench (edit mode only). A standing
- *  tags edit wears the brand ink (the edited rx's law). */
-export function TagsGlyph({
+/** The @ trigger — the slot's setup pin bench (edit mode only). A standing
+ *  setup pin wears the brand ink (the edited rx's law). */
+export function SetupGlyph({
   onPress,
   label,
   active = false,
@@ -205,12 +218,12 @@ export function TagsGlyph({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Change the tags for ${label}`}
+      accessibilityLabel={`Pin a setup for ${label}`}
       style={({ pressed }) => [styles.glyphBox, pressed ? { opacity: PRESS_DIP } : null]}
       testID={testID}
     >
       <Text style={[styles.glyph, { color: active ? colors.brandText : colors.textMuted }]}>
-        {'#'}
+        {'@'}
       </Text>
     </Pressable>
   );
@@ -374,55 +387,136 @@ export function RxEditSheet({
   );
 }
 
-// ── THE TAGS BENCH ────────────────────────────────────────────────────
+// ── THE SETUP PIN BENCH ───────────────────────────────────────────────
 
-export interface TagEditSheetProps {
+export interface SetupPinChoice {
+  kind: 'history' | 'plain';
+  /** Stable key for list rendering. */
+  key: string;
+  /** Value stored on ProgramSlotOverride.setupLabel (`null` = plain setup). */
+  label: string | null;
+  /** Label printed in the choice row. */
+  display: string;
+  /** True when this choice matches the slot's current effective setup. */
+  isCurrent: boolean;
+  /** Matching history summary when present. */
+  summary?: SetupSummary;
+}
+
+export interface BuildSetupPinChoicesArgs {
+  exerciseName: string;
+  /** Setups this movement already has in history (from deriveSetupList). */
+  historySetups: ReadonlyArray<SetupSummary>;
+  /** The slot's current effective setup label (pinned or authored; null = plain). */
+  currentSetupLabel: string | null;
+}
+
+/** Pure helper building the SetupPinSheet choice list: every labelled setup
+ * this movement already has in history (most-recent-first, deduplicated),
+ * followed by a single `Plain setup` choice. Each choice marks whether it
+ * matches the slot's current setup. */
+export function buildSetupPinChoices({
+  exerciseName,
+  historySetups,
+  currentSetupLabel,
+}: BuildSetupPinChoicesArgs): SetupPinChoice[] {
+  const currentKey = setupKey(exerciseName, currentSetupLabel);
+  const seen = new Set<string>();
+  const choices: SetupPinChoice[] = [];
+  let plainSummary: SetupSummary | undefined;
+
+  for (const item of historySetups) {
+    if (item.label === null) {
+      if (!plainSummary) plainSummary = item;
+      continue;
+    }
+    const normalized = normalizeSetupLabel(item.label);
+    if (!normalized) continue;
+    const key = setupKey(exerciseName, normalized);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    choices.push({
+      kind: 'history',
+      key,
+      label: normalized,
+      display: normalized,
+      isCurrent: key === currentKey,
+      summary: item,
+    });
+  }
+
+  choices.push({
+    kind: 'plain',
+    key: 'plain',
+    label: null,
+    display: 'Plain setup',
+    isCurrent: setupKey(exerciseName, null) === currentKey,
+    ...(plainSummary ? { summary: plainSummary } : {}),
+  });
+
+  return choices;
+}
+
+export interface SetupPinSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   exerciseName: string;
-  /** The slot's current realization tags (edited or authored). */
-  tags: string[];
-  /** The AUTHORED tags — the DEFAULT row restores them whole. */
-  defaultTags: string[];
-  /** Whether a standing edit lives on this slot (the DEFAULT row shows). */
-  isEdited: boolean;
-  /** Fired once per SAVE with the WHOLE draft (an empty one logs bare). */
-  onSave: (tags: string[]) => void;
-  onRestoreDefault: () => void;
+  /** The slot's current effective setup label (pinned or authored; null = plain). */
+  currentSetupLabel: string | null;
+  /** The AUTHORED slot's setup label (null = plain). */
+  defaultSetupLabel: string | null;
+  /** Whether a standing setup pin lives on this slot. */
+  isPinned: boolean;
+  /** Setups this movement already has in history (from deriveSetupList). */
+  historySetups: ReadonlyArray<SetupSummary>;
+  /** Pin a setup label (`null` pins the plain setup). */
+  onPin: (setupLabel: string | null) => void;
+  /** Clear the setup pin so the slot uses the program's own setup again. */
+  onClearPin: () => void;
   testID?: string;
 }
 
-/** THE TAGS BENCH — the slot's realization tags as one TagChips
- *  editor: the axes render themselves (single choice per family, the
- *  bar law included — a SIDES tag and a bar cannot ride together, the
- *  eviction runs at the tap), the authored tags ride the suggestion
- *  line, and a free word still types. The draft applies the same axis
- *  law the log-time editor gets; SAVE writes the whole draft; the
- *  DEFAULT row clears the slot's edit whole (the Rx bench's law). */
-export function TagEditSheet({
+/** THE SETUP PIN BENCH — pin one setup label (from this movement's history,
+ * `Plain setup`, or a typed new label capped at 48 chars) onto the slot's
+ * override, or clear the pin with `Use the program's own setup`. */
+export function SetupPinSheet({
   open,
   onOpenChange,
   exerciseName,
-  tags: tagsProp,
-  defaultTags,
-  isEdited,
-  onSave,
-  onRestoreDefault,
+  currentSetupLabel,
+  defaultSetupLabel,
+  isPinned,
+  historySetups,
+  onPin,
+  onClearPin,
   testID,
-}: TagEditSheetProps) {
+}: SetupPinSheetProps) {
   const { colors } = useAppTheme();
-  const [draft, setDraft] = useState<string[]>(tagsProp);
-  // Re-sync the draft each time the bench opens (possibly for a
-  // different slot) — the props are the resolved truth at open time.
+  const [newLabel, setNewLabel] = useState('');
+
   useEffect(() => {
-    if (open) setDraft(tagsProp);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) setNewLabel('');
   }, [open, exerciseName]);
 
-  const toggle = (tag: string) => {
-    setDraft((cur) =>
-      cur.includes(tag) ? cur.filter((t) => t !== tag) : tagsWithAxisRespected(cur, tag),
-    );
+  const choices = useMemo(
+    () =>
+      buildSetupPinChoices({
+        exerciseName,
+        historySetups,
+        currentSetupLabel,
+      }),
+    [exerciseName, historySetups, currentSetupLabel],
+  );
+
+  const normalizedDraft = normalizeSetupLabel(newLabel);
+  const currentDisplay = currentSetupLabel ?? 'Plain setup';
+  const defaultDisplay = defaultSetupLabel ?? 'Plain setup';
+
+  const handlePinTyped = () => {
+    if (!normalizedDraft) return;
+    onPin(normalizedDraft);
+    setNewLabel('');
+    onOpenChange(false);
   };
 
   return (
@@ -433,52 +527,102 @@ export function TagEditSheet({
       showCloseButton={false}
       testID={testID}
     >
-      <View style={[styles.plate, { backgroundColor: colors.card }]}>
-        <Text style={[styles.plateEyebrow, { color: colors.textMuted }]}>THE TAGS</Text>
+      <ScrollView
+        style={[styles.plate, styles.setupScroll, { backgroundColor: colors.card }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={[styles.plateEyebrow, { color: colors.textMuted }]}>THE SETUP</Text>
         <Text numberOfLines={1} style={[styles.sheetName, { color: colors.text }]}>
           {exerciseName}
         </Text>
+        <Text
+          style={[styles.currentSetupLine, { color: colors.textSecondary }]}
+          testID={testID ? `${testID}-current` : undefined}
+        >
+          {`CURRENT: ${currentDisplay}`}
+        </Text>
         <View style={styles.list}>
-          <TagChips
-            tags={draft}
-            suggestions={defaultTags}
-            onToggleTag={toggle}
-            onAddTag={toggle}
-            testID={testID ? `${testID}-chips` : undefined}
-          />
+          {choices.map((choice, i) => (
+            <Pressable
+              key={choice.key}
+              onPress={() => {
+                onPin(choice.label);
+                onOpenChange(false);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: choice.isCurrent }}
+              accessibilityLabel={`${choice.display}${choice.isCurrent ? ', current' : ''}`}
+              style={({ pressed }) => [
+                styles.row,
+                { borderBottomColor: colors.mobilePremium.hairlineBorder },
+                i === choices.length - 1 ? { borderBottomWidth: 0 } : null,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
+              testID={
+                testID
+                  ? choice.kind === 'plain'
+                    ? `${testID}-choice-plain`
+                    : `${testID}-choice-${i}`
+                  : undefined
+              }
+            >
+              <Text
+                style={[
+                  styles.name,
+                  { color: choice.isCurrent ? colors.text : colors.textSecondary },
+                  choice.isCurrent ? styles.choiceCurrentName : null,
+                ]}
+              >
+                {choice.display}
+              </Text>
+              {choice.isCurrent ? (
+                <Text style={[styles.meta, { color: colors.text }]}>CURRENT</Text>
+              ) : null}
+            </Pressable>
+          ))}
         </View>
-        {isEdited ? (
+        <View style={styles.newSetupBlock}>
+          <MobileInput
+            label="New setup"
+            value={newLabel}
+            onChangeText={setNewLabel}
+            onSubmitEditing={handlePinTyped}
+            maxLength={MAX_SETUP_LABEL_LENGTH}
+            placeholder="e.g. dual pulley, rope"
+            testID={testID ? `${testID}-new-input` : undefined}
+          />
+          <View style={styles.newSetupAction}>
+            <MobilePrimaryButton
+              onPress={handlePinTyped}
+              disabled={normalizedDraft === null}
+              testID={testID ? `${testID}-save` : undefined}
+            >
+              PIN SETUP
+            </MobilePrimaryButton>
+          </View>
+        </View>
+        {isPinned ? (
           <Pressable
             onPress={() => {
+              onClearPin();
               onOpenChange(false);
-              onRestoreDefault();
             }}
             accessibilityRole="button"
-            accessibilityLabel={
-              defaultTags.length > 0
-                ? `Back to the default — ${defaultTags.join(', ')}`
-                : 'Back to the default — no tags'
-            }
+            accessibilityLabel={`Use the program's own setup — ${defaultDisplay}`}
             style={({ pressed }) => [styles.defaultRow, pressed ? { opacity: PRESS_DIP } : null]}
-            testID={testID ? `${testID}-default` : undefined}
+            testID={testID ? `${testID}-clear-pin` : undefined}
           >
             <Text style={[styles.defaultGlyph, { color: colors.textMuted }]}>{'\u21BA'}</Text>
-            <Text style={[styles.defaultWord, { color: colors.textMuted }]}>DEFAULT</Text>
+            <Text style={[styles.defaultWord, { color: colors.textMuted }]}>
+              {"Use the program's own setup"}
+            </Text>
             <Text style={[styles.defaultRx, { color: colors.textSecondary }]} numberOfLines={1}>
-              {defaultTags.length > 0 ? defaultTags.join(' · ') : 'no tags'}
+              {defaultDisplay}
             </Text>
           </Pressable>
         ) : null}
-        <MobilePrimaryButton
-          onPress={() => {
-            onSave(draft);
-            onOpenChange(false);
-          }}
-          testID={testID ? `${testID}-save` : undefined}
-        >
-          {draft.length > 0 ? `SAVE ${draft.length} ${draft.length === 1 ? 'TAG' : 'TAGS'}` : 'SAVE — LOG BARE'}
-        </MobilePrimaryButton>
-      </View>
+      </ScrollView>
     </MobileSheet>
   );
 }
@@ -683,5 +827,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginLeft: 'auto',
     fontVariant: ['tabular-nums'],
+  },
+  setupScroll: {
+    maxHeight: 560,
+  },
+  currentSetupLine: {
+    ...theme.typography.mobileLedger,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+  },
+  choiceCurrentName: {
+    fontWeight: '600',
+  },
+  newSetupBlock: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  newSetupAction: {
+    marginTop: 2,
   },
 });
