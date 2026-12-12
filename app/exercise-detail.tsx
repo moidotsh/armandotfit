@@ -12,20 +12,20 @@
 // drawing); equipment whispers once. When a draft session is
 // active, ADD TO SESSION is the page's one verb.
 
-import React, {useMemo, useState, useRef, useEffect} from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ImageStyle } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import {
   MobilePrimaryButton,
   MobileActionFooter,
 } from '../components/MobilePremium';
-import { BoardShell, RegisterLine , SectionWhisper } from '../components/composed';
+import { BoardShell, RegisterLine, SectionWhisper } from '../components/composed';
 import { FilterChip, FilterChipGroup } from '../components/MobilePremium';
 import { useAppTheme, useToast } from '../context';
 import { safeGoBack } from '../navigation';
 import { plateOffsetFor } from '../shared/exercises/plateOffsets';
-import { useExerciseDetail, useTopSetsByName, useWeightUnit, useRecentSessionDetails } from '../hooks';
-import { deriveTrajectory, deriveExerciseVolumeByWeek } from '../services';
+import { useExerciseDetail, useWeightUnit, useSessionHistory } from '../hooks';
+import { deriveTrajectory, deriveExerciseVolumeByWeek, fromTotalLoadKg } from '../services';
 import { useWorkoutStore } from '../stores';
 import {
   EQUIPMENT_DISPLAY_NAMES,
@@ -62,45 +62,61 @@ export default function ExerciseDetailScreen() {
   const { colors } = useAppTheme();
   const { showToast } = useToast();
   const query = useExerciseDetail(slug ?? null);
-  const topSets = useTopSetsByName();
+  const historyQuery = useSessionHistory();
   const unit = useWeightUnit();
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   const addExerciseToDraft = useWorkoutStore((s) => s.addExerciseToDraft);
   const addCardioToDraft = useWorkoutStore((s) => s.addCardioToDraft);
 
   const exercise = query.data;
-
-  // LAST TIME — this exercise's most recent TOP set, from the shared
-  // derivation (the same rule that arms the Floor and draws the board
-  // rows). The number you're walking in to beat.
-  const lastTime = React.useMemo(() => {
-    if (!exercise) return null;
-    const fact = topSets.map.get(exercise.name.toLowerCase());
-    if (!fact) return null;
-    return {
-      weight: roundDisplayWeight(toDisplayWeight(fact.weight, unit)),
-      reps: fact.reps,
-      sets: fact.sets,
-      when: new Date(fact.startedAt).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-      }),
-    };
-  }, [exercise, topSets.map]);
+  const sessions = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
 
   const typeLabel = exercise
     ? (EXERCISE_TYPE_DISPLAY[exercise.exerciseType] ?? '')
     : '';
 
-  // THE TRAJECTORY — this lift's top set per session, each point
-  // carrying its TAG SIGNATURE (machine / grip / technique). Variants
-  // merge by default; the owner excludes or re-includes them at will —
-  // a different machine IS a different trajectory.
-  const historyQuery = useRecentSessionDetails(60);
+  // THE TRAJECTORY — this lift's top set per block, grouped by setup
+  // (`setupKey(exerciseName, rowSetupLabel(row))`), ordered most-recent
+  // setup first. Opens on the movement's most recent setup; chips pick
+  // between setups so THE NUMBER TO BEAT, the line, and THE WORK belong
+  // to one setup at a time.
   const trajectory = useMemo(
-    () => (exercise ? deriveTrajectory(historyQuery.data ?? [], exercise.name) : null),
-    [historyQuery.data, exercise],
+    () => (exercise ? deriveTrajectory(sessions, exercise.name) : null),
+    [sessions, exercise],
   );
+  const [selectedSetupKey, setSelectedSetupKey] = useState<string | null>(null);
+  useEffect(() => {
+    setSelectedSetupKey(null);
+  }, [slug]);
+
+  const activeGroup = useMemo(() => {
+    if (!trajectory || trajectory.groups.length === 0) return null;
+    if (selectedSetupKey) {
+      const found = trajectory.groups.find((g) => g.signature === selectedSetupKey);
+      if (found) return found;
+    }
+    return trajectory.groups[0];
+  }, [trajectory, selectedSetupKey]);
+
+  // THE NUMBER TO BEAT — the selected setup's most recent top set.
+  // Digits only (never an 's' suffix); per-side basis rides the caption.
+  const lastTime = useMemo(() => {
+    if (!activeGroup || activeGroup.points.length === 0) return null;
+    const latest = activeGroup.points[activeGroup.points.length - 1];
+    const displayKg = fromTotalLoadKg(latest.totalWeightKg, activeGroup.loadBasis);
+    return {
+      weight: roundDisplayWeight(toDisplayWeight(displayKg, unit)),
+      reps: latest.reps,
+      sets: latest.sets,
+      setupLabel: activeGroup.setupLabel,
+      loadBasis: activeGroup.loadBasis,
+      when: new Date(latest.at).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      }),
+    };
+  }, [activeGroup, unit]);
+
   // CARDIO (pass C3): the spec sheet's cardio branch — the station's
   // sittings across recent history, newest first, with the duration Δ
   // (the ladder's first customer: the chart is printed figures).
@@ -108,37 +124,40 @@ export default function ExerciseDetailScreen() {
   const cardioHistory: Array<LoggedCardio & { startedAt: string }> = useMemo(() => {
     if (!stationKey) return [];
     const out: Array<LoggedCardio & { startedAt: string }> = [];
-    for (const session of historyQuery.data ?? []) {
+    for (const session of sessions) {
       for (const row of session.cardio) {
         if (row.station === stationKey) out.push({ ...row, startedAt: session.startedAt });
       }
     }
     return out.slice(0, 10);
-  }, [historyQuery.data, stationKey]);
+  }, [sessions, stationKey]);
 
-  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
-  const [plateFrame, setPlateFrame] = useState(0);
+  const [plateFrame] = useState(0);
   injectPlateKeyframes();
-  // THE PLATE LOOP — auto-animates on mount: A holds, fades to B,
-  // B holds, fades back. No tap needed.
-  // THE PLATE LOOP — simple interval toggle: frame A ↔ B every 1.5s.
-  // The dumbest possible animation. It just works.
   // THE PLATE LOOP — pure CSS animation (see plateLoopStyle below).
   // No JavaScript state, no re-renders — the browser animates.
   // THE PLATE ALIGNMENT — the B frame's camera offset, applied as a
   // translate so the crossfade shows only the movement.
   const plateOffset = plateOffsetFor(exercise?.slug ?? '');
-  const visiblePoints = useMemo(() => {
-    if (!trajectory) return [];
-    return trajectory.points.filter((p) => !excluded.has(p.signature));
-  }, [trajectory, excluded]);
-  // The work read: this lift's tonnage by week, same variant filter.
+  const visiblePoints = useMemo(
+    () => activeGroup?.points ?? [],
+    [activeGroup],
+  );
+  // The work read: this lift's tonnage by week for the selected setup alone.
+  const excludedSetups = useMemo(() => {
+    const out = new Set<string>();
+    if (!trajectory || !activeGroup) return out;
+    for (const g of trajectory.groups) {
+      if (g.signature !== activeGroup.signature) out.add(g.signature);
+    }
+    return out;
+  }, [trajectory, activeGroup]);
   const weeklyVolume = useMemo(
     () =>
-      exercise
-        ? deriveExerciseVolumeByWeek(historyQuery.data ?? [], exercise.name, excluded)
+      exercise && activeGroup
+        ? deriveExerciseVolumeByWeek(sessions, exercise.name, excludedSetups)
         : [],
-    [historyQuery.data, exercise, excluded],
+    [sessions, exercise, activeGroup, excludedSetups],
   );
 
   return (
@@ -270,7 +289,12 @@ export default function ExerciseDetailScreen() {
                   testID="entry-last-line"
                 />
                 <Text style={[styles.typeLine, { color: colors.textMuted }]} numberOfLines={1}>
-                  {`${lastTime.sets} set${lastTime.sets === 1 ? '' : 's'} last time · ${typeLabel}`}
+                  {joinFacts([
+                    lastTime.setupLabel,
+                    lastTime.loadBasis === 'per-side' ? `${unit} per side` : null,
+                    `${lastTime.sets} set${lastTime.sets === 1 ? '' : 's'} last time`,
+                    typeLabel || null,
+                  ])}
                 </Text>
               </>
             ) : (
@@ -314,17 +338,17 @@ export default function ExerciseDetailScreen() {
             </View>
           ) : null}
 
-          {/* THE TRAJECTORY — the top set per session as register
-              lines (newest first); variants merge by default and the
-              owner excludes/re-includes at will. One logged session
-              renders its one rung — the count label says it honestly;
-              the block is absent only when there is nothing to show
-              (zero sessions — the number-to-beat's absence already
-              says it). */}
-          {!stationKey && trajectory && trajectory.points.length >= 1 ? (
+          {/* THE TRAJECTORY — the selected setup's top set per session as
+              register lines (newest first). Opens on the movement's most
+              recent setup; one chip per setup switches the whole page
+              (number to beat, trajectory, and weekly work). */}
+          {!stationKey && trajectory && activeGroup && visiblePoints.length >= 1 ? (
             <View style={styles.block}>
               <SectionWhisper>
-                {`THE TRAJECTORY · ${trajectory.points.length} SESSION${trajectory.points.length === 1 ? '' : 'S'}`}
+                {joinFacts([
+                  'THE TRAJECTORY',
+                  `${visiblePoints.length} SESSION${visiblePoints.length === 1 ? '' : 'S'}`,
+                ])}
               </SectionWhisper>
               {trajectory.groups.length > 1 ? (
                 <View style={styles.variantChips}>
@@ -333,60 +357,53 @@ export default function ExerciseDetailScreen() {
                       <FilterChip
                         key={g.signature}
                         label={g.label}
-                        selected={!excluded.has(g.signature)}
-                        onPress={() =>
-                          setExcluded((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(g.signature)) next.delete(g.signature);
-                            else next.add(g.signature);
-                            return next;
-                          })
-                        }
-                        accessibilityLabel={`${excluded.has(g.signature) ? 'Include' : 'Exclude'} variant ${g.label}`}
+                        selected={g.signature === activeGroup.signature}
+                        onPress={() => setSelectedSetupKey(g.signature)}
+                        accessibilityLabel={`Select setup ${g.label}`}
                       />
                     ))}
                   </FilterChipGroup>
                 </View>
               ) : null}
-              {visiblePoints.length >= 2 ? (
-                <View testID="entry-trajectory">
-                  {/* The trajectory's own first line — first → last, the
-                      trend stated in one line of pure figures (the
-                      session count rides the section whisper; a word
-                      inside a figure line broke the line mid-figure). */}
-                  {(() => {
-                    const first = visiblePoints[0];
-                    const last = visiblePoints[visiblePoints.length - 1];
-                    const w0 = roundDisplayWeight(toDisplayWeight(first.weight, unit));
-                    const w1 = roundDisplayWeight(toDisplayWeight(last.weight, unit));
-                    const pct = w0 > 0 ? Math.round(((w1 - w0) / w0) * 100) : 0;
-                    return (
-                      <Text style={[styles.trendLine, { color: colors.text }]} testID="entry-trend">
-                        {`${w0} → ${w1} ${unit} · ${pct >= 0 ? '+' : ''}${pct}%`}
-                      </Text>
-                    );
-                  })()}
-                  {[...visiblePoints].reverse().map((p) => {
-                    const d = new Date(p.at).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                    });
-                    const w = roundDisplayWeight(toDisplayWeight(p.weight, unit));
-                    return (
-                      <RegisterLine
-                        key={p.at}
-                        label={d}
-                        figure={`${w} × ${p.reps}`}
-                        testID={`entry-trajectory-line-${p.at}`}
-                      />
-                    );
-                  })}
-                </View>
-              ) : (
-                <Text style={[styles.trajectoryEmpty, { color: colors.textMuted }]}>
-                  Every variant is excluded — re-enable one to read the record.
-                </Text>
-              )}
+              <View testID="entry-trajectory">
+                {/* The trajectory's own first line — first → last for this
+                    setup when two or more sessions exist. */}
+                {visiblePoints.length >= 2 ? (() => {
+                  const first = visiblePoints[0];
+                  const last = visiblePoints[visiblePoints.length - 1];
+                  const w0 = roundDisplayWeight(
+                    toDisplayWeight(fromTotalLoadKg(first.totalWeightKg, activeGroup.loadBasis), unit),
+                  );
+                  const w1 = roundDisplayWeight(
+                    toDisplayWeight(fromTotalLoadKg(last.totalWeightKg, activeGroup.loadBasis), unit),
+                  );
+                  const pct = w0 > 0 ? Math.round(((w1 - w0) / w0) * 100) : 0;
+                  const unitCaption =
+                    activeGroup.loadBasis === 'per-side' ? `${unit} per side` : unit;
+                  return (
+                    <Text style={[styles.trendLine, { color: colors.text }]} testID="entry-trend">
+                      {joinFacts([`${w0} → ${w1} ${unitCaption}`, `${pct >= 0 ? '+' : ''}${pct}%`])}
+                    </Text>
+                  );
+                })() : null}
+                {[...visiblePoints].reverse().map((p, i) => {
+                  const d = new Date(p.at).toLocaleDateString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                  });
+                  const w = roundDisplayWeight(
+                    toDisplayWeight(fromTotalLoadKg(p.totalWeightKg, activeGroup.loadBasis), unit),
+                  );
+                  return (
+                    <RegisterLine
+                      key={`${p.at}-${i}`}
+                      label={d}
+                      figure={`${w} × ${p.reps}`}
+                      testID={`entry-trajectory-line-${p.at}`}
+                    />
+                  );
+                })}
+              </View>
             </View>
           ) : null}
 
@@ -484,10 +501,13 @@ export default function ExerciseDetailScreen() {
                 if (cardioKey) {
                   addCardioToDraft(cardioKey);
                 } else {
-                  addExerciseToDraft({
-                    exerciseName: exercise.name,
-                    exerciseSlug: exercise.slug as ExerciseKey | '',
-                  });
+                  addExerciseToDraft(
+                    {
+                      exerciseName: exercise.name,
+                      exerciseSlug: exercise.slug as ExerciseKey | '',
+                    },
+                    sessions,
+                  );
                 }
                 showToast('success', `Added ${exercise.name} to session`);
                 safeGoBack();
@@ -608,9 +628,5 @@ const styles = StyleSheet.create({
   },
   variantChips: {
     marginBottom: 12,
-  },
-  trajectoryEmpty: {
-    ...theme.typography.mobileMeta,
-    paddingVertical: 12,
   },
 });

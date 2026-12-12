@@ -23,11 +23,16 @@ import {
 import { BoardShell, ExerciseListItem, SearchStatement } from '../components/composed';
 import { useAppTheme, useToast } from '../context';
 import { navigateToExerciseDetail, safeGoBack } from '../navigation';
-import { useExercises, useRecentSessionDetails, useTopSetsByName, useWeightUnit } from '../hooks';
+import { useExercises, useSessionHistory, useWeightUnit } from '../hooks';
+import {
+  buildSetupSearchIndex,
+  matchSetupSearchNames,
+  deriveMostRecentSetupNumbers,
+} from '../services';
 import { SYSTEM_EXERCISES as FULL_CATALOG } from '../shared/exercises';
 import { useExerciseStore, useWorkoutStore } from '../stores';
 import { SYSTEM_EXERCISES, ZONES, type SystemExerciseData } from '../shared/exercises';
-import { toDisplayWeight, roundDisplayWeight } from '../utils';
+import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
 import { INTERVAL, BLOCK_GAP, ROW_GAP, PAGE_GUTTER, theme } from '../constants';
 import type { MeterStep } from '../constants';
 
@@ -88,52 +93,49 @@ export default function ExerciseDatabaseScreen() {
   const resetFilters = useExerciseStore((s) => s.resetFilters);
 
   const query = useExercises(filter);
-  const recentQuery = useRecentSessionDetails(10);
-  // TAG SEARCH — the query also reaches HISTORY tags ("rope", "wide-
-  // grip"): exercises logged under a matching tag join the results
-  // even when their name/muscles don't match. Computed at read from
-  // recent sessions; identity joins by NAME.
-  const tagIndexQuery = useRecentSessionDetails(30);
-  const tagIndex = useMemo(() => {
-    const m = new Map<string, Set<string>>();
-    for (const session of tagIndexQuery.data ?? []) {
-      for (const ex of session.exercises) {
-        for (const tag of ex.tags ?? []) {
-          const key = tag.toLowerCase();
-          if (!m.has(key)) m.set(key, new Set());
-          m.get(key)!.add(ex.exerciseName);
-        }
-      }
-    }
-    return m;
-  }, [tagIndexQuery.data]);
-  // YOUR NUMBERS — the library annotates itself: the last top-set
-  // weight per name (the shared derivation), display units. Untouched
-  // lifts stay clean (null figure).
-  const topSets = useTopSetsByName();
+  const historyQuery = useSessionHistory();
+  const sessions = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
+  // SETUP SEARCH — the query also reaches setup labels from history
+  // (e.g. searching "pulley" finds Lat Pulldown logged at "dual pulley").
+  // Computed at read from the shared history cache; legacy rows participate
+  // through `rowSetupLabel`.
+  const setupIndex = useMemo(() => buildSetupSearchIndex(sessions), [sessions]);
+  // YOUR NUMBERS — the movement's most recent setup figure (digits only),
+  // with its setup label when non-plain and its basis as the caption.
+  // Untouched lifts stay clean (null figure).
+  const recentNumbers = useMemo(() => deriveMostRecentSetupNumbers(sessions), [sessions]);
   const unit = useWeightUnit();
 
   // The Recent section only leads the UNFILTERED browse — the moment the
   // user searches or filters, the list answers the query alone.
   const isUnfiltered = !filter.search && !filter.modality;
+  const matchedEntries = useMemo(() => {
+    let base = query.data ?? [];
+    const q = (filter.search ?? '').trim();
+    if (q.length > 0) {
+      const matchedNames = matchSetupSearchNames(setupIndex, q);
+      if (matchedNames.size > 0) {
+        const present = new Set(base.map((e) => e.slug));
+        const extra = FULL_CATALOG.filter(
+          (e) =>
+            matchedNames.has(e.name.toLowerCase()) &&
+            !present.has(e.slug) &&
+            (!filter.modality || (e.modality ?? 'machine') === filter.modality),
+        );
+        if (extra.length > 0) base = [...base, ...extra];
+      }
+    }
+    return base;
+  }, [query.data, setupIndex, filter.search, filter.modality]);
+
   const sections = useMemo(() => {
-    const recent = isUnfiltered ? recentCatalogEntries(recentQuery.data) : [];
+    const recent = isUnfiltered ? recentCatalogEntries(sessions.slice(0, 10)) : [];
     const recentSection =
       recent.length > 0
         ? [{ category: 'Recently logged', data: recent, key: RECENT_SECTION_KEY }]
         : [];
-    // The tag-matched union: names logged under the query-as-tag that
-    // the name/muscle filter missed.
-    let base = query.data ?? [];
-    const q = (filter.search ?? '').trim().toLowerCase();
-    if (q.length > 0 && tagIndex.has(q)) {
-      const names = tagIndex.get(q)!;
-      const present = new Set(base.map((e) => e.slug));
-      const extra = FULL_CATALOG.filter((e) => names.has(e.name) && !present.has(e.slug));
-      if (extra.length > 0) base = [...base, ...extra];
-    }
-    return [...recentSection, ...groupedByZone(base)];
-  }, [isUnfiltered, recentQuery.data, query.data, tagIndex, filter.search]);
+    return [...recentSection, ...groupedByZone(matchedEntries)];
+  }, [isUnfiltered, sessions, matchedEntries]);
 
   useEffect(() => {
     return () => {
@@ -141,7 +143,7 @@ export default function ExerciseDatabaseScreen() {
     };
   }, [resetFilters]);
 
-  const resultCount = query.data?.length ?? 0;
+  const resultCount = matchedEntries.length;
 
   return (
     <BoardShell surface="training" onBack={safeGoBack} noScroll testID="library-body">
@@ -193,7 +195,7 @@ export default function ExerciseDatabaseScreen() {
                       showToast('error', 'Give the exercise a name (2+ characters).');
                       return;
                     }
-                    addExerciseToDraft({ exerciseName: name });
+                    addExerciseToDraft({ exerciseName: name }, sessions);
                     showToast('success', `Added ${name} to session`);
                     setCustomName('');
                     setAdderOpen(false);
@@ -251,17 +253,36 @@ export default function ExerciseDatabaseScreen() {
             initialNumToRender={12}
             maxToRenderPerBatch={10}
             windowSize={3}
-            renderItem={({ item }) => (
-              <ExerciseListItem
-                exercise={item}
-                onPress={navigateToExerciseDetail}
-                figure={(() => {
-                  const kg = topSets.map.get(item.name.toLowerCase())?.weight ?? null;
-                  if (kg == null || kg <= 0) return null;
-                  return String(roundDisplayWeight(toDisplayWeight(kg, unit)));
-                })()}
-              />
-            )}
+            renderItem={({ item }) => {
+              const recent = recentNumbers.get(item.name.toLowerCase());
+              const hasWeight = recent != null && recent.weightKg > 0;
+              const figure = hasWeight
+                ? String(roundDisplayWeight(toDisplayWeight(recent.weightKg, unit)))
+                : null;
+              const basisCaption =
+                recent?.loadBasis === 'per-side' ? `${unit} per side` : unit;
+              const caption = hasWeight
+                ? joinFacts([recent.setupLabel, basisCaption])
+                : null;
+              return (
+                <View>
+                  <ExerciseListItem
+                    exercise={item}
+                    onPress={navigateToExerciseDetail}
+                    figure={figure}
+                  />
+                  {caption ? (
+                    <Text
+                      style={[styles.numberCaption, { color: colors.textMuted }]}
+                      numberOfLines={1}
+                      testID={`library-number-caption-${item.slug}`}
+                    >
+                      {caption}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            }}
             renderSectionHeader={({ section }) => {
               // THE ZONE LINE — the head carries its zone's hue tick
               // (the meter ramp); the word stays printed ink.
@@ -355,5 +376,11 @@ const styles = StyleSheet.create({
     ...INTERVAL.whisperLine,
     fontWeight: '600',
     letterSpacing: 0.8,
+  },
+  numberCaption: {
+    ...theme.typography.mobileLedger,
+    textAlign: 'right',
+    marginTop: -6,
+    paddingBottom: 6,
   },
 });

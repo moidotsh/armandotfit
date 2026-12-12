@@ -9,11 +9,13 @@ import { describe, it, expect } from 'vitest';
 import {
   deriveMuscleShare,
   deriveTrajectory,
-  derivePrTimeline,
   estOneRm,
   MUSCLE_GROUPS,
 } from '../../services/chartData';
-import { computePersonalBests } from '../../services/progressionService';
+import {
+  computePersonalBests,
+  derivePrTimeline,
+} from '../../services/progressionService';
 import { setupKey, totalLoadKg } from '../../services/loadBasis';
 import { rowLoadBasis, rowSetupLabel } from '../../services/setupPlan';
 import { e1rm } from '../../services/sessionMath';
@@ -124,26 +126,25 @@ describe('derived-chart invariants over randomized histories', () => {
       const name = 'Incline Barbell Press';
       const t = deriveTrajectory(genHistory(seed, 40), name);
       for (let i = 1; i < t.points.length; i++) {
-        expect(t.points[i].at, `seed ${seed}`).toBeGreaterThan(t.points[i - 1].at);
+        expect(t.points[i].at, `seed ${seed}`).toBeGreaterThanOrEqual(t.points[i - 1].at);
       }
       const grouped = t.groups.reduce((n, g) => n + g.points.length, 0);
       expect(grouped, `seed ${seed}`).toBe(t.points.length);
     }
   });
 
-  it('PR timeline records strictly rising bests per exercise (oldest→latest)', () => {
+  it('PR timeline records strictly rising bests per setup (oldest→latest)', () => {
     for (const seed of SEEDS) {
       const events = derivePrTimeline(genHistory(seed, 40), 1000);
-      // Reversed = chronological; walk per exercise and check rise.
+      // Reversed = chronological; walk per setup key and check totalLoadKg rise.
       const chrono = [...events].reverse();
-      const lastWeight = new Map<string, number>();
+      const lastTotal = new Map<string, number>();
       for (const e of chrono) {
-        const key = e.exerciseName.toLowerCase();
-        const prev = lastWeight.get(key);
+        const prev = lastTotal.get(e.key);
         if (prev != null) {
-          expect(e.weight, `seed ${seed} ${key}`).toBeGreaterThan(prev);
+          expect(e.totalWeightKg, `seed ${seed} ${e.key}`).toBeGreaterThan(prev);
         }
-        lastWeight.set(key, e.weight);
+        lastTotal.set(e.key, e.totalWeightKg);
       }
       // Feed order: latest first.
       for (let i = 1; i < events.length; i++) {

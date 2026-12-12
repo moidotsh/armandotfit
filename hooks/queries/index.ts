@@ -20,5 +20,4 @@ export {
   usePersonalBests,
 } from './useProgression';
 export { useProfile } from './useProfile';
-export { useTopSetsByName, type TopSetFact } from './useTopSets';
 export { useBodyweightHistory } from './useBodyweightHistory';

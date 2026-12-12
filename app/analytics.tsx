@@ -20,16 +20,20 @@ import { LoadingSpinner } from '../components/primitives';
 import { BoardShell, BoardHead, QueryErrorNote, RegisterLine, SectionWhisper, SharePie, TrendGraph } from '../components/composed';
 import { useAppTheme } from '../context';
 import { safeGoBack } from '../navigation';
-import { useAnalyticsHistory, useRecentSessionDetails, useActivityLog, useBodyweightHistory } from '../hooks';
-import { deriveMuscleShare, deriveTrajectory, MUSCLE_GROUPS, sumVolume } from '../services';
-import { AnalyticsService } from '../services';
-import { addDays, toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
+import { useAnalyticsHistory, useSessionHistory, useActivityLog, useBodyweightHistory, useWeightUnit } from '../hooks';
+import {
+  AnalyticsService,
+  deriveMuscleShare,
+  deriveTopLiftTrends,
+  deriveWeeklyTonnage,
+  MUSCLE_GROUPS,
+  PLAIN_SETUP_LABEL,
+} from '../services';
+import { addDays, toDisplayWeight, roundDisplayWeight } from '../utils';
 import { navigateToExerciseDetail } from '../navigation';
-import { SYSTEM_EXERCISES, MUSCLE_DISPLAY_NAMES, isPerSideInstance } from '../shared/exercises';
-import { useWeightUnit } from '../hooks';
+import { SYSTEM_EXERCISES, MUSCLE_DISPLAY_NAMES } from '../shared/exercises';
 import { BLOCK_GAP, INTERVAL, theme, PAGE_GUTTER } from '../constants';
 import { formatCardioMinutes } from '../shared/exercises/cardio';
-import { bodyweightAsOf } from '../utils/bodyweight';
 import type { DayActivity } from '../shared/types';
 
 type Range = 7 | 30 | 90;
@@ -50,7 +54,7 @@ export default function AnalyticsScreen() {
   // deleted chart's honest remnant: ONE register line naming the
   // most-neglected group; the full per-lift story lives on each
   // spec sheet). Computed at read; nothing stored.
-  const detailsQuery = useRecentSessionDetails(60);
+  const detailsQuery = useSessionHistory();
   const lowestGroup = useMemo(() => {
     const rows = deriveMuscleShare(detailsQuery.data ?? [], range);
     if (rows.length < 2) return null;
@@ -83,26 +87,35 @@ export default function AnalyticsScreen() {
   }, [shareRows]);
   const topLifts = useMemo(() => {
     if (!detailsQuery.isSuccess) return [];
-    const since = Date.now() - range * 24 * 60 * 60 * 1000;
-    const counts = new Map<string, number>();
-    for (const s of detailsQuery.data ?? []) {
-      if (new Date(s.startedAt).getTime() < since) continue;
-      for (const ex of s.exercises) {
-        const seen = new Set<string>([ex.exerciseName]);
-        for (const n of seen) counts.set(n, (counts.get(n) ?? 0) + 1);
-      }
+    const trends = deriveTopLiftTrends(detailsQuery.data ?? [], range, 6);
+    const nameCounts = new Map<string, number>();
+    for (const trend of trends) {
+      const lower = trend.exerciseName.trim().toLowerCase();
+      nameCounts.set(lower, (nameCounts.get(lower) ?? 0) + 1);
     }
-    return [...counts.entries()]
-      .filter(([, n]) => n >= 2)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([name, n]) => {
-        const t = deriveTrajectory(detailsQuery.data ?? [], name);
-        const pts = t.points.map((p) => ({ at: p.at, value: roundDisplayWeight(toDisplayWeight(p.weight, unit)) }));
-        const slug = SYSTEM_EXERCISES.find((e) => e.name === name)?.slug ?? null;
-        return { name, sessions: n, points: pts, slug };
-      })
-      .filter((x) => x.points.length >= 2);
+    return trends.map((trend) => {
+      const pts = trend.points.map((p) => ({
+        at: p.at,
+        value: roundDisplayWeight(toDisplayWeight(p.weightKg, unit)),
+      }));
+      const slug =
+        SYSTEM_EXERCISES.find(
+          (e) => e.name.toLowerCase() === trend.exerciseName.trim().toLowerCase(),
+        )?.slug ?? null;
+      const hasSiblingSetup =
+        (nameCounts.get(trend.exerciseName.trim().toLowerCase()) ?? 0) > 1;
+      const setupTag =
+        trend.setupLabel ?? (hasSiblingSetup ? PLAIN_SETUP_LABEL : null);
+      return {
+        key: trend.key,
+        name: trend.exerciseName,
+        setupLabel: setupTag,
+        loadBasis: trend.loadBasis,
+        sessions: trend.sessions,
+        points: pts,
+        slug,
+      };
+    });
   }, [detailsQuery.isSuccess, detailsQuery.data, range, unit]);
 
   const weekly = useMemo(() => {
@@ -113,38 +126,20 @@ export default function AnalyticsScreen() {
   // THE ENGINE, MACRO — weekly tonnage (the upending pass): the
   // per-lift lines above are the micro; the volume line answers the
   // macro question ("am I doing more work?"). Same tonnage convention
-  // as the receipt (bodyweight load counted at its as-of weight);
-  // bucketed Sunday-first, the register grid's column grammar.
+  // as the receipt (routed through `setVolumeKg` with each row's own
+  // load basis and additive as-of bodyweight); bucketed Sunday-first,
+  // the register grid's column grammar.
   const bodyweightQuery = useBodyweightHistory();
   const volumeWeeks = useMemo(() => {
     if (!detailsQuery.isSuccess) return [];
-    const since = Date.now() - range * 86_400_000;
-    const buckets = new Map<string, number>();
-    for (const s of detailsQuery.data ?? []) {
-      const t = new Date(s.startedAt).getTime();
-      if (t < since) continue;
-      const d = new Date(s.startedAt);
-      const sunday = new Date(d);
-      sunday.setDate(d.getDate() - d.getDay());
-      sunday.setHours(0, 0, 0, 0);
-      const key = `${sunday.getFullYear()}-${String(sunday.getMonth() + 1).padStart(2, '0')}-${String(sunday.getDate()).padStart(2, '0')}`;
-      const vol = s.exercises.reduce((n, ex) => {
-        const entry = SYSTEM_EXERCISES.find((sys) => sys.name === ex.exerciseName);
-        const factor = entry?.bodyweightLoadFactor;
-        const effectiveBw =
-          factor != null && (bodyweightQuery.data ?? []).length > 0
-            ? (() => {
-                const bw = bodyweightAsOf(bodyweightQuery.data ?? [], s.startedAt);
-                return bw != null ? factor * bw : undefined;
-              })()
-            : undefined;
-        return n + sumVolume(ex.sets ?? [], effectiveBw, isPerSideInstance(ex.tags));
-      }, 0);
-      buckets.set(key, (buckets.get(key) ?? 0) + vol);
-    }
-    return [...buckets.entries()]
-      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-      .map(([k, v]) => ({ at: new Date(`${k}T00:00:00`).getTime(), value: roundDisplayWeight(toDisplayWeight(v, unit)) }));
+    return deriveWeeklyTonnage(
+      detailsQuery.data ?? [],
+      range,
+      bodyweightQuery.data ?? [],
+    ).map((w) => ({
+      at: w.at,
+      value: roundDisplayWeight(toDisplayWeight(w.volumeKg, unit)),
+    }));
   }, [detailsQuery.isSuccess, detailsQuery.data, range, unit, bodyweightQuery.data]);
 
   // THE BODY — the weigh-in trend (Settings logs the entries; the
@@ -265,23 +260,27 @@ export default function AnalyticsScreen() {
                 const first = lift.points[0]?.value ?? 0;
                 const last = lift.points[lift.points.length - 1]?.value ?? 0;
                 const pct = first > 0 ? Math.round(((last - first) / first) * 100) : 0;
+                const liftId = lift.key.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                const unitAria =
+                  lift.loadBasis === 'per-side' ? `${unit} per side` : unit;
                 return (
                   <View
-                    key={lift.name}
+                    key={lift.key}
                     style={styles.liftBlock}
-                    testID={`analytics-lift-${lift.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                    testID={`analytics-lift-${liftId}`}
                   >
                     <RegisterLine
                       label={lift.name}
+                      labelMuted={lift.setupLabel ?? undefined}
                       figure={`${first} → ${last} · ${pct >= 0 ? '+' : ''}${pct}%`}
                       onPress={lift.slug ? () => navigateToExerciseDetail(lift.slug!) : undefined}
-                      accessibilityLabel={`${lift.name}: top set ${first} to ${last} ${unit}, ${pct >= 0 ? '+' : ''}${pct} percent over ${lift.sessions} sessions`}
-                      testID={`analytics-lift-row-${lift.slug ?? lift.name}`}
+                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''}: top set ${first} to ${last} ${unitAria}, ${pct >= 0 ? '+' : ''}${pct} percent over ${lift.sessions} sessions`}
+                      testID={`analytics-lift-row-${liftId}`}
                     />
                     <TrendGraph
                       points={lift.points}
-                      accessibilityLabel={`${lift.name} progression line graph`}
-                      testID={`analytics-lift-graph-${lift.slug ?? lift.name}`}
+                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''} progression line graph`}
+                      testID={`analytics-lift-graph-${liftId}`}
                     />
                   </View>
                 );

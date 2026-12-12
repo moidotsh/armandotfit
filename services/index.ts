@@ -19,9 +19,15 @@ export {
 } from './progressionService';
 export { AnalyticsService } from './analyticsService';
 export {
+  PLAIN_SETUP_LABEL,
   deriveTrajectory,
   deriveMuscleShare,
   deriveExerciseVolumeByWeek,
+  deriveTopLiftTrends,
+  deriveWeeklyTonnage,
+  buildSetupSearchIndex,
+  matchSetupSearchNames,
+  deriveMostRecentSetupNumbers,
   deriveWeeklyGroupVolume,
   estOneRm,
   MUSCLE_GROUPS,
@@ -30,6 +36,10 @@ export {
   type TrajectoryGroup,
   type MuscleShareRow,
   type ExerciseWeekVolume,
+  type TopLiftTrend,
+  type TopLiftTrendPoint,
+  type WeeklyTonnagePoint,
+  type RecentSetupNumber,
   type GroupWeekVolume,
   type MuscleGroup,
   derivePlanMuscleShare,

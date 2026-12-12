@@ -69,9 +69,6 @@ export const queryKeys = {
      */
     activity: () => [...queryKeys.workouts.all, 'activity'] as const,
     detail: (id: string) => [...queryKeys.workouts.all, 'detail', id] as const,
-    /** Most-recent tags per exercise-name list (session-start prefill). */
-    lastTags: (namesKey: string) =>
-      [...queryKeys.workouts.all, 'last-tags', namesKey] as const,
   },
 
   /** Music picks (the persisted recents list). */
