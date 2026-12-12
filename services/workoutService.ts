@@ -8,6 +8,7 @@ import {
   workoutRepository,
   type RepositoryResult,
 } from '../utils/supabase/repositories';
+import { rowSetupLabel } from './setupPlan';
 import type {
   ID,
   LogSessionDTO,
@@ -65,6 +66,29 @@ export class WorkoutService {
     loggedExerciseId: ID,
   ): Promise<RepositoryResult<void>> {
     return workoutRepository.deleteLoggedExercise(loggedExerciseId);
+  }
+
+  /**
+   * Relabel (or merge) all logged instances of one setup for an exercise.
+   * Resolves legacy rows through the one pure `rowSetupLabel` mapper.
+   */
+  static async relabelSetup(
+    exerciseName: string,
+    oldLabel: string | null,
+    newLabel: string | null,
+  ): Promise<RepositoryResult<number>> {
+    return workoutRepository.relabelSetup(
+      exerciseName,
+      oldLabel,
+      newLabel,
+      (row) =>
+        rowSetupLabel({
+          exerciseName,
+          setupLabel: row.setup_label,
+          tags: row.tags,
+          sets: [],
+        }),
+    );
   }
 
   /** Recent sessions for the home dashboard (headers only). */

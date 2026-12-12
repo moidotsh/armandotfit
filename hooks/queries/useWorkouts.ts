@@ -3,7 +3,7 @@
 // callers don't have to thread it through.
 //
 // TWO shared cache entries own the wire (the fetch-overlap law):
-//   • history  — nested sessions (exercises + sets), limit 100. Every
+//   • history  — nested sessions (exercises + sets), limit 200. Every
 //     details consumer slices/derives from it via select — the nested
 //     payload is fetched exactly once per stale window, never per key.
 //   • activity — headers-only, limit 200. Streaks, weekly counts, the
@@ -17,7 +17,7 @@ import { useAuthStore } from '../../stores';
 import type { TrainingSession, SessionWithDetails, ID } from '../../shared/types';
 
 /** The shared history depth — sessions with full nesting. */
-export const HISTORY_LIMIT = 100;
+export const HISTORY_LIMIT = 200;
 /** The activity-log depth — headers only, deeper than history. */
 export const ACTIVITY_LIMIT = 200;
 

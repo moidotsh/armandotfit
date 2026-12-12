@@ -6,16 +6,18 @@ import {
   derivePrTimeline,
   deriveWeeklyGroupVolume,
   estOneRm,
+  setVolumeKg,
   MUSCLE_GROUPS,
 } from '../../services';
-import type { SessionWithDetails } from '../../shared/types';
+import type { LoadBasis, SessionWithDetails } from '../../shared/types';
 
-// Fixture builder: one session, one exercise, its sets + tags.
+// Fixture builder: one session, one exercise, its sets + tags + optional setup fields.
 function session(
   iso: string,
   name: string,
   tags: string[],
   sets: Array<{ weight: number; reps: number }>,
+  setup?: { setupLabel?: string | null; loadBasis?: LoadBasis | null },
 ): SessionWithDetails {
   return {
     id: `s-${iso}-${tags.join()}`,
@@ -27,6 +29,8 @@ function session(
         id: `e-${iso}-${name}`,
         exerciseName: name,
         tags,
+        setupLabel: setup?.setupLabel ?? null,
+        loadBasis: setup?.loadBasis ?? null,
         sets: sets.map((s, i) => ({
           id: `set-${i}`,
           position: i + 1,
@@ -185,5 +189,70 @@ describe('deriveWeeklyGroupVolume', () => {
     expect(sum).toBeCloseTo(w.total, 6);
     expect(w.byGroup.back).toBeGreaterThan(0);
     expect(w.byGroup.legs).toBeGreaterThan(0);
+  });
+});
+
+describe('volume unification (D9): one load accessor across sessionMath and chartData', () => {
+  const recentIso = new Date().toISOString();
+
+  it('one set of 30 x 10 per side is 600 across all four tonnage functions (new loadBasis column)', () => {
+    // Dumbbell Shrug has primary [traps] and secondary [] — clean 1:1 primary credit.
+    const history = [
+      session(recentIso, 'Dumbbell Shrug', [], [{ weight: 30, reps: 10 }], {
+        setupLabel: 'standing',
+        loadBasis: 'per-side',
+      }),
+    ];
+
+    const fromSessionMath = setVolumeKg({ weight: 30, reps: 10 }, 'per-side');
+    const fromExerciseWeek = deriveExerciseVolumeByWeek(history, 'Dumbbell Shrug')[0]?.volume;
+    const fromMuscleShare = deriveMuscleShare(history, 90)[0]?.volume;
+    const fromWeeklyGroup = deriveWeeklyGroupVolume(history, 4)[0]?.byGroup.back;
+
+    expect(fromSessionMath).toBe(600);
+    expect(fromExerciseWeek).toBe(600);
+    expect(fromMuscleShare).toBe(600);
+    expect(fromWeeklyGroup).toBe(600);
+  });
+
+  it('one set of 30 x 10 per side is 600 for legacy rows (loadBasis null, per-arm tag)', () => {
+    const history = [
+      session(recentIso, 'Dumbbell Shrug', ['per-arm'], [{ weight: 30, reps: 10 }], {
+        setupLabel: null,
+        loadBasis: null,
+      }),
+    ];
+
+    expect(setVolumeKg({ weight: 30, reps: 10 }, 'per-side')).toBe(600);
+    expect(deriveExerciseVolumeByWeek(history, 'Dumbbell Shrug')[0]?.volume).toBe(600);
+    expect(deriveMuscleShare(history, 90)[0]?.volume).toBe(600);
+    expect(deriveWeeklyGroupVolume(history, 4)[0]?.byGroup.back).toBe(600);
+  });
+
+  it('Dumbbell Curl 30 x 10 per side credits 600 primary biceps + 300 secondary forearms', () => {
+    const history = [
+      session(recentIso, 'Dumbbell Curl', [], [{ weight: 30, reps: 10 }], {
+        loadBasis: 'per-side',
+      }),
+    ];
+
+    expect(setVolumeKg({ weight: 30, reps: 10 }, 'per-side')).toBe(600);
+    expect(deriveExerciseVolumeByWeek(history, 'Dumbbell Curl')[0]?.volume).toBe(600);
+    const share = deriveMuscleShare(history, 90);
+    expect(share.find((r) => r.muscle === 'Biceps')?.volume).toBe(600);
+    expect(share.find((r) => r.muscle === 'Forearms')?.volume).toBe(300);
+    expect(deriveWeeklyGroupVolume(history, 4)[0]?.byGroup.arms).toBe(900);
+  });
+
+  it('explicit loadBasis total overrides legacy per-arm tags', () => {
+    const history = [
+      session(recentIso, 'Dumbbell Shrug', ['per-arm'], [{ weight: 30, reps: 10 }], {
+        loadBasis: 'total',
+      }),
+    ];
+
+    expect(deriveExerciseVolumeByWeek(history, 'Dumbbell Shrug')[0]?.volume).toBe(300);
+    expect(deriveMuscleShare(history, 90)[0]?.volume).toBe(300);
+    expect(deriveWeeklyGroupVolume(history, 4)[0]?.byGroup.back).toBe(300);
   });
 });

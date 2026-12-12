@@ -61,6 +61,9 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     'position',
     'tags',
     'note',
+    'rating',
+    'setup_label',
+    'load_basis',
   ],
   logged_sets: [
     'id',

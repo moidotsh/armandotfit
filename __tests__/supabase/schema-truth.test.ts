@@ -9,8 +9,15 @@
 // mismatch class fails at commit time, not in the owner's console.
 
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type {
+  LoadBasis as BarrelLoadBasis,
+  LoggedExercise,
+  LoggedExerciseInputDTO,
+} from '../../shared/types';
+import type { LoadBasis as ServiceLoadBasis } from '../../services/loadBasis';
+import { HISTORY_LIMIT } from '../../hooks/queries/useWorkouts';
 
 const read = (p: string) =>
   readFileSync(resolve(process.cwd(), p), 'utf8');
@@ -69,5 +76,98 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
       'createdAt on TrainingSession/LoggedExercise/LoggedExercise-set ' +
         'types is written-but-never-read weight; the wire rows have none',
     ).not.toContain('createdAt');
+  });
+
+  it('setup_model migration sorts last and holds only two nullable add-column statements (D1, D6)', () => {
+    const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files[files.length - 1]).toBe('20270502000000_setup_model.sql');
+
+    const sql = read('supabase/migrations/20270502000000_setup_model.sql');
+    expect(sql).toContain('2026-12-12');
+    expect(sql).toContain('D1');
+
+    // Strip comment lines; only the two ADD COLUMN IF NOT EXISTS statements remain.
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim().replace(/\s+/g, ' '))
+      .filter((s) => s.length > 0);
+
+    expect(statements).toEqual([
+      'alter table public.logged_exercises add column if not exists setup_label text',
+      'alter table public.logged_exercises add column if not exists load_basis text',
+    ]);
+  });
+
+  it('verify-live-schema.ts pins rating, setup_label, and load_basis on logged_exercises (D11)', () => {
+    const script = read('scripts/verify-live-schema.ts');
+    const match = script.match(/logged_exercises:\s*\[([\s\S]*?)\]/);
+    expect(match).not.toBeNull();
+    const block = match![1];
+    expect(block).toContain("'rating'");
+    expect(block).toContain("'setup_label'");
+    expect(block).toContain("'load_basis'");
+  });
+
+  it('no file under utils/supabase/ imports from services (D2)', () => {
+    const root = resolve(process.cwd(), 'utils/supabase');
+    const walk = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...walk(full));
+        else if (entry.isFile() && full.endsWith('.ts')) out.push(full);
+      }
+      return out;
+    };
+    for (const file of walk(root)) {
+      const src = readFileSync(file, 'utf8');
+      expect(src, `${file} must not import from services`).not.toMatch(
+        /from\s+['"][^'"]*\/services(?:\/|['"])/,
+      );
+    }
+  });
+
+  it('LoadBasis lives in shared/types/workout.ts and is re-exported by barrel and services/loadBasis (D3)', () => {
+    const workoutTypes = read('shared/types/workout.ts');
+    const loadBasisSvc = read('services/loadBasis.ts');
+
+    expect(workoutTypes).toContain("export type LoadBasis = 'total' | 'per-side'");
+    expect(loadBasisSvc).not.toContain("export type LoadBasis = 'total' | 'per-side'");
+    expect(loadBasisSvc).toContain("from '../shared/types'");
+
+    // Compile-time + runtime shape check on LoggedExercise & LoggedExerciseInputDTO:
+    const basis: BarrelLoadBasis = 'per-side';
+    const sameBasis: ServiceLoadBasis = basis;
+    const sampleExercise: LoggedExercise = {
+      id: 'le-1',
+      sessionId: 's-1',
+      exerciseId: 'ex-1',
+      position: 1,
+      tags: [],
+      setupLabel: 'dual pulley',
+      loadBasis: sameBasis,
+      note: null,
+      rating: null,
+    };
+    const sampleDto: LoggedExerciseInputDTO = {
+      exerciseName: 'Lat Pulldown',
+      position: 1,
+      setupLabel: null,
+      loadBasis: 'total',
+      sets: [],
+    };
+    expect(sampleExercise.setupLabel).toBe('dual pulley');
+    expect(sampleExercise.loadBasis).toBe('per-side');
+    expect(sampleDto.loadBasis).toBe('total');
+  });
+
+  it('HISTORY_LIMIT is raised to 200 (D8)', () => {
+    expect(HISTORY_LIMIT).toBe(200);
   });
 });

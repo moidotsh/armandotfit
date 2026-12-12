@@ -5,6 +5,14 @@
 export {
   workoutRepository,
   WorkoutRepository,
+  toLoggedExercise,
+  toLoggedExerciseInsert,
+  selectRelabelRowIds,
+  formatRelabelTarget,
+  type LoggedExerciseRow,
+  type LoggedExerciseInsertRow,
+  type RelabelCandidateRow,
+  type RelabelLabelResolver,
 } from './WorkoutRepository';
 export {
   userProfileRepository,

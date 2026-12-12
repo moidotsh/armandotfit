@@ -21,6 +21,8 @@ import {
 } from '../shared/exercises';
 import type { SessionWithDetails } from '../shared/types';
 import type { ResolvedSlot } from '../shared/exercises/splits';
+import { setVolumeKg } from './sessionMath';
+import { rowLoadBasis } from './setupPlan';
 
 /** Catalog identity joins by NAME (lowercased) — the data-spine rule. */
 const CATALOG_BY_NAME = new Map(
@@ -138,8 +140,9 @@ export function deriveMuscleShare(
       // Identity joins by NAME (data.ts); slug only rides the program.
       const entry = CATALOG_BY_NAME.get(ex.exerciseName.toLowerCase());
       if (!entry) continue;
+      const basis = rowLoadBasis(ex);
       const volume = ex.sets.reduce(
-        (n, s) => n + (s.weight ?? 0) * (s.reps ?? 0),
+        (n, s) => n + setVolumeKg({ reps: s.reps ?? null, weight: s.weight ?? null }, basis),
         0,
       );
       if (volume <= 0) continue;
@@ -195,7 +198,11 @@ export function deriveExerciseVolumeByWeek(
       if (ex.sets.length === 0) continue;
       const sig = signatureOf(ex.tags ?? []);
       if (excluded?.has(sig)) continue;
-      const volume = ex.sets.reduce((n, s) => n + (s.weight ?? 0) * (s.reps ?? 0), 0);
+      const basis = rowLoadBasis(ex);
+      const volume = ex.sets.reduce(
+        (n, s) => n + setVolumeKg({ reps: s.reps ?? null, weight: s.weight ?? null }, basis),
+        0,
+      );
       const key = weekKey(session.startedAt);
       byWeek.set(key, (byWeek.get(key) ?? 0) + volume);
     }
@@ -292,7 +299,11 @@ export function deriveWeeklyGroupVolume(
     for (const ex of session.exercises) {
       const entry = CATALOG_BY_NAME.get(ex.exerciseName.toLowerCase());
       if (!entry) continue;
-      const volume = ex.sets.reduce((n, s) => n + (s.weight ?? 0) * (s.reps ?? 0), 0);
+      const basis = rowLoadBasis(ex);
+      const volume = ex.sets.reduce(
+        (n, s) => n + setVolumeKg({ reps: s.reps ?? null, weight: s.weight ?? null }, basis),
+        0,
+      );
       if (volume <= 0) continue;
       week ??= { chest: 0, back: 0, shoulders: 0, arms: 0, legs: 0, core: 0 };
       for (const m of entry.primaryMuscles) {

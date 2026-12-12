@@ -2,7 +2,9 @@
 // Pure load-basis and setup-key helpers for the setup model.
 // No React, no storage, no I/O, no runtime imports.
 
-export type LoadBasis = 'total' | 'per-side';
+import type { LoadBasis } from '../shared/types';
+
+export type { LoadBasis };
 
 export const SIDES_TAGS: readonly string[] = ['per-side', 'per-arm', 'per-leg'];
 

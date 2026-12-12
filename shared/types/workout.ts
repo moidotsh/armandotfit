@@ -38,6 +38,10 @@ export interface LoggedExercise {
   exerciseId: ID;
   position: number; // 1-indexed
   tags: string[];
+  /** Per-setup label (null on legacy rows -> derive from tags; '' = explicitly plain). */
+  setupLabel: string | null;
+  /** Stored load basis ('total' | 'per-side'; null on legacy rows -> derive from tags). */
+  loadBasis: LoadBasis | null;
   note: string | null;
   /** THE PROGRESSION RATING — the station's verdict on its weight
    *  (light / right / heavy; the notebook's + ✓ −). Drives the
@@ -45,6 +49,10 @@ export interface LoggedExercise {
    *  history, or the lifter skipped the prompt). */
   rating: EffortRating | null;
 }
+
+/** How a logged set's weight is entered: combined total load or per-side
+ * (one limb / one dumbbell). Vocabulary lives in TS, never a DB CHECK. */
+export type LoadBasis = 'total' | 'per-side';
 
 /** The station's verdict on its weight — the progression rating
  * (the notebook's + ✓ −). Vocabulary lives here with the rest of the
@@ -116,6 +124,8 @@ export interface LoggedExerciseInputDTO {
   exerciseName: string;
   position: number;
   tags?: string[];
+  setupLabel?: string | null;
+  loadBasis?: LoadBasis | null;
   note?: string | null;
   /** The progression rating (light / right / heavy); omit when unrated. */
   rating?: EffortRating | null;

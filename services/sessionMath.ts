@@ -4,6 +4,8 @@
 // history at read time. Display-facing formatting lives here too so
 // every surface formats identically.
 
+import { totalLoadKg, type LoadBasis } from './loadBasis';
+
 /** Epley estimated 1RM — the comparison figure for best-set ranking. */
 export function e1rm(weight: number, reps: number): number {
   if (weight <= 0 || reps <= 0) return 0;
@@ -15,23 +17,32 @@ export function isSetFilled(set: { reps: number | null; weight: number | null })
   return set.reps !== null && set.weight !== null;
 }
 
-/** Tonnage of one filled set (0 when unfilled). When the set carries
- * no weight AND a bodyweight effective load is given, that load
- * stands in (the bodyweight factor × the user's bodyweight).
- *
- * PER-SIDE — when the instance is tagged per-side, the stored load is
- * ONE limb's (the notebook's '30s'): both limbs move it, so the LOAD
- * doubles; the body does not (one body lifts, however many limbs). */
+/**
+ * Tonnage of one filled set in kg (0 when unfilled), routed through the
+ * one load accessor (`totalLoadKg`). When `bodyweightEffectiveKg` is
+ * given, it rides additively on top of the loaded weight (one body lifts,
+ * however many limbs carry iron).
+ */
+export function setVolumeKg(
+  set: { reps: number | null; weight: number | null },
+  basis: LoadBasis,
+  bodyweightEffectiveKg?: number,
+): number {
+  if (!isSetFilled(set)) return 0;
+  // ADDITIVE — the bodyweight component (factor × bodyweight) rides
+  // ON TOP of any loaded weight (a plate on back extensions).
+  const load = totalLoadKg(set.weight ?? 0, basis) + (bodyweightEffectiveKg ?? 0);
+  return (set.reps as number) * load;
+}
+
+/** Tonnage of one filled set (0 when unfilled). Delegates to `setVolumeKg`
+ * so legacy boolean `perSide` callers share the exact same load math. */
 export function setVolume(
   set: { reps: number | null; weight: number | null },
   bodyweightEffectiveKg?: number,
   perSide = false,
 ): number {
-  if (!isSetFilled(set)) return 0;
-  // ADDITIVE — the bodyweight component (factor × bodyweight) rides
-  // ON TOP of any loaded weight (a plate on back extensions).
-  const weight = (set.weight ?? 0) * (perSide ? 2 : 1) + (bodyweightEffectiveKg ?? 0);
-  return (set.reps as number) * weight;
+  return setVolumeKg(set, perSide ? 'per-side' : 'total', bodyweightEffectiveKg);
 }
 
 /** Volume across an exercise's sets. */
@@ -40,7 +51,8 @@ export function sumVolume(
   bodyweightEffectiveKg?: number,
   perSide = false,
 ): number {
-  return sets.reduce((acc, s) => acc + setVolume(s, bodyweightEffectiveKg, perSide), 0);
+  const basis: LoadBasis = perSide ? 'per-side' : 'total';
+  return sets.reduce((acc, s) => acc + setVolumeKg(s, basis, bodyweightEffectiveKg), 0);
 }
 
 /** Format kilograms/units with thin thousands separators. */

@@ -83,6 +83,7 @@ export {
 export {
   e1rm,
   isSetFilled,
+  setVolumeKg,
   setVolume,
   sumVolume,
   formatVolume,

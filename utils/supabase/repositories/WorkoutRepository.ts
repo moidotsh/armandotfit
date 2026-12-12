@@ -20,8 +20,10 @@ import {
 } from './types';
 import type {
   ID,
+  LoadBasis,
   LoggedCardio,
   LoggedExercise,
+  LoggedExerciseInputDTO,
   LoggedExerciseWithSets,
   LoggedSet,
   LogSessionDTO,
@@ -43,17 +45,38 @@ interface SessionRow {
   split_day: number | null;
 }
 
-interface LoggedExerciseRow {
+export interface LoggedExerciseRow {
   id: string;
   session_id: string;
   exercise_id: string;
   position: number;
   tags: string[] | null;
+  setup_label?: string | null;
+  load_basis?: string | null;
   note: string | null;
   rating: string | null;
   /** Embedded join from the nested select (exercises.name). */
   exercise?: { name: string } | null;
 }
+
+export interface LoggedExerciseInsertRow {
+  session_id: string;
+  exercise_id: string;
+  position: number;
+  tags: string[];
+  setup_label: string | null;
+  load_basis: LoadBasis | null;
+  note: string | null;
+  rating?: LoggedExercise['rating'];
+}
+
+export interface RelabelCandidateRow {
+  id: string;
+  setup_label: string | null;
+  tags: string[] | null;
+}
+
+export type RelabelLabelResolver = (row: RelabelCandidateRow) => string | null;
 
 interface LoggedSetRow {
   id: string;
@@ -107,6 +130,7 @@ export class WorkoutRepository
   private static LOGGED_EXERCISES = 'logged_exercises';
   private static LOGGED_SETS = 'logged_sets';
   private static LOGGED_CARDIO = 'logged_cardio';
+  private static RELABEL_CHUNK_SIZE = 100;
 
   /** List recent sessions (headers) for the home / history screens. */
   async findAll(
@@ -251,16 +275,7 @@ export class WorkoutRepository
 
           const { data: exRow, error: exErr } = await supabase
             .from(WorkoutRepository.LOGGED_EXERCISES)
-            .insert({
-              session_id: session.id,
-              exercise_id: exerciseIdRes.data,
-              position: input.position,
-              tags: input.tags ?? [],
-              note: input.note ?? null,
-              // Spread-omitted when unrated: the column rides the
-              // 20270410000000 migration and only rated rows touch it.
-              ...(input.rating ? { rating: input.rating } : {}),
-            })
+            .insert(toLoggedExerciseInsert(session.id, exerciseIdRes.data, input))
             .select('*')
             .single();
           if (exErr) throw exErr;
@@ -605,12 +620,123 @@ export class WorkoutRepository
       return this.handleError('deleteLoggedExercise', e);
     }
   }
+
+  /**
+   * Relabel (or merge) all logged instances of one setup for an exercise.
+   * Selects id, setup_label, tags for the caller's own logged exercises of
+   * that exercise name, chooses matching rows in TypeScript via
+   * `selectRelabelRowIds`, and updates `setup_label` by id in chunks.
+   * When `newLabel` normalizes to null, writes '' (never NULL, so legacy
+   * tags never spring back).
+   */
+  async relabelSetup(
+    exerciseName: string,
+    oldLabel: string | null,
+    newLabel: string | null,
+    resolveLabel?: RelabelLabelResolver,
+  ): Promise<RepositoryResult<number>> {
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        return err('Not authenticated', RepositoryErrorCode.UNAUTHORIZED);
+      }
+      const userId = userData.user.id;
+      const targetName = exerciseName.trim().toLowerCase();
+      if (targetName.length === 0) return ok(0);
+
+      const { data: exerciseRows, error: exErr } = await supabase
+        .from('exercises')
+        .select('id, name')
+        .or(`user_id.is.null,user_id.eq.${userId}`);
+      if (exErr) throw exErr;
+
+      const exerciseIds = (
+        (exerciseRows as Array<{ id: string; name: string }> | null) ?? []
+      )
+        .filter((r) => r.name.trim().toLowerCase() === targetName)
+        .map((r) => r.id);
+      if (exerciseIds.length === 0) return ok(0);
+
+      const { data: rows, error: selectErr } = await supabase
+        .from(WorkoutRepository.LOGGED_EXERCISES)
+        .select('id, setup_label, tags, sessions!inner(user_id)')
+        .in('exercise_id', exerciseIds)
+        .eq('sessions.user_id', userId);
+      if (selectErr) throw selectErr;
+
+      const matchedIds = selectRelabelRowIds(
+        (rows as unknown as RelabelCandidateRow[] | null) ?? [],
+        oldLabel,
+        resolveLabel,
+      );
+      if (matchedIds.length === 0) return ok(0);
+
+      const storedLabel = formatRelabelTarget(newLabel);
+      for (let i = 0; i < matchedIds.length; i += WorkoutRepository.RELABEL_CHUNK_SIZE) {
+        const chunk = matchedIds.slice(i, i + WorkoutRepository.RELABEL_CHUNK_SIZE);
+        const { error: updateErr } = await supabase
+          .from(WorkoutRepository.LOGGED_EXERCISES)
+          .update({ setup_label: storedLabel })
+          .in('id', chunk);
+        if (updateErr) throw updateErr;
+      }
+
+      return ok(matchedIds.length);
+    } catch (e) {
+      return this.handleError('relabelSetup', e);
+    }
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────
 // Mappers
 // ──────────────────────────────────────────────────────────────────────
 
+const MAX_SETUP_LABEL_LENGTH = 48;
+
+function normalizeSetupLabelValue(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (collapsed.length === 0) return null;
+  const capped = collapsed.slice(0, MAX_SETUP_LABEL_LENGTH).trim();
+  return capped.length > 0 ? capped : null;
+}
+
+function toLoadBasis(raw: string | null | undefined): LoadBasis | null {
+  if (raw === 'total' || raw === 'per-side') return raw;
+  return null;
+}
+
+/**
+ * Pure row-selection helper for `relabelSetup` (unit-tested without a DB).
+ * Compares each row's resolved setup label against normalized `oldLabel`
+ * case-insensitively after whitespace collapse. `oldLabel` normalizing to
+ * null targets plain setups.
+ */
+export function selectRelabelRowIds(
+  rows: ReadonlyArray<RelabelCandidateRow>,
+  oldLabel: string | null,
+  resolveLabel: RelabelLabelResolver = (row) => normalizeSetupLabelValue(row.setup_label),
+): string[] {
+  const target = normalizeSetupLabelValue(oldLabel)?.toLowerCase() ?? null;
+  const matched: string[] = [];
+  for (const row of rows) {
+    const current = normalizeSetupLabelValue(resolveLabel(row))?.toLowerCase() ?? null;
+    if (current === target) {
+      matched.push(row.id);
+    }
+  }
+  return matched;
+}
+
+/**
+ * Pure target value written to `logged_exercises.setup_label` during
+ * relabel. When `newLabel` normalizes to null, returns `''` (never NULL,
+ * because NULL means "derive from tags" and legacy rows would spring back).
+ */
+export function formatRelabelTarget(newLabel: string | null): string {
+  return normalizeSetupLabelValue(newLabel) ?? '';
+}
 
 function toSession(row: SessionRow): TrainingSession {
   return {
@@ -622,7 +748,12 @@ function toSession(row: SessionRow): TrainingSession {
   };
 }
 
-function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
+/**
+ * Raw row -> domain mapping (D2: dumb about legacy rows — no tag mapping;
+ * preserves '' verbatim so explicitly-plain relabeled rows never fall back
+ * to legacy tags in the pure layer).
+ */
+export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
   // The rating rides as raw text; the vocabulary owns itself in TS.
   return {
     id: row.id,
@@ -630,8 +761,39 @@ function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
     exerciseId: row.exercise_id,
     position: row.position,
     tags: row.tags ?? [],
+    setupLabel: row.setup_label ?? null,
+    loadBasis: toLoadBasis(row.load_basis),
     note: row.note,
     rating: (row.rating as LoggedExercise['rating']) ?? null,
+  };
+}
+
+/**
+ * DTO -> wire insert mapping (D4 + D5).
+ * - Old-shape DTO (neither `setupLabel` nor `loadBasis` present): saves
+ *   NULL for both columns and preserves `tags` so it reads as a legacy row.
+ * - New-shape DTO: writes normalized `setup_label` (null when absent or
+ *   empty), `load_basis` ('total' when absent), and `tags: []`.
+ */
+export function toLoggedExerciseInsert(
+  sessionId: string,
+  exerciseId: string,
+  input: LoggedExerciseInputDTO,
+): LoggedExerciseInsertRow {
+  const isLegacyDto =
+    input.setupLabel === undefined && input.loadBasis === undefined;
+
+  return {
+    session_id: sessionId,
+    exercise_id: exerciseId,
+    position: input.position,
+    tags: isLegacyDto ? (input.tags ?? []) : [],
+    setup_label: isLegacyDto ? null : normalizeSetupLabelValue(input.setupLabel),
+    load_basis: isLegacyDto ? null : (toLoadBasis(input.loadBasis) ?? 'total'),
+    note: input.note ?? null,
+    // Spread-omitted when unrated: the column rides the
+    // 20270410000000 migration and only rated rows touch it.
+    ...(input.rating ? { rating: input.rating } : {}),
   };
 }
 

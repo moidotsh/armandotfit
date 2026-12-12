@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   e1rm,
   isSetFilled,
+  setVolumeKg,
   setVolume,
   sumVolume,
   formatVolume,
@@ -24,6 +25,14 @@ describe('sessionMath', () => {
     ];
     expect(setVolume(sets[0])).toBe(800);
     expect(sumVolume(sets)).toBe(1600);
+  });
+
+  it('setVolumeKg routes through totalLoadKg for both total and per-side', () => {
+    expect(setVolumeKg({ reps: 10, weight: 30 }, 'per-side')).toBe(600);
+    expect(setVolumeKg({ reps: 10, weight: 30 }, 'total')).toBe(300);
+    expect(setVolumeKg({ reps: 10, weight: 20 }, 'per-side', 70)).toBe(10 * (40 + 70));
+    expect(setVolumeKg({ reps: 10, weight: null }, 'per-side')).toBe(0);
+    expect(setVolumeKg({ reps: null, weight: 30 }, 'per-side')).toBe(0);
   });
 
   it('PER-SIDE — the load doubles, the body does not (the notebook 30s)', () => {
