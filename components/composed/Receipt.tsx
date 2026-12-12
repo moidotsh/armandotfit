@@ -379,7 +379,6 @@ export function Receipt({ id }: ReceiptProps) {
         exerciseName: ex.exerciseName,
         exerciseSlug:
           slot?.exercise ?? SYSTEM_EXERCISES.find((e) => e.name === ex.exerciseName)?.slug ?? '',
-        tags: ex.tags,
         setupLabel: rowSetupLabel(ex),
         loadBasis: rowLoadBasis(ex),
         targetRx: slot ? rxLabel(slot) : null,

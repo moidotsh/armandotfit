@@ -40,9 +40,8 @@ import { weightUnitLabel, formatWeight, joinFacts, type WeightUnit } from '../ut
 
 const PB_COUNT = 5;
 
-/** Format THE BESTS muted meta line: setup label leads when present, never clamped. */
+/** Format THE BESTS muted facts line (date · weight × reps · e1RM). */
 export function formatBestsMeta(args: {
-  setupLabel: string | null;
   bestAt: string;
   displayWeight: string;
   bestReps: number;
@@ -52,7 +51,6 @@ export function formatBestsMeta(args: {
     day: '2-digit',
   });
   return joinFacts([
-    args.setupLabel,
     date,
     `${args.displayWeight} × ${args.bestReps}`,
     'e1RM',
@@ -68,7 +66,7 @@ export interface BestsRowProps {
   onPress?: () => void;
 }
 
-/** One row in THE BESTS: movement name (up to 2 lines), non-shrinking e1RM, setup at the start of the wrapping meta line. */
+/** One row in THE BESTS: movement name (up to 2 lines), non-shrinking e1RM, setup on its own wrapping line, facts on the line below. */
 export function BestsRow({
   pb,
   unit,
@@ -81,7 +79,6 @@ export function BestsRow({
   const isCalisthenic = (bwFactor ?? 0) > 0;
   const displayWeight = formatWeight(pb.bestWeight, unit);
   const metaText = formatBestsMeta({
-    setupLabel: pb.setupLabel,
     bestAt: pb.bestAt,
     displayWeight,
     bestReps: pb.bestReps,
@@ -98,7 +95,7 @@ export function BestsRow({
       ]}
       testID={`gauge-wall-row-${pb.key}`}
     >
-      {/* The movement IS the row (wraps up to 2 lines); e1RM never shrinks; setup leads the muted meta line below. */}
+      {/* The movement IS the row (wraps up to 2 lines); e1RM never shrinks (D1). */}
       <View style={styles.bestsHead}>
         <Text
           style={[styles.bestsName, { color: colors.text }]}
@@ -131,7 +128,16 @@ export function BestsRow({
           )}
         </Text>
       </View>
-      {/* Metadata — muted, furniture rank; setup leads, wraps freely. */}
+      {/* Setup label on its own wrapping line so the facts line never breaks inside a date. */}
+      {pb.setupLabel ? (
+        <Text
+          style={[styles.bestsMeta, { color: colors.textMuted }]}
+          testID={`gauge-wall-setup-${pb.key}`}
+        >
+          {pb.setupLabel}
+        </Text>
+      ) : null}
+      {/* Facts line — muted, furniture rank (date · weight × reps · e1RM). */}
       <Text
         style={[styles.bestsMeta, { color: colors.textMuted }]}
         testID={`gauge-wall-meta-${pb.key}`}

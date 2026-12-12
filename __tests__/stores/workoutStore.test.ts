@@ -214,7 +214,6 @@ describe('workoutStore', () => {
         {
           exerciseName: 'Lat Pulldown',
           exerciseSlug: 'lat-pulldown',
-          tags: [],
           setupLabel: 'dual pulley',
           loadBasis: 'total',
           targetRx: '3 × 8–10',
@@ -222,7 +221,6 @@ describe('workoutStore', () => {
         {
           exerciseName: 'Dumbbell Curl',
           exerciseSlug: 'dumbbell-curl',
-          tags: [],
           setupLabel: null,
           loadBasis: 'per-side',
           targetRx: '3 × 8–10',
@@ -264,7 +262,7 @@ describe('workoutStore', () => {
 
   it('continueSession seeds the continued session’s stations with fresh rows', () => {
     // The receipt's CONTINUE verb: the new block carries the settled
-    // session's exercises (names + tags + the recovered Rx) and cardio
+    // session's exercises (names + setup + the recovered Rx) and cardio
     // stations, with ZERO set rows — the old block's history stays on
     // its receipt.
     useWorkoutStore.getState().continueSession({
@@ -272,8 +270,8 @@ describe('workoutStore', () => {
       day: 3,
       sessionMode: 'am',
       exercises: [
-        { exerciseName: 'Incline Barbell Press', exerciseSlug: 'incline-barbell-press', tags: ['pause'], targetRx: '3 × 8–10' },
-        { exerciseName: 'Custom Move', exerciseSlug: '', tags: [], targetRx: null },
+        { exerciseName: 'Incline Barbell Press', exerciseSlug: 'incline-barbell-press', setupLabel: 'pause', targetRx: '3 × 8–10' },
+        { exerciseName: 'Custom Move', exerciseSlug: '', setupLabel: null, targetRx: null },
       ],
       cardio: ['treadmill'],
     });

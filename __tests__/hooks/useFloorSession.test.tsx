@@ -262,7 +262,6 @@ describe('useFloorSession — history-aware default setup hydration', () => {
         {
           exerciseName: 'Lat Pulldown',
           exerciseSlug: 'lat-pulldown',
-          tags: [],
           setupLabel: 'single pulley',
           loadBasis: 'per-side',
           targetRx: '3 × 8–10',

@@ -1,7 +1,8 @@
 // __tests__/app/progressionRows.test.tsx
-// Tests for Records (app/progression.tsx) rows under D1-D3:
-// - THE BESTS: movement on the name line (may wrap to 2 lines), setup at
-//   the start of the unclamped muted meta line, figure whole and non-shrinking.
+// Tests for Records (app/progression.tsx) rows:
+// - THE BESTS: movement on the name line (may wrap to 2 lines), setup on
+//   its own unclamped line under the movement name, facts line starting
+//   with the date below it, figure whole and non-shrinking.
 // - THE PR TIMELINE: movement name on the main line, setup as unclamped
 //   sublabel, date prefix and figure non-shrinking.
 
@@ -41,7 +42,7 @@ function flattenedStyle(el: Element | null): Record<string, unknown> {
 const LONG_SETUP = 'underhand, lat bar, dual pulley';
 
 describe('Progression — THE BESTS row', () => {
-  it('places movement on the name line, long setup at the start of the unclamped meta line, and keeps the figure whole and non-shrinking', () => {
+  it('places movement on the name line, long setup on its own wrapping line, and keeps the date-leading facts line and figure whole', () => {
     const pb: PersonalBest = {
       key: 'lat pulldown|underhand, lat bar, dual pulley',
       exerciseName: 'Lat Pulldown',
@@ -62,6 +63,7 @@ describe('Progression — THE BESTS row', () => {
 
     const nameEl = container.querySelector(`[testid="gauge-wall-name-${pb.key}"]`);
     const figEl = container.querySelector(`[testid="gauge-wall-figure-${pb.key}"]`);
+    const setupEl = container.querySelector(`[testid="gauge-wall-setup-${pb.key}"]`);
     const metaEl = container.querySelector(`[testid="gauge-wall-meta-${pb.key}"]`);
 
     // Movement sits alone on the name line and may wrap up to 2 lines.
@@ -75,19 +77,54 @@ describe('Progression — THE BESTS row', () => {
     expect(figStyle.flexShrink).toBe(0);
     expect(figStyle.flexGrow).toBe(0);
 
-    // Setup label leads the meta line, which is never clamped.
-    expect(metaEl?.getAttribute('numberoflines')).toBeNull();
+    // Setup label sits on its own unclamped line under the movement name.
+    expect(setupEl?.textContent).toBe(LONG_SETUP);
+    expect(setupEl?.getAttribute('numberoflines')).toBeNull();
+
+    // Facts line starts with the date and does not carry the setup label.
     const expectedDate = new Date(pb.bestAt).toLocaleDateString(undefined, {
       month: '2-digit',
       day: '2-digit',
     });
     expect(metaEl?.textContent).toBe(
-      joinFacts([LONG_SETUP, expectedDate, '300 × 9', 'e1RM']),
+      joinFacts([expectedDate, '300 × 9', 'e1RM']),
     );
-    expect(metaEl?.textContent?.startsWith(LONG_SETUP)).toBe(true);
+    expect(metaEl?.textContent).not.toContain(LONG_SETUP);
+    expect(metaEl?.textContent?.startsWith(expectedDate)).toBe(true);
   });
 
-  it('omits setup from the meta line for a plain lift', () => {
+  it('keeps a 48-char setup label on its own node before the facts line so the date stays intact', () => {
+    const maxSetup = 'wide neutral mag grip, seat pin 4, slow eccentric';
+    const pb: PersonalBest = {
+      key: `lat pulldown|${maxSetup}`,
+      exerciseName: 'Lat Pulldown',
+      setupLabel: maxSetup,
+      loadBasis: 'total',
+      bestWeight: fromDisplayWeight(240, 'lb'),
+      bestTotalKg: fromDisplayWeight(240, 'lb'),
+      bestReps: 10,
+      bestE1rm: fromDisplayWeight(320, 'lb'),
+      bestAt: '2026-12-11T12:00:00.000Z',
+    };
+
+    const { container } = render(
+      <Wrap>
+        <BestsRow pb={pb} unit="lb" adjustedE1rm={pb.bestE1rm} />
+      </Wrap>,
+    );
+
+    const row = container.querySelector(`[testid="gauge-wall-row-${pb.key}"]`)!;
+    const setupEl = container.querySelector(`[testid="gauge-wall-setup-${pb.key}"]`)!;
+    const metaEl = container.querySelector(`[testid="gauge-wall-meta-${pb.key}"]`)!;
+
+    const texts: Element[] = Array.from(row.querySelectorAll('text'));
+    expect(texts.indexOf(setupEl)).toBeGreaterThan(-1);
+    expect(texts.indexOf(metaEl)).toBe(texts.indexOf(setupEl) + 1);
+    expect(setupEl.textContent).toBe(maxSetup);
+    expect(metaEl.textContent).not.toContain(maxSetup);
+  });
+
+  it('omits the setup line for a plain lift', () => {
     const pb: PersonalBest = {
       key: 'dumbbell curl|',
       exerciseName: 'Dumbbell Curl',
@@ -108,14 +145,15 @@ describe('Progression — THE BESTS row', () => {
 
     const nameEl = container.querySelector(`[testid="gauge-wall-name-${pb.key}"]`);
     const figEl = container.querySelector(`[testid="gauge-wall-figure-${pb.key}"]`);
+    const setupEl = container.querySelector(`[testid="gauge-wall-setup-${pb.key}"]`);
     const metaEl = container.querySelector(`[testid="gauge-wall-meta-${pb.key}"]`);
 
     expect(nameEl?.textContent).toBe('Dumbbell Curl');
     expect(figEl?.textContent).toBe('78.4');
     expect(flattenedStyle(figEl).flexShrink).toBe(0);
+    expect(setupEl).toBeNull();
     expect(metaEl?.textContent).toBe(
       formatBestsMeta({
-        setupLabel: null,
         bestAt: pb.bestAt,
         displayWeight: '28',
         bestReps: 12,

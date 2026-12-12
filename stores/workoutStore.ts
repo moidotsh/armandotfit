@@ -193,7 +193,7 @@ interface WorkoutState {
   }) => void;
   /**
    * CONTINUE THE DAY (the receipt's verb): a NEW block seeded with the
-   * continued session's OWN stations — names + tags + the program's Rx
+   * continued session's OWN stations — names + setup + the program's Rx
    * where the slot resolves — with FRESH set rows (the settled block's
    * history stays on its receipt). Cardio stations seed as machines.
    */
@@ -204,7 +204,6 @@ interface WorkoutState {
     exercises: Array<{
       exerciseName: string;
       exerciseSlug: string;
-      tags?: string[];
       setupLabel?: string | null;
       loadBasis?: LoadBasis;
       targetRx: string | null;
@@ -391,14 +390,8 @@ export const useWorkoutStore = create<WorkoutState>()(
             exerciseName: e.exerciseName,
             position: i + 1,
             authoredLabel: null,
-            setupLabel:
-              e.setupLabel !== undefined
-                ? normalizeSetupLabel(e.setupLabel)
-                : legacySetupFromTags(e.tags),
-            loadBasis:
-              e.loadBasis !== undefined
-                ? normalizeLoadBasis(e.loadBasis)
-                : legacyBasisFromTags(e.tags),
+            setupLabel: normalizeSetupLabel(e.setupLabel),
+            loadBasis: normalizeLoadBasis(e.loadBasis),
             setupTouched: true,
             targetRx: e.targetRx,
             rating: null,
