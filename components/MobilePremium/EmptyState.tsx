@@ -1,18 +1,6 @@
 // components/MobilePremium/EmptyState.tsx
-// The canonical empty-state primitive. A consumer wraps the interior of any
-// list/feed/dashboard that has no data with EmptyState so the empty case
-// reads as a deliberate state instead of a blank card. Domain-neutral: no
-// preset copy, no icon library, no variant codes — the consumer supplies
-// title, message, icon, and the optional action.
-//
-// The action (when present) renders through MobilePrimaryButton so the
-// tap target, motion contract, and variant language (primary / secondary /
-// ghost) match the rest of the kit. Pick the variant by context: 'primary'
-// when EmptyState is the screen's main content, 'secondary' or 'ghost'
-// when it sits inside a nested card or surface.
-//
-// Compact mode trims the vertical rhythm for nested use (e.g. the interior
-// of a card whose header still shows).
+// Empty-state block under THE TIMETABLE: ink headline and secondary copy on
+// paper with square geometry and an optional primary/secondary action button.
 
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -25,11 +13,7 @@ export interface EmptyStateAction {
   label: string;
   /** Tap handler. */
   onPress: () => void;
-  /**
-   * MobilePrimaryButton variant. Defaults to 'primary'. Use 'secondary' or
-   * 'ghost' when EmptyState sits inside a nested surface rather than as
-   * the screen's primary content (per MobilePrimaryButton variant policy).
-   */
+  /** MobilePrimaryButton variant. Defaults to 'primary'. */
   variant?: 'primary' | 'secondary' | 'ghost';
 }
 
@@ -49,20 +33,6 @@ export interface EmptyStateProps {
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
-
-const TITLE_STYLE = {
-  fontSize: theme.typography.mobileTitle.fontSize,
-  fontWeight: theme.typography.mobileTitle.fontWeight as any,
-  lineHeight: theme.typography.mobileTitle.lineHeight,
-  letterSpacing: theme.typography.mobileTitle.letterSpacing,
-} as const;
-
-const MESSAGE_STYLE = {
-  fontSize: theme.typography.mobileMeta.fontSize,
-  fontWeight: theme.typography.mobileMeta.fontWeight as any,
-  lineHeight: theme.typography.mobileMeta.lineHeight,
-  letterSpacing: theme.typography.mobileMeta.letterSpacing,
-} as const;
 
 export function EmptyState({
   title,
@@ -88,14 +58,14 @@ export function EmptyState({
       style={[styles.shell, { paddingVertical: verticalPad }, style]}
     >
       {icon ? <View style={{ marginBottom: iconGap }}>{icon}</View> : null}
-      <Text style={[TITLE_STYLE, { color: colors.text, textAlign: 'center' }]}>
+      <Text style={[styles.title, { color: colors.text }]}>
         {title}
       </Text>
       {message ? (
         <Text
           style={[
-            MESSAGE_STYLE,
-            { color: colors.textSecondary, textAlign: 'center', marginTop: messageGap },
+            styles.message,
+            { color: colors.textSecondary, marginTop: messageGap },
           ]}
         >
           {message}
@@ -121,6 +91,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+    borderRadius: 0,
+  },
+  title: {
+    ...theme.typography.mobileTitle,
+    textAlign: 'center',
+  },
+  message: {
+    ...theme.typography.mobileMeta,
+    textAlign: 'center',
   },
 });
 

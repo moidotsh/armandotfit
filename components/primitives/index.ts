@@ -14,3 +14,7 @@ export { AppLoading } from './AppLoading';
 export { ToastContainer } from './Toast';
 export { AuthGuard } from './AuthGuard';
 export { AppErrorBoundary } from './AppErrorBoundary';
+export { RecordTag } from './RecordTag';
+export type { RecordTagProps } from './RecordTag';
+export { TimetableCell } from './TimetableCell';
+export type { TimetableCellProps, TimetableCellState } from './TimetableCell';

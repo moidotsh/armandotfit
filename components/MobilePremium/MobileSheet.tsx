@@ -1,19 +1,6 @@
 // components/MobilePremium/MobileSheet.tsx
-// Generic bottom- or top-anchored sheet. Hosts arbitrary children inside a
-// MobileSurface-style rounded panel that slides in from the chosen edge.
-//
-// c2-exempt: this is the canonical kit sheet — RN Modal is the point. A
-// sheet MUST portal to the OS level or it gets clipped by ancestor surfaces
-// (MobileSurface has `overflow: 'hidden'` + borderRadius, host ScrollViews
-// swallow absolute positioning). The same load-bearing reason as MobileDialog
-// and MobileSelect. See `scripts/audit-component-quality.ts` C2_EXEMPT_FILES.
-//
-// API shape mirrors MobileDialog's: `open` / `onOpenChange` are the canonical
-// pair. Backdrop tap and X close affordances are configurable; both default
-// to enabled when there is no title, but the caller can override either.
-//
-// The handle bar is a visual affordance only (decorative for screen readers).
-// The header (when `title` is set) carries an optional close button.
+// Square paper sheet under THE TIMETABLE: 2px ink rule along the top edge,
+// mobileTitle heading, and RN Modal portal to escape scroll clipping (c2-exempt).
 
 import React, { useEffect } from 'react';
 import {
@@ -38,7 +25,7 @@ export interface MobileSheetProps {
   onOpenChange?: (open: boolean) => void;
   /** Anchor edge. Default 'bottom'. */
   anchor?: 'bottom' | 'top';
-  /** Optional header title. Renders a compact header with a close button when set. */
+  /** Optional header title. Renders a header with a close button when set. */
   title?: string;
   /** Show the drag handle bar. Default true. */
   showHandle?: boolean;
@@ -48,30 +35,16 @@ export interface MobileSheetProps {
   showCloseButton?: boolean;
   /** Sheet body. */
   children: React.ReactNode;
-  /** Accent color (default theme brand). */
+  /** Accent color (kept for API parity). */
   accentColor?: string;
   /** Test ID. */
   testID?: string;
-  /**
-   * Lift the panel's content-width cap (e.g. a comparison matrix that
-   * legitimately needs more than the mobile column). The canonical
-   * policy spread stays the default; this prop overrides its maxWidth
-   * for callers whose content is wider by design. Undefined keeps the
-   * constrained cap.
-   */
+  /** Lift the panel's content-width cap when content is wider by design. */
   panelMaxWidth?: number;
   /** Outer style pass-through (applied to the sheet panel). */
   style?: StyleProp<ViewStyle>;
 }
 
-/**
- * Canonical bottom/top sheet. Renders inside a react-native `Modal` portal
- * so it escapes any host ScrollView / transform / clipping context.
- *
- * Touch routing: the backdrop Pressable sits below the sheet panel. The
- * sheet captures its own taps (stopPropagation) so taps inside the sheet
- * never bubble out to the backdrop.
- */
 export function MobileSheet({
   open,
   onOpenChange,
@@ -81,13 +54,12 @@ export function MobileSheet({
   closeOnBackdropTap = true,
   showCloseButton,
   children,
-  accentColor,
+  accentColor: _accentColor,
   testID,
   panelMaxWidth,
   style,
 }: MobileSheetProps) {
   const { colors } = useAppTheme();
-  const accent = accentColor ?? colors.brand;
   const resolvedShowClose = showCloseButton ?? !!title;
   const panelRef = useDialogFocus(!!open);
 
@@ -117,11 +89,7 @@ export function MobileSheet({
       onRequestClose={handleClose}
       statusBarTranslucent
     >
-      {/* Scrim and panel are SIBLINGS, not nested: RN-web renders a
-          role=button Pressable as a real <button>, and a <button>
-          cannot contain the panel's own buttons (invalid HTML +
-          hydration errors). The scrim absolute-fills behind the panel;
-          the host owns the anchor justification the scrim used to own. */}
+      {/* Scrim and panel are siblings so nested buttons stay valid HTML on web. */}
       <View style={[styles.host, isBottom ? styles.hostBottom : styles.hostTop]}>
         <Pressable
           style={styles.scrim}
@@ -138,22 +106,24 @@ export function MobileSheet({
           style={[
             styles.sheet,
             isBottom ? styles.sheetBottom : styles.sheetTop,
-            { backgroundColor: colors.card },
+            {
+              backgroundColor: colors.card,
+              borderTopColor: colors.text,
+            },
             ...(panelMaxWidth != null ? [{ maxWidth: panelMaxWidth }] : []),
             style,
           ]}
         >
           {showHandle ? (
             <View
-              style={[styles.handleBar, { backgroundColor: colors.mobilePremium.hairlineBorder }]}
+              style={[styles.handleBar, { backgroundColor: colors.border }]}
               accessibilityElementsHidden
             />
           ) : null}
 
           {title ? (
             <View style={styles.header}>
-              <View style={[styles.headerAccent, { backgroundColor: accent }]} />
-              <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+              <Text style={[styles.headerTitle, { color: colors.text }]}>
                 {title}
               </Text>
               {resolvedShowClose ? (
@@ -164,7 +134,7 @@ export function MobileSheet({
                   accessibilityRole="button"
                   accessibilityLabel="Close sheet"
                 >
-                  <X size={20} color={colors.textColors.muted} />
+                  <X size={20} color={colors.text} />
                 </Pressable>
               ) : (
                 <View style={styles.closeButtonPlaceholder} />
@@ -191,27 +161,25 @@ const styles = StyleSheet.create({
   },
   scrim: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(10, 10, 10, 0.30)',
   },
-  // Policy spread lands on the visible sheet panel — NOT on the Modal
-  // root or the backdrop Pressable. SB2 (audit-mobile-content-width.ts)
-  // verifies this exact shape: the portal panel must carry the policy
-  // style so the centered mobile column survives the portal escape.
+  // Portal panel carries MOBILE_CONTENT_WIDTH_STYLE (SB2-portal).
   sheet: {
-    padding: 16,
+    borderRadius: theme.shapes.sheet,
+    borderTopWidth: 2,
+    paddingTop: 14,
+    paddingHorizontal: 20,
+    paddingBottom: 22,
     ...MOBILE_CONTENT_WIDTH_STYLE,
   },
   sheetBottom: {
-    // The sheet obeys the theme's shape law (radius 0 under the square
-    // cut) — no hardcoded corner breaks.
-    borderTopLeftRadius: theme.shapes.sheet,
-    borderTopRightRadius: theme.shapes.sheet,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
     borderBottomLeftRadius: 0,
     borderBottomRightRadius: 0,
     maxHeight: '85%',
   },
   sheetTop: {
-    // THE SCOREBOARD square cut — no corner breaks.
     borderTopLeftRadius: 0,
     borderTopRightRadius: 0,
     borderBottomLeftRadius: 0,
@@ -220,7 +188,7 @@ const styles = StyleSheet.create({
   },
   handleBar: {
     width: 40,
-    height: 4,
+    height: 2,
     borderRadius: 0,
     marginBottom: 12,
     alignSelf: 'center',
@@ -229,27 +197,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 12,
-    gap: 8,
-  },
-  headerAccent: {
-    width: 3,
-    height: 16,
-    borderRadius: 0,
+    gap: 12,
   },
   headerTitle: {
+    ...theme.typography.mobileTitle,
     flex: 1,
-    fontSize: theme.typography.mobileItemTitle.fontSize,
-    fontWeight: theme.typography.mobileItemTitle.fontWeight as any,
-    lineHeight: theme.typography.mobileItemTitle.lineHeight,
-    letterSpacing: theme.typography.mobileItemTitle.letterSpacing,
-    fontFamily: theme.typography.mobileItemTitle.fontFamily,
   },
   closeButton: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   closeButtonPlaceholder: {
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
   },
   body: {
     width: '100%',

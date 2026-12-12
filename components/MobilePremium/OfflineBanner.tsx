@@ -1,23 +1,12 @@
 // components/MobilePremium/OfflineBanner.tsx
-//
-// Pinned connectivity / sync banner. Three variants carry distinct semantics:
-//   • 'offline'    — device is offline; show pending count if provided.
-//   • 'syncing'    — online and syncing pending work.
-//   • 'sync-failed'— a sync attempt failed; offer Retry when onAction is set.
-//
-// Purely presentational. The consumer owns the network state, queue state,
-// and the decision to mount/unmount the banner. The primitive renders
-// variant-colored chrome and optional action; it does not subscribe to
-// any store, does not poll, does not auto-hide.
-//
-// The banner respects its parent's layout — it does NOT pin to the screen
-// itself. Consumers place it inside a SafeAreaView-wrapped header slot or
-// apply `paddingTop` via style.
+// Presentational connectivity banner under THE TIMETABLE: paper and ink for
+// offline/syncing states, live red only for sync-failed errors, radius 0.
 
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useAppTheme } from '../../context';
 import { theme } from '../../constants';
+import { joinFacts } from '../../utils';
 import { MobilePrimaryButton } from './MobilePrimaryButton';
 
 export type OfflineBannerVariant = 'offline' | 'syncing' | 'sync-failed';
@@ -45,18 +34,6 @@ const DEFAULT_MESSAGE: Record<OfflineBannerVariant, string> = {
   'sync-failed': 'Sync failed',
 };
 
-function variantAccent(
-  variant: OfflineBannerVariant,
-  colors: {
-    status: { error: string; warning: string };
-    brand: string;
-  },
-): string {
-  if (variant === 'offline') return colors.status.error;
-  if (variant === 'syncing') return colors.brand;
-  return colors.status.warning;
-}
-
 export function OfflineBanner({
   variant,
   message,
@@ -68,12 +45,15 @@ export function OfflineBanner({
   style,
 }: OfflineBannerProps) {
   const { colors } = useAppTheme();
-  const accent = variantAccent(variant, colors);
+  const isError = variant === 'sync-failed';
+  const markColor = isError ? colors.brand : colors.text;
+  const actionColor = isError ? colors.brandText : colors.text;
 
-  let text = message ?? DEFAULT_MESSAGE[variant];
-  if (variant === 'offline' && pendingCount != null && pendingCount > 0) {
-    text = `${text} · ${pendingCount} pending`;
-  }
+  const baseMessage = message ?? DEFAULT_MESSAGE[variant];
+  const text =
+    variant === 'offline' && pendingCount != null && pendingCount > 0
+      ? joinFacts([baseMessage, `${pendingCount} pending`])
+      : baseMessage;
 
   const hasAction = actionLabel != null && onAction != null;
 
@@ -84,8 +64,9 @@ export function OfflineBanner({
       style={[
         styles.shell,
         {
-          backgroundColor: `${accent}14`,
-          borderLeftColor: accent,
+          backgroundColor: colors.card,
+          borderColor: isError ? colors.brand : colors.border,
+          borderLeftColor: markColor,
         },
         style,
       ]}
@@ -93,7 +74,7 @@ export function OfflineBanner({
       <View style={styles.dotWrap}>
         <View
           accessibilityElementsHidden
-          style={[styles.dot, { backgroundColor: accent }]}
+          style={[styles.dot, { backgroundColor: markColor }]}
         />
       </View>
       <Text
@@ -110,7 +91,7 @@ export function OfflineBanner({
           <MobilePrimaryButton
             onPress={onAction!}
             variant="ghost"
-            accentColor={accent}
+            accentColor={actionColor}
           >
             {actionLabel!}
           </MobilePrimaryButton>
@@ -127,6 +108,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 10,
+    borderWidth: 1,
     borderLeftWidth: 3,
     borderRadius: theme.shapes.control,
   },
@@ -136,14 +118,12 @@ const styles = StyleSheet.create({
   dot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
+    borderRadius: 0,
   },
   text: {
+    ...theme.typography.mobileBody,
     flexShrink: 1,
     flexGrow: 1,
-    fontSize: theme.typography.mobileBody.fontSize,
-    fontWeight: '500',
-    lineHeight: theme.typography.mobileBody.lineHeight,
   },
   actionWrap: {
     flexShrink: 0,

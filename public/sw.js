@@ -37,12 +37,12 @@
 const CACHE_VERSION = 'arqavellum-v2';
 const CACHE = `arqavellum-${CACHE_VERSION}`;
 
-// Install-time precache — the self-hosted faces, so the FIRST visit
-// after install renders statements and figures in their fonts even
-// on a dead gym network (stale-while-revalidate keeps them fresh
+// Install-time precache — the self-hosted Archivo face, so the FIRST
+// visit after install renders headings and figures in the house font
+// even on a dead gym network (stale-while-revalidate keeps it fresh
 // after that). Add a URL here only when missing it would flash a
 // fallback where the design speaks.
-const PRECACHE_URLS = ['/fonts/space-grotesk-var.woff2', '/fonts/martian-mono-var.woff2'];
+const PRECACHE_URLS = ['/fonts/archivo-var-latin.woff2'];
 
 // Cache-first categories. Hashed build output (/_expo/, /assets/) is
 // pure cache-first — the URL changes on every deploy, so a background

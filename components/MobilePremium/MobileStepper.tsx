@@ -1,23 +1,11 @@
 // components/MobilePremium/MobileStepper.tsx
-// Premium large-value stepper for mobile wizard steps.
-//
-// Big-number treatment always on — fontSize 48 / weight 800 /
-// letterSpacing -2, matching the value-input hero rhythm.
-//
-// Long-press + debounce + fast-interval interaction. R4a-compliant timer
-// cleanup: setTimeout paired with clearTimeout, setInterval paired with
-// clearInterval, both torn down on unmount.
-//
-// Backward-compat: the original arqavellum API (onIncrement/onDecrement +
-// decrementDisabled/incrementDisabled + suffix) is preserved by mapping
-// to the new min/max/step/onChange/decimalPlaces API when those props
-// are provided instead.
+// Square, ruled stepper under THE TIMETABLE: 56px tall with 64px minus/plus
+// cells and a centered ledger value with its unit. Preserves long-press timers.
 
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Minus, Plus } from '@tamagui/lucide-icons-2';
-import { usePressedStyle } from '../premium/shared';
-import { ANIMATION } from '../../constants';
+import { ANIMATION, PRESS_DIP, theme } from '../../constants';
 import { useAppTheme } from '../../context';
 
 export interface MobileStepperProps {
@@ -31,11 +19,11 @@ export interface MobileStepperProps {
   step?: number;
   /** Step size for long-press / fast increment (default 10). */
   fastStep?: number;
-  /** Accent color (default theme brand). */
+  /** Accent color (kept for API parity; defaults to ink). */
   accentColor?: string;
-  /** Optional unit label rendered under the value (e.g. 'cm', 'in', 'degrees'). */
+  /** Optional unit label rendered beside the value (e.g. 'lb', 'seconds'). */
   unitLabel?: string;
-  /** Suffix appended to the value (e.g. '×', ' units'). Legacy alias of unitLabel. */
+  /** Suffix appended beside the value (e.g. 'lb', '×', ' units'). */
   suffix?: string;
   /** Decimal places to display (default 0). */
   decimalPlaces?: number;
@@ -55,11 +43,12 @@ export interface MobileStepperProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/**
- * Premium large-value stepper. Long-press a button to accelerate; release to
- * stop. The value display is a single big number with an optional unit
- * label, centered in the containing surface.
- */
+function formatUnit(displayValue: string, unit: string | undefined): string {
+  if (!unit) return displayValue;
+  if (unit.startsWith(' ') || unit === '×') return `${displayValue}${unit}`;
+  return `${displayValue} ${unit}`;
+}
+
 export function MobileStepper({
   value,
   min = Number.NaN,
@@ -79,16 +68,14 @@ export function MobileStepper({
   style,
 }: MobileStepperProps) {
   const { colors } = useAppTheme();
-  const accent = accentColor ?? colors.brand;
-  const pressedStyle = usePressedStyle();
+  const valueInk = accentColor ?? colors.text;
 
   const longPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fastIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Timestamp of the last single-tap action to debounce touch bounce.
   const lastTapRef = useRef(0);
 
-  // Ref mirror of the current value so the interval callbacks always read
-  // fresh state and never close over a stale `value`.
+  // Ref mirror of the current value so interval callbacks always read fresh state.
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -108,8 +95,6 @@ export function MobileStepper({
     return cleanup;
   }, [cleanup]);
 
-  // Single-tap actions — branch on whether the consumer is using the new
-  // min/max/step/onChange API or the legacy onIncrement/onDecrement API.
   const decrement = useCallback(() => {
     if (onChange) {
       const next = Number.isNaN(min) ? valueRef.current - step : Math.max(min, valueRef.current - step);
@@ -147,14 +132,9 @@ export function MobileStepper({
       if (now - lastTapRef.current < 300) return;
       lastTapRef.current = now;
 
-      // Initial press triggers the single action immediately.
       action();
-
-      // Fast acceleration is only meaningful with the new onChange API
-      // (legacy onIncrement has no value-awareness).
       if (!onChange) return;
 
-      // After the long-press delay, fire the fast action once, then repeat.
       longPressTimeoutRef.current = setTimeout(() => {
         fastAction();
         fastIntervalRef.current = setInterval(fastAction, ANIMATION.FAST_INTERVAL);
@@ -172,61 +152,63 @@ export function MobileStepper({
 
   const displayValue =
     decimalPlaces === 0 ? Math.round(value).toString() : value.toFixed(decimalPlaces);
-  const resolvedUnitLabel = unitLabel ?? suffix;
+  const resolvedUnit = suffix ?? unitLabel;
+  const readout = formatUnit(displayValue, resolvedUnit);
 
   return (
-    <View testID={testID} style={[styles.container, style]}>
-      {/* Large value display */}
-      <View style={styles.valueBlock}>
-        <Text style={[styles.value, { color: accent }]}>
-          {displayValue}
-          {resolvedUnitLabel && !unitLabel ? resolvedUnitLabel : null}
+    <View
+      testID={testID}
+      style={[
+        styles.container,
+        { borderColor: colors.border },
+        style,
+      ]}
+    >
+      <Pressable
+        onPressIn={() => canDecrement && startLongPress(decrement, fastDecrement)}
+        onPressOut={endLongPress}
+        disabled={!canDecrement}
+        accessibilityRole="button"
+        accessibilityLabel="decrement"
+        style={({ pressed }) => [
+          styles.button,
+          {
+            opacity: !canDecrement ? 0.4 : pressed ? PRESS_DIP : 1,
+          },
+        ]}
+      >
+        <Minus size={22} color={canDecrement ? colors.text : colors.textMuted} strokeWidth={2} />
+      </Pressable>
+
+      <View
+        style={[
+          styles.valueCell,
+          {
+            borderLeftColor: colors.border,
+            borderRightColor: colors.border,
+          },
+        ]}
+      >
+        <Text style={[styles.value, { color: valueInk }]} numberOfLines={1}>
+          {readout}
         </Text>
-        {unitLabel ? (
-          <Text style={[styles.unit, { color: colors.textColors.secondary }]}>
-            {unitLabel}
-          </Text>
-        ) : null}
       </View>
 
-      {/* +/- buttons */}
-      <View style={styles.buttons}>
-        <Pressable
-          onPressIn={() => canDecrement && startLongPress(decrement, fastDecrement)}
-          onPressOut={endLongPress}
-          disabled={!canDecrement}
-          accessibilityRole="button"
-          accessibilityLabel="decrement"
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: canDecrement ? `${accent}18` : colors.cardAlt,
-              opacity: canDecrement ? 1 : 0.4,
-            },
-            pressed && canDecrement ? pressedStyle : null,
-          ]}
-        >
-          <Minus size={28} color={canDecrement ? accent : colors.textColors.muted} strokeWidth={3} />
-        </Pressable>
-
-        <Pressable
-          onPressIn={() => canIncrement && startLongPress(increment, fastIncrement)}
-          onPressOut={endLongPress}
-          disabled={!canIncrement}
-          accessibilityRole="button"
-          accessibilityLabel="increment"
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: canIncrement ? `${accent}18` : colors.cardAlt,
-              opacity: canIncrement ? 1 : 0.4,
-            },
-            pressed && canIncrement ? pressedStyle : null,
-          ]}
-        >
-          <Plus size={28} color={canIncrement ? accent : colors.textColors.muted} strokeWidth={3} />
-        </Pressable>
-      </View>
+      <Pressable
+        onPressIn={() => canIncrement && startLongPress(increment, fastIncrement)}
+        onPressOut={endLongPress}
+        disabled={!canIncrement}
+        accessibilityRole="button"
+        accessibilityLabel="increment"
+        style={({ pressed }) => [
+          styles.button,
+          {
+            opacity: !canIncrement ? 0.4 : pressed ? PRESS_DIP : 1,
+          },
+        ]}
+      >
+        <Plus size={22} color={canIncrement ? colors.text : colors.textMuted} strokeWidth={2} />
+      </Pressable>
     </View>
   );
 }
@@ -234,35 +216,33 @@ export function MobileStepper({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    alignItems: 'center',
-    gap: 32,
-    paddingVertical: 16,
-  },
-  valueBlock: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  value: {
-    fontSize: 48,
-    fontWeight: '800' as any,
-    lineHeight: 52,
-    letterSpacing: -2,
-  },
-  unit: {
-    fontSize: 18,
-    fontWeight: '500' as any,
-  },
-  buttons: {
+    height: 56,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 24,
+    alignItems: 'stretch',
+    borderWidth: 1,
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
   },
   button: {
     width: 64,
-    height: 64,
-    borderRadius: 18,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
+  },
+  valueCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: 8,
+  },
+  value: {
+    ...theme.typography.mobileLedger,
+    fontWeight: '600',
   },
 });
 

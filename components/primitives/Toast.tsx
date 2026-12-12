@@ -1,12 +1,6 @@
 // components/primitives/Toast.tsx
-// Toast notification component. Renders toasts in a fixed-position stack
-// above all other UI (z-index: 999999 on web). Uses `createPortal` on web
-// to render above RN Modals (which cap at z-index: 9999); native renders
-// inline since RN Modal already portals at the OS level.
-//
-// Light-mode material: semi-transparent white surface, accent-tinted icon,
-// 14px label. Adapts the MobileAlert horizontal layout at a more compact
-// rhythm so multiple toasts stack cleanly without taking the full screen.
+// Global toast stack under THE TIMETABLE: renders in the mode-independent wire
+// register (colors.focus.*) with radius 0 and timetable typography tokens.
 
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -37,20 +31,10 @@ interface ToastItemProps {
 function ToastItem({ toast, onDismiss }: ToastItemProps) {
   const { colors } = useAppTheme();
 
-  // The surface language follows `theme.toast.style` (the theme override
-  // point, beside shapes/atmosphere): 'card' is the bordered card with
-  // colored icons; 'chit' is the instrument treatment — the focus
-  // register's near-black plate with ice type in BOTH modes (the Floor
-  // does not follow the Desk's mode; see signal-thesis §3), one status
-  // dot, mono message.
   const chit = theme.toast.style === 'chit';
   const ink = colors.focus.background;
   const paper = colors.focus.text;
 
-  // Type tint at 15% opacity for the LEFT accent stripe only — keeps
-  // type identification without compromising readability. The body
-  // uses the opaque card surface so the toast stays legible over any
-  // background (critical in light mode where a 12% tint vanishes).
   const stripeByType: Record<ToastType['type'], string> = {
     success: colors.status.success,
     error: colors.status.error,
@@ -76,17 +60,10 @@ function ToastItem({ toast, onDismiss }: ToastItemProps) {
               borderColor: borderByType[toast.type],
               borderLeftColor: stripeByType[toast.type],
               borderLeftWidth: 3,
-              // Opaque card needs an elevation cue so it reads as a floating
-              // surface, not a flat inline card. Uses the same dark slate
-              // base as every other shadow in the design system (matches
-              // mobilePremium.surfaceGlow in constants/theme.ts).
-              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.12)',
             },
       ]}
     >
       {chit ? (
-        // The house dot — one 7px status dot carries the semantic tint;
-        // the ink plate has no room for a colored icon triad.
         <View style={[styles.statusDot, { backgroundColor: colors.status[toast.type] }]} />
       ) : (
         <ToastIcon type={toast.type} />
@@ -159,50 +136,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    // The shape family token — a consumer retuning `theme.shapes` retunes
-    // the toast with every other control, no component edit.
-    borderRadius: theme.shapes.control,
+    borderRadius: 0,
     borderWidth: 1,
     paddingLeft: 12,
     paddingRight: 8,
     paddingVertical: 10,
-    // Visual-policy alignment, NOT SB2 compliance. Toast renders via
-    // web `createPortal` (not RN Modal), so it is outside SB2-portal's
-    // direct scope. The 380pt dialog cap is applied here because toast
-    // is intentionally a compact, centered, dialog-like overlay — using
-    // the canonical spread keeps the width contract in one place and
-    // tracks CONTENT_WIDTH_MODE. If a future consumer wants wider
-    // toasts, the right move is to override this style locally, not to
-    // redefine the policy.
     ...MOBILE_DIALOG_WIDTH_STYLE,
   },
   message: {
+    ...theme.typography.mobileMeta,
     flex: 1,
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 18,
   },
-  // The chit's message: a transient system line reads as ledger output —
-  // receipt mono when `fonts.mono` is declared, tabular, one size down.
   messageChit: {
+    ...theme.typography.mobileMeta,
     flex: 1,
-    fontSize: 12,
     fontWeight: '700',
-    lineHeight: 18,
-    letterSpacing: 0,
-    fontFamily: theme.fonts.mono,
-    fontVariant: ['tabular-nums'],
   },
   statusDot: {
     width: 7,
     height: 7,
-    borderRadius: 4,
+    borderRadius: 0,
     flexShrink: 0,
   },
   closeButton: {
     width: 24,
     height: 24,
-    borderRadius: theme.shapes.control,
+    borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },

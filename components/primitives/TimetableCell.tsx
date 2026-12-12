@@ -1,0 +1,118 @@
+// components/primitives/TimetableCell.tsx
+// One set cell in the session timetable under THE TIMETABLE: done cells fill
+// with tint, live and add cells outline in 2px red, and PRs stamp top right.
+
+import React from 'react';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { theme } from '../../constants';
+import { useAppTheme } from '../../context';
+import { RecordTag } from './RecordTag';
+
+export type TimetableCellState = 'done' | 'live' | 'planned' | 'empty' | 'add';
+
+export interface TimetableCellProps {
+  /** Cell state in the timetable grid. */
+  state: TimetableCellState;
+  /** Primary figure (weight, or reps for a bodyweight station). */
+  primary: string;
+  /** Secondary figure (reps, or the set label). */
+  secondary: string;
+  /** Stamp the red PR tag in the top right corner. Default false. */
+  record?: boolean;
+  /** Optional outer style. */
+  style?: StyleProp<ViewStyle>;
+  /** Optional test ID. */
+  testID?: string;
+}
+
+export function TimetableCell({
+  state,
+  primary,
+  secondary,
+  record = false,
+  style,
+  testID,
+}: TimetableCellProps) {
+  const { colors } = useAppTheme();
+
+  const isLiveOrAdd = state === 'live' || state === 'add';
+  const isDone = state === 'done';
+  const isEmpty = state === 'empty';
+
+  const backgroundColor = isDone ? colors.cardAlt : 'transparent';
+  const borderColor = isLiveOrAdd ? colors.brand : colors.border;
+  const borderWidth = isLiveOrAdd ? 2 : 1;
+
+  const primaryColor = isLiveOrAdd
+    ? colors.brand
+    : isDone
+      ? colors.text
+      : colors.textMuted;
+  const secondaryColor = isLiveOrAdd
+    ? colors.brand
+    : isDone
+      ? colors.text
+      : colors.textMuted;
+
+  return (
+    <View
+      testID={testID}
+      style={[
+        styles.cell,
+        {
+          backgroundColor,
+          borderColor,
+          borderWidth,
+        },
+        style,
+      ]}
+    >
+      {record && !isEmpty ? (
+        <RecordTag style={styles.recordTag} />
+      ) : null}
+      {!isEmpty ? (
+        <>
+          {primary.length > 0 ? (
+            <Text style={[styles.primary, { color: primaryColor }]}>
+              {primary}
+            </Text>
+          ) : null}
+          {secondary.length > 0 ? (
+            <Text style={[styles.secondary, { color: secondaryColor }]}>
+              {secondary}
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  cell: {
+    position: 'relative',
+    minHeight: 64,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    borderRadius: 0,
+  },
+  recordTag: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+  },
+  primary: {
+    fontFamily: theme.fonts.display,
+    fontSize: theme.fontSize.medium,
+    fontWeight: '700',
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
+  },
+  secondary: {
+    ...theme.typography.mobileLedger,
+  },
+});
+
+export default TimetableCell;

@@ -1,17 +1,16 @@
 // __tests__/components/FilterChipGroup.test.tsx
 //
-// Component-level render + layout tests for FilterChipGroup.
+// Component-level render + layout tests for FilterChipGroup under THE TIMETABLE.
 //   - Renders children
-//   - oneRow default true → chips sit inside a horizontal scroll container
-//   - oneRow={false} → flex-wrap row, no scroll container
+//   - Default (oneRow=false) → flex-wrap word row, no scroll container
+//   - oneRow={true} → chips sit inside a horizontal scroll container
 //   - Carries no a11y role of its own (presentational)
 
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
-import { FilterChipGroup } from '../../components/MobilePremium/FilterChipGroup';
-import { FilterChip } from '../../components/MobilePremium/FilterChip';
+import { FilterChipGroup, FilterChip } from '../../components/MobilePremium';
 
 function Wrap({ children }: { children: ReactNode }) {
   return <ThemeProvider>{children}</ThemeProvider>;
@@ -42,21 +41,10 @@ describe('FilterChipGroup — layout', () => {
     expect(getByText('Two')).toBeTruthy();
   });
 
-  it('default oneRow places chips inside a horizontal scroll container', () => {
+  it('defaults to wrapping without a scroll container', () => {
     const { container } = render(
       <Wrap>
         <FilterChipGroup>
-          <FilterChip label="A" selected={false} onPress={() => {}} accessibilityLabel="chip-a" />
-        </FilterChipGroup>
-      </Wrap>,
-    );
-    expect(inScrollView(container, 'chip-a')).toBe(true);
-  });
-
-  it('oneRow={false} wraps without a scroll container', () => {
-    const { container } = render(
-      <Wrap>
-        <FilterChipGroup oneRow={false}>
           <FilterChip label="A" selected={false} onPress={() => {}} accessibilityLabel="chip-a" />
           <FilterChip label="B" selected={false} onPress={() => {}} accessibilityLabel="chip-b" />
         </FilterChipGroup>
@@ -64,6 +52,17 @@ describe('FilterChipGroup — layout', () => {
     );
     expect(inScrollView(container, 'chip-a')).toBe(false);
     expect(inScrollView(container, 'chip-b')).toBe(false);
+  });
+
+  it('oneRow={true} places items inside a horizontal scroll container', () => {
+    const { container } = render(
+      <Wrap>
+        <FilterChipGroup oneRow>
+          <FilterChip label="A" selected={false} onPress={() => {}} accessibilityLabel="chip-a" />
+        </FilterChipGroup>
+      </Wrap>,
+    );
+    expect(inScrollView(container, 'chip-a')).toBe(true);
   });
 
   it('accepts a custom gap without error', () => {
@@ -74,15 +73,12 @@ describe('FilterChipGroup — layout', () => {
         </FilterChipGroup>
       </Wrap>,
     );
-    // The group root exists and has at least one chip descendant.
     expect(
       container.querySelector('[accessibilityrole="button"]'),
     ).not.toBeNull();
   });
 
   it('carries no a11y role of its own', () => {
-    // The group is presentational — no radiogroup/checkboxgroup/etc.
-    // The chip inside carries the semantic role; the group is a layout View.
     const { container } = render(
       <Wrap>
         <FilterChipGroup>

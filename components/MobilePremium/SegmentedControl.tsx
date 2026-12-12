@@ -1,42 +1,12 @@
 // components/MobilePremium/SegmentedControl.tsx
-// Square-cut segmented control (thesis §2.4 — controls cut crisp at 3px;
-// a capsule marks nothing here) with two explicit accessibility
-// variants.
-// The variants have the same visual treatment but distinct a11y contracts
-// — pick by content semantics, not by visual preference:
-//
-//   variant="selection" (default)
-//     Mutually-exclusive VALUE selection. Filter scope, period picker,
-//     view density. Container role="radiogroup"; each segment role="radio"
-//     with accessibilityState.checked. A radio announces "selected from N
-//     options" — correct for value-picking.
-//
-//   variant="tabs"
-//     Content-region switching. Detail tabs, message threads tabs.
-//     Container role="tablist"; each segment role="tab" with
-//     accessibilityState.selected. A tab announces "controls a panel."
-//
-// Why two variants: merging them into one ambiguous API produces wrong
-// screen-reader output (a value picker announced as a tab controller, or
-// vice versa). The visual primitive is identical; the semantic primitive
-// is not.
-//
-// Panel composition for the `tabs` variant is consumer-owned end-to-end.
-// The shell does NOT wire `aria-controls` via a shell-managed id — an
-// arbitrary id strategy is unverified across RN-iOS, RN-Android, and web
-// accessibility tooling. The consumer is responsible for rendering the
-// matching panel and wiring platform-appropriate panel association. The
-// shell ships the tablist + tab semantics only.
-//
-// No slide animation in v1 — the active state changes instantly. The
-// chromeless flag drops the track fill + border for inline affordances
-// inside a hero surface (matches the PeriodSelector pattern).
+// Ruled square segmented control under THE TIMETABLE: 1px frame and dividers,
+// red selection fill, ink focus ring, and explicit selection/tabs a11y contracts.
 
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { Pressable, usePressedStyle } from '../premium/shared';
+import { Pressable } from '../premium/shared';
 import { useAppTheme } from '../../context';
-import { theme, MOBILE_CONTENT_WIDTH_STYLE } from '../../constants';
+import { theme, MOBILE_CONTENT_WIDTH_STYLE, PRESS_DIP_PLATE } from '../../constants';
 
 export interface Segment<T> {
   /** Visible label on the segment. */
@@ -48,7 +18,7 @@ export interface Segment<T> {
 }
 
 export interface SegmentedControlProps<T> {
-  /** Semantic variant — see file header for the contract each one carries. */
+  /** Semantic variant: 'selection' (radiogroup/radio) or 'tabs' (tablist/tab). */
   variant: 'selection' | 'tabs';
   /** The available segments. */
   segments: readonly Segment<T>[];
@@ -56,11 +26,11 @@ export interface SegmentedControlProps<T> {
   value: T;
   /** Called with the new value when a segment is tapped. */
   onChange: (next: T) => void;
-  /** Drop the track fill + border. Default false. */
+  /** Drop the outer frame + dividers. Default false. */
   chromeless?: boolean;
   /** Distribute segments evenly across the available width. Default true. */
   fullWidth?: boolean;
-  /** Size preset. 'md' (default) is 44px tall; 'sm' is 36px. */
+  /** Size preset. 'md' (default) is 48px tall; 'sm' is 36px. */
   size?: 'sm' | 'md';
   /** Optional group label for screen readers. */
   accessibilityLabel?: string;
@@ -81,11 +51,10 @@ export function SegmentedControl<T>({
   style,
 }: SegmentedControlProps<T>) {
   const { colors } = useAppTheme();
-  const pressedStyle = usePressedStyle();
 
   const containerRole = variant === 'tabs' ? 'tablist' : 'radiogroup';
   const segmentRole = variant === 'tabs' ? 'tab' : 'radio';
-  const height = size === 'sm' ? 36 : 44;
+  const height = size === 'sm' ? 36 : 48;
 
   return (
     <View
@@ -96,17 +65,16 @@ export function SegmentedControl<T>({
         styles.track,
         {
           height,
-          backgroundColor: chromeless ? 'transparent' : colors.cardAlt,
+          backgroundColor: 'transparent',
+          borderWidth: chromeless ? 0 : 1,
           borderColor: chromeless ? 'transparent' : colors.border,
-          paddingHorizontal: chromeless ? 0 : 4,
         },
         style,
       ]}
     >
-      {segments.map((segment) => {
+      {segments.map((segment, index) => {
         const active = segment.value === value;
         const segmentState = variant === 'tabs' ? { selected: active } : { checked: active };
-        const visualHeight = chromeless && size === 'md' ? height - 8 : height - (chromeless ? 0 : 8);
         return (
           <Pressable
             key={String(segment.value)}
@@ -114,50 +82,28 @@ export function SegmentedControl<T>({
             accessibilityRole={segmentRole as any}
             accessibilityState={segmentState}
             accessibilityLabel={segment.accessibilityLabel ?? segment.label}
-            // The pressable FILLS the track height: RN-web does not expand
-            // the DOM hit area for hitSlop (measured), so the touch-target
-            // floor is the box itself. The visual pill rides inside.
             style={({ pressed }) => [
+              styles.cell,
               {
                 flex: fullWidth ? 1 : 0,
-                height,
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: pressed ? 0.7 : 1,
+                backgroundColor: active ? colors.brand : 'transparent',
+                borderLeftWidth: index > 0 && !chromeless ? 1 : 0,
+                borderLeftColor: colors.border,
+                opacity: pressed ? PRESS_DIP_PLATE : 1,
               },
-              pressed ? pressedStyle : null,
             ]}
           >
-            <View
-              style={{
-                height: visualHeight,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingHorizontal: 12,
-                borderRadius: theme.shapes.control,
-                // Selection is INK INVERSION, not the accent — the
-                // brand slot belongs to the primary verb (one accent
-                // per screen; the funnel's GO, the stage's LOG).
-                backgroundColor: active ? colors.text : 'transparent',
-              }}
+            <Text
+              style={[
+                styles.label,
+                {
+                  color: active ? colors.textOnBrand : colors.text,
+                },
+              ]}
+              numberOfLines={1}
             >
-              <Text
-                style={[
-                  styles.label,
-                  {
-                    color: active
-                      ? colors.background
-                      : chromeless
-                        ? colors.text
-                        : colors.textSecondary,
-                    fontWeight: active ? '600' : '500',
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {segment.label}
-              </Text>
-            </View>
+              {segment.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -168,20 +114,20 @@ export function SegmentedControl<T>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: theme.shapes.tag,
-    borderWidth: 1,
-    gap: 2,
+    alignItems: 'stretch',
+    borderRadius: theme.shapes.control,
     ...MOBILE_CONTENT_WIDTH_STYLE,
   },
+  cell: {
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: theme.shapes.control,
+  },
   label: {
-    fontSize: theme.typography.mobileTag.fontSize,
-    fontWeight: theme.typography.mobileTag.fontWeight as any,
-    lineHeight: theme.typography.mobileTag.lineHeight,
-    letterSpacing: theme.typography.mobileTag.letterSpacing,
-    // Selection labels are markings — when the consumer declares a
-    // mono face, segments speak it (agate discipline).
-    fontFamily: theme.fonts.mono,
+    ...theme.typography.mobileLedger,
+    fontWeight: '600',
   },
 });
 
