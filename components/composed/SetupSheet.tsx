@@ -2,8 +2,10 @@
 //
 // THE SETUP SHEET — switch or create a setup for the current movement,
 // toggle its load basis (total vs per-side, locked on barbells), and
-// edit the station's free note. Built on MobileSheet using only the
-// existing INTERVAL tokens and primitives.
+// edit the station's free note. Built on MobileSheet under THE TIMETABLE:
+// current setup wears a 2px brand outline on all four sides (no side
+// stripe), option rows print plain-word meta lines, load basis uses the
+// square ruled segment treatment, and inputs use the rule fields.
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -13,10 +15,9 @@ import {
   MobileSheet,
 } from '../MobilePremium';
 import { useAppTheme } from '../../context';
-import { theme, INTERVAL, PRESS_DIP } from '../../constants';
+import { theme, PRESS_DIP, PRESS_DIP_PLATE } from '../../constants';
 import {
   COPY_MULTIPLY,
-  RATING_GLYPH,
   isLoadBasisLocked,
   normalizeSetupLabel,
   setupKey,
@@ -33,6 +34,11 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 const MAX_SETUP_LABEL_LENGTH = 48;
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
 
 export interface SetupSheetProps {
   open: boolean;
@@ -64,17 +70,17 @@ export interface SetupSheetProps {
 }
 
 function formatVerdictToken(rating: EffortRating | null): string {
-  if (rating === 'light') return `${RATING_GLYPH.light} LIGHT`;
-  if (rating === 'right') return `${RATING_GLYPH.right} RIGHT`;
-  if (rating === 'heavy') return `${RATING_GLYPH.heavy} HEAVY`;
-  return 'UNRATED';
+  if (rating === 'light') return 'too light';
+  if (rating === 'right') return 'just right';
+  if (rating === 'heavy') return 'too heavy';
+  return 'unrated';
 }
 
 function formatRecencyToken(isoDate: string, nowMs: number): string {
   const sessionDate = new Date(isoDate);
   const nowDate = new Date(nowMs);
   if (Number.isNaN(sessionDate.getTime()) || Number.isNaN(nowDate.getTime())) {
-    return 'TODAY';
+    return 'today';
   }
   const sessionLocalDay = Date.UTC(
     sessionDate.getFullYear(),
@@ -87,9 +93,9 @@ function formatRecencyToken(isoDate: string, nowMs: number): string {
     nowDate.getDate(),
   );
   const days = Math.max(0, Math.round((nowLocalDay - sessionLocalDay) / MS_PER_DAY));
-  if (days === 0) return 'TODAY';
-  if (days === 1) return '1D AGO';
-  return `${days}D AGO`;
+  if (days === 0) return 'today';
+  if (days < 7) return SHORT_WEEKDAYS[sessionDate.getDay()];
+  return `${SHORT_MONTHS[sessionDate.getMonth()]} ${sessionDate.getDate()}`;
 }
 
 export function SetupSheet({
@@ -173,7 +179,9 @@ export function SetupSheet({
             const displayName = item.label ?? 'Plain';
             const weightToken =
               item.lastWeightKg != null && item.lastReps > 0
-                ? `${roundDisplayWeight(toDisplayWeight(item.lastWeightKg, unit))}${COPY_MULTIPLY}${item.lastReps} ${unit}${item.basis === 'per-side' ? ' per side' : ''}`
+                ? item.lastWeightKg > 0
+                  ? `${roundDisplayWeight(toDisplayWeight(item.lastWeightKg, unit))} ${COPY_MULTIPLY} ${item.lastReps}`
+                  : `${COPY_MULTIPLY} ${item.lastReps}`
                 : null;
             const metaLine = joinFacts([
               weightToken,
@@ -189,31 +197,29 @@ export function SetupSheet({
                 accessibilityLabel={`${displayName}${isCurrent ? ', current' : ''}, ${metaLine}`}
                 style={({ pressed }) => [
                   styles.setupRow,
-                  { borderBottomColor: colors.mobilePremium.hairlineBorder },
+                  isCurrent
+                    ? [styles.setupRowCurrent, { borderColor: colors.brand }]
+                    : [styles.setupRowIdle, { borderBottomColor: colors.border }],
                   pressed ? { opacity: PRESS_DIP } : null,
                 ]}
                 testID={`${tid}-option-${i}`}
               >
                 <View style={styles.setupRowHead}>
                   <Text
-                    style={[
-                      styles.setupRowName,
-                      { color: isCurrent ? colors.text : colors.textSecondary },
-                      isCurrent ? styles.setupRowNameCurrent : null,
-                    ]}
+                    style={[styles.setupRowName, { color: colors.text }]}
                   >
                     {displayName}
                   </Text>
                   {isCurrent ? (
                     <Text
-                      style={[styles.currentMark, { color: colors.text }]}
+                      style={[styles.currentMark, { color: colors.brandText }]}
                       testID={`${tid}-current-mark`}
                     >
                       CURRENT
                     </Text>
                   ) : null}
                 </View>
-                <Text style={[styles.setupRowMeta, { color: colors.textMuted }]}>
+                <Text style={[styles.setupRowMeta, { color: colors.textSecondary }]}>
                   {metaLine}
                 </Text>
               </Pressable>
@@ -228,38 +234,34 @@ export function SetupSheet({
               accessibilityLabel={`Plain setup${currentSetupLabel === null ? ', current' : ''}`}
               style={({ pressed }) => [
                 styles.setupRow,
-                { borderBottomColor: colors.mobilePremium.hairlineBorder },
+                currentSetupLabel === null
+                  ? [styles.setupRowCurrent, { borderColor: colors.brand }]
+                  : [styles.setupRowIdle, { borderBottomColor: colors.border }],
                 pressed ? { opacity: PRESS_DIP } : null,
               ]}
               testID={`${tid}-option-plain`}
             >
               <View style={styles.setupRowHead}>
-                <Text
-                  style={[
-                    styles.setupRowName,
-                    { color: currentSetupLabel === null ? colors.text : colors.textSecondary },
-                    currentSetupLabel === null ? styles.setupRowNameCurrent : null,
-                  ]}
-                >
+                <Text style={[styles.setupRowName, { color: colors.text }]}>
                   Plain
                 </Text>
                 {currentSetupLabel === null ? (
                   <Text
-                    style={[styles.currentMark, { color: colors.text }]}
+                    style={[styles.currentMark, { color: colors.brandText }]}
                     testID={`${tid}-current-mark`}
                   >
                     CURRENT
                   </Text>
                 ) : null}
               </View>
-              <Text style={[styles.setupRowMeta, { color: colors.textMuted }]}>
+              <Text style={[styles.setupRowMeta, { color: colors.textSecondary }]}>
                 No setup label
               </Text>
             </Pressable>
           )}
         </View>
 
-        {/* New setup input (same 48-char cap and normalization as pure layer) */}
+        {/* New setup input (rule field from run 2; same 48-char cap + normalization) */}
         <View style={styles.section}>
           <MobileInput
             label="New setup"
@@ -280,14 +282,26 @@ export function SetupSheet({
           </MobilePrimaryButton>
         </View>
 
-        {/* Load basis switch (D7 — disabled when barbell locked) */}
+        {/* Load basis switch (D7 — restyled segment control; locked on barbell) */}
         <View style={styles.section}>
           <Text style={[styles.eyebrow, { color: colors.textMuted }]}>LOAD BASIS</Text>
-          <View style={styles.basisRow} testID={`${tid}-basis-switch`}>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Load basis"
+            style={[
+              styles.basisTrack,
+              {
+                borderColor: colors.border,
+                backgroundColor: 'transparent',
+              },
+              basisLocked ? styles.basisDisabled : null,
+            ]}
+            testID={`${tid}-basis-switch`}
+          >
             {([
-              { value: 'total' as const, label: 'TOTAL' },
-              { value: 'per-side' as const, label: 'PER SIDE' },
-            ]).map((opt) => {
+              { value: 'total' as const, label: 'Total' },
+              { value: 'per-side' as const, label: 'Per side' },
+            ]).map((opt, idx) => {
               const selected = currentLoadBasis === opt.value;
               const disabled = basisLocked;
               return (
@@ -306,22 +320,22 @@ export function SetupSheet({
                       : `Load basis ${opt.label}${selected ? ', selected' : ''}`
                   }
                   style={({ pressed }) => [
-                    styles.basisButton,
+                    styles.basisCell,
                     {
-                      borderColor: selected
-                        ? colors.text
-                        : colors.mobilePremium.hairlineBorder,
+                      backgroundColor: selected ? colors.brand : 'transparent',
+                      borderLeftWidth: idx > 0 ? 1 : 0,
+                      borderLeftColor: colors.border,
                     },
-                    disabled ? styles.basisDisabled : null,
-                    pressed && !disabled ? { opacity: PRESS_DIP } : null,
+                    pressed && !disabled ? { opacity: PRESS_DIP_PLATE } : null,
                   ]}
                   testID={`${tid}-basis-${opt.value}`}
                 >
                   <Text
                     style={[
-                      styles.basisButtonText,
-                      { color: selected ? colors.text : colors.textMuted },
+                      styles.basisCellText,
+                      { color: selected ? colors.textOnBrand : colors.text },
                     ]}
+                    numberOfLines={1}
                   >
                     {opt.label}
                   </Text>
@@ -336,7 +350,7 @@ export function SetupSheet({
           ) : null}
         </View>
 
-        {/* Station note (D10) */}
+        {/* Station note (D10 — rule field from run 2) */}
         <View style={styles.section}>
           <MobileInput
             label="Station note"
@@ -363,10 +377,10 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
   movementName: {
-    ...INTERVAL.row,
-    fontWeight: '600',
+    ...theme.typography.mobileSubtitle,
   },
   splitHint: {
     ...theme.typography.mobileLedger,
@@ -375,11 +389,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   setupRow: {
-    borderBottomWidth: 1,
-    paddingVertical: 10,
     minHeight: 44,
     justifyContent: 'center',
     gap: 2,
+    borderRadius: theme.shapes.tile,
+  },
+  setupRowIdle: {
+    borderBottomWidth: 1,
+    paddingVertical: 10,
+  },
+  setupRowCurrent: {
+    borderWidth: 2,
+    padding: 12,
   },
   setupRowHead: {
     flexDirection: 'row',
@@ -388,14 +409,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   setupRowName: {
-    ...INTERVAL.row,
+    ...theme.typography.mobileItemTitle,
     flex: 1,
-  },
-  setupRowNameCurrent: {
-    fontWeight: '600',
   },
   currentMark: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
   setupRowMeta: {
     ...theme.typography.mobileLedger,
@@ -404,24 +423,27 @@ const styles = StyleSheet.create({
   actionGap: {
     height: 4,
   },
-  basisRow: {
+  basisTrack: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  basisButton: {
-    flex: 1,
-    minHeight: 44,
+    alignItems: 'stretch',
+    height: 48,
     borderWidth: 1,
     borderRadius: theme.shapes.control,
+  },
+  basisCell: {
+    flex: 1,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 8,
+    borderRadius: theme.shapes.control,
   },
   basisDisabled: {
     opacity: 0.45,
   },
-  basisButtonText: {
-    ...theme.typography.mobileEyebrow,
+  basisCellText: {
+    ...theme.typography.mobileLedger,
+    fontWeight: '600',
   },
   basisLockNote: {
     ...theme.typography.mobileLedger,

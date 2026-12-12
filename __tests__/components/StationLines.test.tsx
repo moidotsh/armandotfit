@@ -8,22 +8,53 @@ import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
 import { StationLines } from '../../components/composed';
 import {
+  COPY_MULTIPLY,
+  COPY_RANGE_DASH,
   buildStationCopy,
   derivePlan,
   derivePlanWithCurrentBlock,
   type PlanSession,
 } from '../../services';
-import { fromDisplayWeight, roundDisplayWeight, toDisplayWeight, weightStep } from '../../utils';
+import {
+  fromDisplayWeight,
+  joinFacts,
+  roundDisplayWeight,
+  toDisplayWeight,
+  weightStep,
+} from '../../utils';
+import { theme } from '../../constants';
 
 function Wrap({ children }: { children: ReactNode }) {
   return <ThemeProvider>{children}</ThemeProvider>;
+}
+
+/** Read flattened RN style passed to a mocked host element in jsdom. */
+function flattenedStyle(el: Element | null): Record<string, unknown> {
+  if (!el) return {};
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+  if (!key) return {};
+  const raw = (el as unknown as Record<string, { style?: unknown }>)[key]?.style;
+  const out: Record<string, unknown> = {};
+  const visit = (s: unknown) => {
+    if (!s) return;
+    if (Array.isArray(s)) {
+      s.forEach(visit);
+    } else if (typeof s === 'object') {
+      Object.assign(out, s);
+    }
+  };
+  visit(raw);
+  return out;
 }
 
 const NOW_MS = Date.parse('2026-12-12T12:00:00.000Z');
 const TWO_DAYS_AGO = '2026-12-10T12:00:00.000Z';
 
 describe('StationLines', () => {
-  it('prints SETUP, PLAN and LAST strings verbatim and fires onPressSetup', () => {
+  const X = COPY_MULTIPLY;
+  const R = COPY_RANGE_DASH;
+
+  it('prints setup row and Last time beside Today columns for a moving plan and fires onPressSetup', () => {
     const stepKg = fromDisplayWeight(weightStep('lb'), 'lb');
     const history: PlanSession[] = [
       {
@@ -87,15 +118,22 @@ describe('StationLines', () => {
     );
 
     const setupBtn = container.querySelector('[testid="lines-setup"]');
-    expect(setupBtn?.textContent).toBe('SETUP: dual pulley');
-    expect(getByText('PLAN 300×10–12, REPS UP (WAS 8–10)')).toBeTruthy();
-    expect(getByText('LAST 300×10 (8–10), + LIGHT, 2D AGO')).toBeTruthy();
+    expect(setupBtn?.textContent).toBe('Setup: dual pulley ›');
+    const lastCol = container.querySelector('[testid="lines-last"]');
+    expect(lastCol?.textContent).toContain('Last time');
+    expect(getByText(`300 ${X} 10`)).toBeTruthy();
+    expect(lastCol?.textContent).toContain(joinFacts(['Too light', '2d ago']));
+    expect(getByText('Today')).toBeTruthy();
+    expect(getByText(`300 ${X} 10${R}12`)).toBeTruthy();
+    const reasonEl = getByText('Reps climb');
+    expect(reasonEl).toBeTruthy();
+    expect(flattenedStyle(reasonEl).color).toBe(theme.colors.light.brandText);
 
     fireEvent.click(setupBtn!);
     expect(onPressSetup).toHaveBeenCalledTimes(1);
   });
 
-  it('renders + SETUP on a plain setup and omits LAST on first time', () => {
+  it('renders Add a setup on a plain setup and No history yet (no note) on first time', () => {
     const copy = buildStationCopy({
       setupLabel: null,
       last: null,
@@ -124,9 +162,97 @@ describe('StationLines', () => {
       </Wrap>,
     );
 
-    expect(getByText('+ SETUP')).toBeTruthy();
-    expect(getByText('PLAN 3×8–10, FIRST TIME')).toBeTruthy();
-    expect(container.querySelector('[testid="plain-last"]')).toBeNull();
+    expect(getByText('Add a setup ›')).toBeTruthy();
+    expect(getByText('No history yet')).toBeTruthy();
+    expect(getByText(`${X} 8${R}10`)).toBeTruthy();
+    const reasonEl = getByText('First time');
+    expect(reasonEl).toBeTruthy();
+    expect(flattenedStyle(reasonEl).color).toBe(theme.colors.light.textSecondary);
+    // Last column renders label + "No history yet" only (2 Text nodes, no note).
+    const lastCol = container.querySelector('[testid="plain-last"]');
+    expect(lastCol?.children.length).toBe(2);
+  });
+
+  it('renders holding reason in textSecondary and deload reason in brandText', () => {
+    const holdingCopy = buildStationCopy({
+      setupLabel: 'dual pulley',
+      last: {
+        weightDisplay: '37.5',
+        reps: 10,
+        range: [8, 10],
+        rating: 'right',
+        at: '2026-12-12T10:00:00.000Z',
+      },
+      today: {
+        weightDisplay: '37.5',
+        range: [8, 10],
+        reason: 'holding',
+        prevRange: null,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: NOW_MS,
+    });
+
+    const { getByText, container, rerender } = render(
+      <Wrap>
+        <StationLines
+          copy={holdingCopy}
+          setupLabel="dual pulley"
+          onPressSetup={() => {}}
+          testID="hold"
+        />
+      </Wrap>,
+    );
+
+    expect(getByText(`37.5 ${X} 10`)).toBeTruthy();
+    expect(container.querySelector('[testid="hold-last"]')?.textContent).toContain(
+      joinFacts(['Just right', 'today']),
+    );
+    expect(getByText(`37.5 ${X} 8${R}10`)).toBeTruthy();
+    expect(flattenedStyle(getByText('Holding')).color).toBe(
+      theme.colors.light.textSecondary,
+    );
+
+    const deloadCopy = buildStationCopy({
+      setupLabel: 'dual pulley',
+      last: {
+        weightDisplay: '37.5',
+        reps: 10,
+        range: [8, 10],
+        rating: 'right',
+        at: '2026-12-12T10:00:00.000Z',
+      },
+      today: {
+        weightDisplay: '37.5',
+        range: [8, 10],
+        reason: 'deload',
+        prevRange: null,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: NOW_MS,
+    });
+
+    rerender(
+      <Wrap>
+        <StationLines
+          copy={deloadCopy}
+          setupLabel="dual pulley"
+          onPressSetup={() => {}}
+          testID="deload"
+        />
+      </Wrap>,
+    );
+
+    expect(getByText(`37.5 ${X} 8`)).toBeTruthy();
+    expect(flattenedStyle(getByText('Deload')).color).toBe(
+      theme.colors.light.brandText,
+    );
   });
 });
 

@@ -24,17 +24,19 @@ import React, {useEffect, useMemo, useRef, useState, useCallback} from 'react';
 import {
   Animated,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
   type ImageStyle,
+  type TextStyle,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft } from '@tamagui/lucide-icons-2';
+import { ChevronLeft, ChevronRight } from '@tamagui/lucide-icons-2';
 import {
   MobilePrimaryButton,
   MobileInput,
@@ -825,11 +827,20 @@ export function Floor() {
     (exercise?.sets.length ?? 0) >= targetSets &&
     exercise != null &&
     exercise.rating == null;
-  const pipsTotal = targetSets > 0
-    ? Math.max(targetSets, exercise ? exercise.sets.length + 1 : 1)
-    : exercise
-      ? Math.max(exercise.sets.length + 1, 1)
-      : 1;
+  const stationComplete =
+    targetSets > 0 && (exercise?.sets.length ?? 0) >= targetSets;
+  const countLabel =
+    targetSets > 0
+      ? stationComplete
+        ? `${exercise?.sets.length ?? 0} of ${targetSets} done`
+        : joinFacts(['Sets', `${exercise?.sets.length ?? 0} of ${targetSets} done`])
+      : joinFacts(['Sets', `${exercise?.sets.length ?? 0} done`]);
+  const plateFilterStyle =
+    Platform.OS === 'web'
+      ? colorScheme === 'dark'
+        ? styles.formPlateFilterDarkWeb
+        : styles.formPlateFilterWeb
+      : null;
 
   return (
     <SafeAreaView
@@ -886,13 +897,13 @@ export function Floor() {
             accessibilityLabel={
               mapCollapsed || !atTop ? 'Show session board' : 'Collapse session board'
             }
-            style={({ pressed }) => [styles.iconButton, pressed ? { opacity: PRESS_DIP } : null]}
+            style={({ pressed }) => [styles.mapChipButton, pressed ? { opacity: PRESS_DIP } : null]}
             testID="stage-map"
           >
-            <Text style={[styles.headerWord, { color: colors.text }]}>
-              {/* The chip's word is its action (the atelier pass): MAP
-                  offers the board; HIDE folds it away. */}
-              {mapCollapsed || !atTop ? 'MAP' : 'HIDE'}
+            <Text style={[styles.headerWord, { color: colors.text }]} numberOfLines={1}>
+              {/* The chip's word is its action: Board reveals the day's
+                  board; Station folds back to the active station. */}
+              {mapCollapsed || !atTop ? 'Board' : 'Station'}
             </Text>
           </Pressable>
           <View style={styles.stageHeaderCenter}>
@@ -1066,19 +1077,25 @@ export function Floor() {
             <>
               <View style={styles.stationHead}>
                 <Text
-                  style={[styles.stationName, { color: colors.text }]}
-                  numberOfLines={2}
+                  style={[
+                    styles.stationName,
+                    Platform.OS === 'web' ? styles.stationNameWeb : null,
+                    { color: colors.text },
+                  ]}
                   testID="stage-station-name"
                 >
                   {exercise.exerciseName}
                 </Text>
                 <View style={styles.stationMeta}>
-                  {/* THE COUNT — done sets over the program's ask. */}
+                  {/* THE COUNT — done sets of the program's ask, ink once complete. */}
                   <Text
-                    style={[styles.countFigure, { color: colors.text }]}
+                    style={[
+                      styles.countLabel,
+                      { color: stationComplete ? colors.text : colors.textMuted },
+                    ]}
                     testID="stage-count"
                   >
-                    {`${exercise.sets.length}/${pipsTotal}`}
+                    {countLabel}
                   </Text>
                   <SwapGlyph
                     onPress={() => setPickerFor(exercise.localId)}
@@ -1094,7 +1111,7 @@ export function Floor() {
                     style={({ pressed }) => [styles.removeCta, pressed ? { opacity: PRESS_DIP } : null]}
                   >
                     <Text style={[styles.furnitureWord, { color: colors.textMuted }]}>
-                      REMOVE
+                      Remove
                     </Text>
                   </Pressable>
                 </View>
@@ -1127,12 +1144,17 @@ export function Floor() {
                       onPress={() => setFormOpen((o) => !o)}
                       accessibilityRole="button"
                       accessibilityLabel={formOpen ? 'Hide form check' : 'Show form check — plate and cues'}
-                      style={({ pressed }) => [styles.formToggle, pressed ? { opacity: PRESS_DIP } : null]}
+                      style={({ pressed }) => [
+                        styles.formToggle,
+                        { borderTopColor: colors.border },
+                        pressed ? { opacity: PRESS_DIP } : null,
+                      ]}
                       testID="form-check-toggle"
                     >
-                      <Text style={[styles.formToggleWord, { color: colors.textMuted }]}>
-                        {formOpen ? 'HIDE HOW-TO' : 'HOW-TO'}
+                      <Text style={[styles.formToggleWord, { color: colors.text }]}>
+                        How to do it
                       </Text>
+                      <ChevronRight size={20} color={colors.textMuted} />
                     </Pressable>
                     {formOpen ? (
                       <View style={styles.formPanel}>
@@ -1152,10 +1174,7 @@ export function Floor() {
                             }
                             style={({ pressed }) => [
                               styles.formPlate,
-                              {
-                                borderTopColor: colors.mobilePremium.hairlineBorder,
-                                borderBottomColor: colors.mobilePremium.hairlineBorder,
-                              },
+                              { borderColor: colors.border },
                               pressed ? { opacity: PRESS_DIP } : null,
                             ]}
                             testID="form-plate"
@@ -1165,7 +1184,7 @@ export function Floor() {
                                 source={{ uri: plateUrl(entry.image) }}
                                 style={[
                                   StyleSheet.absoluteFillObject,
-                                  styles.formPlateFilter,
+                                  plateFilterStyle,
                                 ] as unknown as ImageStyle[]}
                                 accessibilityElementsHidden
                                 testID="form-plate-image-a"
@@ -1190,7 +1209,10 @@ export function Floor() {
                                 >
                                   <Image
                                     source={{ uri: plateUrl(entry.imageB) }}
-                                    style={[StyleSheet.absoluteFillObject, styles.formPlateFilter] as unknown as ImageStyle[]}
+                                    style={[
+                                      StyleSheet.absoluteFillObject,
+                                      plateFilterStyle,
+                                    ] as unknown as ImageStyle[]}
                                     accessibilityElementsHidden
                                     testID="form-plate-image-b"
                                     resizeMode="cover"
@@ -1729,8 +1751,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  mapChipButton: {
+    minWidth: 44,
+    height: 44,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerWord: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
   finishButton: {
     minHeight: 44,
@@ -1753,28 +1783,30 @@ const styles = StyleSheet.create({
   },
   stationHead: {
     gap: 4,
-    marginBottom: 2,
+    marginBottom: 0,
     marginTop: BLOCK_GAP,
   },
   stationName: {
-    ...INTERVAL.statement,
+    ...theme.typography.mobileTitle,
   },
+  stationNameWeb: {
+    textWrap: 'balance',
+  } as unknown as TextStyle,
   stationMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     minHeight: 44,
   },
-  // THE COUNT — the done/asked figure in the station meta row.
-  countFigure: {
-    ...theme.typography.mobileFigure,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    marginLeft: 'auto',
-    marginRight: 4,
+  // THE COUNT — done sets of the program's ask, sitting left in the count row.
+  countLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    flex: 1,
   },
   furnitureWord: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
   removeCta: {
     height: 44,
@@ -1805,19 +1837,23 @@ const styles = StyleSheet.create({
   },
   // ── THE FORM CHECK (mid-workout reference) ─────────────────────────
   formToggle: {
-    minHeight: 44,
-    justifyContent: 'center',
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    borderTopWidth: 1,
+    marginTop: 12,
   },
   formToggleWord: {
-    ...theme.typography.mobileEyebrow,
+    ...theme.typography.mobileBody,
   },
   formPanel: {
     marginTop: 2,
     marginBottom: 6,
   },
   formPlate: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
+    borderWidth: 1,
     paddingVertical: 8,
     marginBottom: 8,
   },
@@ -1832,8 +1868,11 @@ const styles = StyleSheet.create({
     height: 220,
     width: '100%',
   },
-  formPlateFilter: {
-    filter: 'grayscale(1) sepia(0.22) contrast(1.04) brightness(1.03)',
+  formPlateFilterWeb: {
+    filter: 'grayscale(1) contrast(1.08)',
+  } as unknown as ImageStyle,
+  formPlateFilterDarkWeb: {
+    filter: 'grayscale(1) invert(1) contrast(1.04)',
   } as unknown as ImageStyle,
   // The cues — the body voice, truncated to three lines; READ MORE
   // wears the link red (the sanctioned second job).

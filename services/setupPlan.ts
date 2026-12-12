@@ -180,6 +180,19 @@ export interface StationCopy {
   kickerTarget: string;
   basisCaption: string;
   tone: PlanTone;
+  // ── Structured copy (the d04 station block) — additive, derived in the
+  // same function from the same inputs as the lines above. A bodyweight
+  // station (no working weight) prints its figure as "x 10" / "x 8–10".
+  /** "37.5 x 10" in the display unit, or null with no history. */
+  lastFigure: string | null;
+  /** "Just right · today" (verdict word · day word), "Unrated · today", or null. */
+  lastNote: string | null;
+  /** "37.5 x 8–10" (the plan's weight and range, or the reps for a bodyweight station). */
+  todayFigure: string;
+  /** Holding | First time | Reps climb | Weight up {step} {unit} | Reps drop | Weight down {step} {unit} | Deload. */
+  todayReason: string;
+  /** True for every reason except Holding and First time. */
+  todayChanged: boolean;
 }
 
 export interface PrescribeSlotInput {
@@ -739,6 +752,53 @@ function formatVerdict(rating: EffortRating | null): string {
   return 'UNRATED';
 }
 
+/** The structured copy's verdict words (sentence case, no glyph). */
+function formatVerdictWord(rating: EffortRating | null): string {
+  if (rating === 'light') return 'Too light';
+  if (rating === 'right') return 'Just right';
+  if (rating === 'heavy') return 'Too heavy';
+  return 'Unrated';
+}
+
+/** The day word the structured note uses — the lastLine recency token, lower-cased. */
+function dayWord(isoDate: string, nowMs: number): string {
+  return recencyToken(isoDate, nowMs).toLowerCase();
+}
+
+/** "37.5 × 10" — the figure in the display unit; no working load (null,
+ *  '-' or 0 — a bodyweight station) prints "× 10", never a zero that
+ *  means no data. */
+function figureWithWeight(weightDisplay: string | null, repsToken: string): string {
+  const load = weightDisplay == null ? NaN : Number(weightDisplay);
+  return Number.isFinite(load) && load > 0
+    ? `${weightDisplay} ${COPY_MULTIPLY} ${repsToken}`
+    : `${COPY_MULTIPLY} ${repsToken}`;
+}
+
+/** The structured Today reason — one plain phrase per plan reason. */
+function formatTodayReason(
+  reason: PlanReason,
+  stepDisplay: string,
+  unit: WeightUnit,
+): string {
+  switch (reason) {
+    case 'reps_climbed':
+      return 'Reps climb';
+    case 'weight_up':
+      return `Weight up ${stepDisplay} ${unit}`;
+    case 'reps_dropped':
+      return 'Reps drop';
+    case 'weight_down':
+      return `Weight down ${stepDisplay} ${unit}`;
+    case 'holding':
+      return 'Holding';
+    case 'first_time':
+      return 'First time';
+    case 'deload':
+      return 'Deload';
+  }
+}
+
 function toneForReason(reason: PlanReason): PlanTone {
   if (reason === 'reps_climbed' || reason === 'weight_up') return 'ink';
   if (reason === 'reps_dropped' || reason === 'weight_down') return 'secondary';
@@ -825,6 +885,27 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
       break;
   }
 
+  // ── The structured copy (additive) — the same inputs again, in words.
+  // The note joins through the fact join (middot + hair spaces).
+  const lastFigure = input.last
+    ? figureWithWeight(input.last.weightDisplay, String(input.last.reps))
+    : null;
+  const lastNote = input.last
+    ? joinFacts([formatVerdictWord(input.last.rating), dayWord(input.last.at, input.nowMs)])
+    : null;
+  const todayFigure = figureWithWeight(
+    input.today.weightDisplay,
+    input.today.reason === 'deload'
+      ? String(input.today.range[0])
+      : rangeLabel(input.today.range),
+  );
+  const todayReason = formatTodayReason(
+    input.today.reason,
+    input.stepDisplay,
+    input.unit,
+  );
+  const todayChanged = input.today.reason !== 'holding' && input.today.reason !== 'first_time';
+
   return {
     setupLine,
     lastLine,
@@ -832,6 +913,11 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
     kickerTarget,
     basisCaption,
     tone,
+    lastFigure,
+    lastNote,
+    todayFigure,
+    todayReason,
+    todayChanged,
   };
 }
 

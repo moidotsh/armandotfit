@@ -1,19 +1,30 @@
 // components/composed/StationLines.tsx
 //
-// Presentational block rendering a Floor station's SETUP, PLAN, and
-// LAST lines from the exact output of `buildStationCopy` (services/
-// setupPlan.ts). Composes no progression copy of its own; ink is state
-// (full ink on climb/weight-up, secondary on drop, muted on hold, first
-// time, and deload; none ever wears red). No line is clamped.
+// Presentational block rendering a Floor station's setup row and the
+// side-by-side Last time / Today columns from `buildStationCopy`
+// (services/setupPlan.ts). Composes no progression copy of its own:
+// Last time prints the last figure and verdict/day note (or "No history
+// yet"); Today prints the plan's figure and plain-word reason (brandText
+// when the plan moves, textSecondary when holding or first time).
+// Stacks on windows narrower than 390; figures never truncate.
 
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useAppTheme } from '../../context';
 import { theme, PRESS_DIP } from '../../constants';
 import type { StationCopy } from '../../services';
 
+const CHEVRON = '\u203A';
+const STACK_BREAKPOINT = 390;
+
 export interface StationLinesProps {
-  /** Exact copy strings and tone from `buildStationCopy`. */
+  /** Exact copy strings and structured fields from `buildStationCopy`. */
   copy: StationCopy;
   /** Active setup label (null = plain setup). */
   setupLabel: string | null;
@@ -29,18 +40,14 @@ export function StationLines({
   testID,
 }: StationLinesProps) {
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const stacked = width < STACK_BREAKPOINT;
   const tid = testID ?? 'station-lines';
   const resolvedLabel = copy.setupLine ?? setupLabel;
-
-  const planColor =
-    copy.tone === 'ink'
-      ? colors.text
-      : copy.tone === 'secondary'
-        ? colors.textSecondary
-        : colors.textMuted;
+  const hasHistory = copy.lastFigure != null;
 
   return (
-    <View testID={tid}>
+    <View style={styles.root} testID={tid}>
       <Pressable
         onPress={onPressSetup}
         accessibilityRole="button"
@@ -57,59 +64,125 @@ export function StationLines({
       >
         {resolvedLabel ? (
           <Text style={[styles.setupText, { color: colors.textMuted }]}>
-            {'SETUP: '}
+            {'Setup: '}
             <Text style={[styles.setupValue, { color: colors.text }]}>
               {resolvedLabel}
             </Text>
+            {` ${CHEVRON}`}
           </Text>
         ) : (
           <Text style={[styles.setupText, { color: colors.textMuted }]}>
-            + SETUP
+            {`Add a setup ${CHEVRON}`}
           </Text>
         )}
       </Pressable>
 
-      <View style={styles.contextBlock}>
-        <Text
-          style={[styles.planLine, { color: planColor }]}
+      <View
+        style={[
+          styles.columns,
+          stacked ? styles.columnsStacked : styles.columnsRow,
+          { borderTopColor: colors.text },
+        ]}
+      >
+        <View
+          style={stacked ? styles.columnStacked : styles.column}
+          testID={`${tid}-last`}
+        >
+          <Text style={[styles.columnLabel, { color: colors.textMuted }]}>
+            Last time
+          </Text>
+          <Text
+            style={[
+              styles.columnFigure,
+              { color: hasHistory ? colors.text : colors.textMuted },
+            ]}
+          >
+            {hasHistory ? copy.lastFigure : 'No history yet'}
+          </Text>
+          {hasHistory && copy.lastNote ? (
+            <Text style={[styles.columnNote, { color: colors.textSecondary }]}>
+              {copy.lastNote}
+            </Text>
+          ) : null}
+        </View>
+
+        <View
+          style={stacked ? styles.columnStacked : styles.column}
           testID={`${tid}-plan`}
         >
-          {copy.planLine}
-        </Text>
-        {copy.lastLine ? (
-          <Text
-            style={[styles.lastLine, { color: colors.textMuted }]}
-            testID={`${tid}-last`}
-          >
-            {copy.lastLine}
+          <Text style={[styles.columnLabel, { color: colors.textMuted }]}>
+            Today
           </Text>
-        ) : null}
+          <Text style={[styles.columnFigure, { color: colors.text }]}>
+            {copy.todayFigure}
+          </Text>
+          <Text
+            style={[
+              styles.columnReason,
+              {
+                color: copy.todayChanged
+                  ? colors.brandText
+                  : colors.textSecondary,
+              },
+            ]}
+          >
+            {copy.todayReason}
+          </Text>
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    marginTop: 4,
+  },
   setupToggle: {
     minHeight: 44,
     justifyContent: 'center',
   },
   setupText: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileMeta,
   },
   setupValue: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileMeta,
   },
-  contextBlock: {
-    gap: 2,
+  columns: {
+    borderTopWidth: 2,
+    paddingTop: 8,
+    gap: 14,
   },
-  planLine: {
-    ...theme.typography.mobileLedger,
+  columnsRow: {
+    flexDirection: 'row',
+  },
+  columnsStacked: {
+    flexDirection: 'column',
+  },
+  column: {
+    flex: 1,
+    minWidth: 0,
+  },
+  columnStacked: {
+    width: '100%',
+  },
+  columnLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  columnFigure: {
+    ...theme.typography.mobileSubtitle,
     fontVariant: ['tabular-nums'],
+    marginTop: 2,
   },
-  lastLine: {
-    ...theme.typography.mobileLedger,
-    fontVariant: ['tabular-nums'],
+  columnNote: {
+    ...theme.typography.mobileMeta,
+    marginTop: 2,
+  },
+  columnReason: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+    marginTop: 2,
   },
 });
 

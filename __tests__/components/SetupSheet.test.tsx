@@ -9,11 +9,31 @@ import { act, render, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
 import { SetupSheet } from '../../components/composed';
-import { deriveSetupList, type PlanSession } from '../../services';
-import { fromDisplayWeight } from '../../utils';
+import { COPY_MULTIPLY, deriveSetupList, type PlanSession } from '../../services';
+import { fromDisplayWeight, joinFacts } from '../../utils';
+import { theme } from '../../constants';
 
 function Wrap({ children }: { children: ReactNode }) {
   return <ThemeProvider>{children}</ThemeProvider>;
+}
+
+/** Read flattened RN style passed to a mocked host element in jsdom. */
+function flattenedStyle(el: Element | null): Record<string, unknown> {
+  if (!el) return {};
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+  if (!key) return {};
+  const raw = (el as unknown as Record<string, { style?: unknown }>)[key]?.style;
+  const out: Record<string, unknown> = {};
+  const visit = (s: unknown) => {
+    if (!s) return;
+    if (Array.isArray(s)) {
+      s.forEach(visit);
+    } else if (typeof s === 'object') {
+      Object.assign(out, s);
+    }
+  };
+  visit(raw);
+  return out;
 }
 
 /** Invoke React Native TextInput's `onChangeText` prop on a mocked `<textinput>` element. */
@@ -58,7 +78,7 @@ const CABLE_HISTORY: PlanSession[] = [
 ];
 
 describe('SetupSheet', () => {
-  it('lists setups with weight, reps, verdict glyph+word, recency, marks current, and selects on tap', () => {
+  it('lists setups with plain-word meta lines, 2px brand outline on current, and selects on tap', () => {
     const setups = deriveSetupList(CABLE_HISTORY, 'Lat Pulldown');
     const onSelectSetup = vi.fn();
     const onOpenChange = vi.fn();
@@ -86,12 +106,20 @@ describe('SetupSheet', () => {
 
     expect(getByText('dual pulley')).toBeTruthy();
     expect(getByText('single pulley')).toBeTruthy();
-    expect(getByText('CURRENT')).toBeTruthy();
-    expect(container.textContent).toContain('300×10 lb');
-    expect(container.textContent).toContain('+ LIGHT');
-    expect(container.textContent).toContain('120×10 lb');
-    expect(container.textContent).toContain('✓ RIGHT');
-    expect(container.textContent).toContain('2D AGO');
+    expect(container.querySelector('[testid="sheet-current-mark"]')).not.toBeNull();
+    expect(container.textContent).toContain(
+      joinFacts([`300 ${COPY_MULTIPLY} 10`, 'too light', 'Thu']),
+    );
+    expect(container.textContent).toContain(
+      joinFacts([`120 ${COPY_MULTIPLY} 10`, 'just right', 'Thu']),
+    );
+
+    // Current setup row (index 1: dual pulley) wears a 2px brand outline on all 4 sides + 12 inner padding.
+    const currentRow = container.querySelector('[testid="sheet-option-1"]');
+    const currentStyle = flattenedStyle(currentRow);
+    expect(currentStyle.borderWidth).toBe(2);
+    expect(currentStyle.borderColor).toBe(theme.colors.light.brand);
+    expect(currentStyle.padding).toBe(12);
 
     // Choose single pulley (index 0 because it was the second block in the session -> newest seq).
     fireEvent.click(getByText('single pulley'));

@@ -905,6 +905,7 @@ describe('setupPlan - copy builder and character scan', () => {
 
   const X = COPY_MULTIPLY;
   const R = COPY_RANGE_DASH;
+  const J = FACT_JOIN;
 
   const copyCases: ReadonlyArray<{
     name: string;
@@ -941,6 +942,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 8${R}10, reps climb`,
         basisCaption: 'lb total',
         tone: 'ink',
+        lastFigure: `300 ${X} 8`,
+        lastNote: `Too light${J}2d ago`,
+        todayFigure: `300 ${X} 8${R}10`,
+        todayReason: 'Reps climb',
+        todayChanged: true,
       },
     },
     {
@@ -973,6 +979,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 6${R}8, weight up 5 lb`,
         basisCaption: 'lb per side',
         tone: 'ink',
+        lastFigure: `30 ${X} 12`,
+        lastNote: `Too light${J}today`,
+        todayFigure: `35 ${X} 6${R}8`,
+        todayReason: 'Weight up 5 lb',
+        todayChanged: true,
       },
     },
     {
@@ -1005,6 +1016,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 6${R}8, reps drop`,
         basisCaption: 'kg per side',
         tone: 'secondary',
+        lastFigure: `15 ${X} 7`,
+        lastNote: `Too heavy${J}1d ago`,
+        todayFigure: `15 ${X} 6${R}8`,
+        todayReason: 'Reps drop',
+        todayChanged: true,
       },
     },
     {
@@ -1037,6 +1053,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 6${R}8, weight down 5 lb`,
         basisCaption: 'lb total',
         tone: 'secondary',
+        lastFigure: `120 ${X} 5`,
+        lastNote: `Too heavy${J}14d ago`,
+        todayFigure: `115 ${X} 6${R}8`,
+        todayReason: 'Weight down 5 lb',
+        todayChanged: true,
       },
     },
     {
@@ -1069,6 +1090,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 8${R}10`,
         basisCaption: 'kg total',
         tone: 'muted',
+        lastFigure: `60 ${X} 9`,
+        lastNote: `Just right${J}2d ago`,
+        todayFigure: `60 ${X} 8${R}10`,
+        todayReason: 'Holding',
+        todayChanged: false,
       },
     },
     {
@@ -1101,6 +1127,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 8${R}10`,
         basisCaption: 'lb total',
         tone: 'muted',
+        lastFigure: `140 ${X} 8`,
+        lastNote: `Unrated${J}1d ago`,
+        todayFigure: `140 ${X} 8${R}10`,
+        todayReason: 'Holding',
+        todayChanged: false,
       },
     },
     {
@@ -1127,6 +1158,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 8${R}10`,
         basisCaption: 'lb per side',
         tone: 'muted',
+        lastFigure: null,
+        lastNote: null,
+        todayFigure: `${X} 8${R}10`,
+        todayReason: 'First time',
+        todayChanged: false,
       },
     },
     {
@@ -1153,6 +1189,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: `target 6${R}8`,
         basisCaption: 'kg total',
         tone: 'muted',
+        lastFigure: null,
+        lastNote: null,
+        todayFigure: `${X} 6${R}8`,
+        todayReason: 'First time',
+        todayChanged: false,
       },
     },
     {
@@ -1185,6 +1226,11 @@ describe('setupPlan - copy builder and character scan', () => {
         kickerTarget: 'target 6, deload',
         basisCaption: 'lb total',
         tone: 'muted',
+        lastFigure: `300 ${X} 12`,
+        lastNote: `Too light${J}2d ago`,
+        todayFigure: `300 ${X} 6`,
+        todayReason: 'Deload',
+        todayChanged: true,
       },
     },
   ];
@@ -1218,8 +1264,8 @@ describe('setupPlan - copy builder and character scan', () => {
       }
     }
 
-    // Character scan: ASCII + {U+00D7, U+2013, U+2713, U+2212} ONLY; no em dash.
-    const ALLOWED_NON_ASCII = new Set([0x00d7, 0x2013, 0x2713, 0x2212]);
+    // Character scan: ASCII + {U+00D7, U+2013, U+2713, U+2212, U+00B7, U+2009} ONLY; no em dash.
+    const ALLOWED_NON_ASCII = new Set([0x00d7, 0x2013, 0x2713, 0x2212, 0x00b7, 0x2009]);
     for (const str of allStrings) {
       expect(str.includes('\u2014')).toBe(false);
       // Owner's copy law: no EARNED in any letter case, no bare (UP) or (DOWN).
@@ -1242,6 +1288,186 @@ describe('setupPlan - copy builder and character scan', () => {
         rendered,
       ),
     );
+  });
+
+  it('structured copy — holding: lastFigure, lastNote, todayFigure, Holding, todayChanged false', () => {
+    const copy = buildStationCopy({
+      setupLabel: 'dual pulley, column 2',
+      last: {
+        weightDisplay: '37.5',
+        reps: 10,
+        range: [8, 10],
+        rating: 'right',
+        at: todayIso,
+      },
+      today: {
+        weightDisplay: '37.5',
+        range: [8, 10],
+        reason: 'holding',
+        prevRange: null,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: nowLocal,
+    });
+    expect(copy.lastFigure).toBe(`37.5 ${X} 10`);
+    expect(copy.lastNote).toBe(`Just right${J}today`);
+    expect(copy.todayFigure).toBe(`37.5 ${X} 8${R}10`);
+    expect(copy.todayReason).toBe('Holding');
+    expect(copy.todayChanged).toBe(false);
+  });
+
+  it('structured copy — moving: reps climb, weight up, reps drop, weight down set todayChanged true', () => {
+    const base = {
+      setupLabel: 'dual pulley',
+      last: {
+        weightDisplay: '37.5',
+        reps: 10,
+        range: [8, 10] as Rung,
+        rating: 'light' as const,
+        at: twoDaysAgoIso,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg' as const,
+      targetSets: 3,
+      loadBasis: 'total' as const,
+      nowMs: nowLocal,
+    };
+
+    const climbed = buildStationCopy({
+      ...base,
+      today: { weightDisplay: '37.5', range: [10, 12], reason: 'reps_climbed', prevRange: [8, 10] },
+    });
+    expect(climbed.todayFigure).toBe(`37.5 ${X} 10${R}12`);
+    expect(climbed.todayReason).toBe('Reps climb');
+    expect(climbed.todayChanged).toBe(true);
+
+    const up = buildStationCopy({
+      ...base,
+      today: { weightDisplay: '40', range: [8, 10], reason: 'weight_up', prevRange: [12, 15] },
+    });
+    expect(up.todayFigure).toBe(`40 ${X} 8${R}10`);
+    expect(up.todayReason).toBe('Weight up 2.5 kg');
+    expect(up.todayChanged).toBe(true);
+
+    const dropped = buildStationCopy({
+      ...base,
+      last: { ...base.last, rating: 'heavy' },
+      today: { weightDisplay: '37.5', range: [6, 8], reason: 'reps_dropped', prevRange: [8, 10] },
+    });
+    expect(dropped.lastNote).toBe(`Too heavy${J}2d ago`);
+    expect(dropped.todayReason).toBe('Reps drop');
+    expect(dropped.todayChanged).toBe(true);
+
+    const down = buildStationCopy({
+      ...base,
+      last: { ...base.last, rating: 'heavy' },
+      today: { weightDisplay: '35', range: [8, 10], reason: 'weight_down', prevRange: null },
+    });
+    expect(down.todayReason).toBe('Weight down 2.5 kg');
+    expect(down.todayChanged).toBe(true);
+  });
+
+  it('structured copy — first time: todayFigure uses reps only, First time, todayChanged false', () => {
+    const copy = buildStationCopy({
+      setupLabel: null,
+      last: null,
+      today: {
+        weightDisplay: null,
+        range: [8, 10],
+        reason: 'first_time',
+        prevRange: null,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: nowLocal,
+    });
+    expect(copy.lastFigure).toBeNull();
+    expect(copy.lastNote).toBeNull();
+    expect(copy.todayFigure).toBe(`${X} 8${R}10`);
+    expect(copy.todayReason).toBe('First time');
+    expect(copy.todayChanged).toBe(false);
+  });
+
+  it('structured copy — no history and bodyweight: null last fields when absent, x reps when load is 0', () => {
+    const noHistory = buildStationCopy({
+      setupLabel: 'cable tower',
+      last: null,
+      today: {
+        weightDisplay: '20',
+        range: [10, 12],
+        reason: 'holding',
+        prevRange: null,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 2,
+      loadBasis: 'total',
+      nowMs: nowLocal,
+    });
+    expect(noHistory.lastFigure).toBeNull();
+    expect(noHistory.lastNote).toBeNull();
+    expect(noHistory.todayFigure).toBe(`20 ${X} 10${R}12`);
+
+    const bodyweight = buildStationCopy({
+      setupLabel: null,
+      last: {
+        weightDisplay: '0',
+        reps: 15,
+        range: [12, 15],
+        rating: null,
+        at: todayIso,
+      },
+      today: {
+        weightDisplay: '0',
+        range: [12, 15],
+        reason: 'holding',
+        prevRange: null,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 2,
+      loadBasis: 'total',
+      nowMs: nowLocal,
+    });
+    expect(bodyweight.lastFigure).toBe(`${X} 15`);
+    expect(bodyweight.lastNote).toBe(`Unrated${J}today`);
+    expect(bodyweight.todayFigure).toBe(`${X} 12${R}15`);
+    expect(bodyweight.todayReason).toBe('Holding');
+    expect(bodyweight.todayChanged).toBe(false);
+  });
+
+  it('structured copy — deload: Deload reason with todayChanged true and origin low-end reps', () => {
+    const copy = buildStationCopy({
+      setupLabel: 'dual pulley',
+      last: {
+        weightDisplay: '300',
+        reps: 12,
+        range: [10, 12],
+        rating: 'light',
+        at: twoDaysAgoIso,
+      },
+      today: {
+        weightDisplay: '300',
+        range: [8, 10],
+        reason: 'deload',
+        prevRange: [10, 12],
+      },
+      stepDisplay: '5',
+      unit: 'lb',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: nowLocal,
+    });
+    expect(copy.lastFigure).toBe(`300 ${X} 12`);
+    expect(copy.lastNote).toBe(`Too light${J}2d ago`);
+    expect(copy.todayFigure).toBe(`300 ${X} 8`);
+    expect(copy.todayReason).toBe('Deload');
+    expect(copy.todayChanged).toBe(true);
   });
 });
 
