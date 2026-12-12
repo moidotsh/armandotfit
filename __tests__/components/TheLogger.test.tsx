@@ -47,10 +47,10 @@ describe('TheLogger — the stepper pairs', () => {
         />
       </Wrap>,
     );
-    fireEvent.click(getByLabelText('Increase reps by 1'));
+    fireEvent.click(getByLabelText('Increase reps by 1 rep'));
     expect(onChangeReps).toHaveBeenCalledWith(9);
     expect(onChangeWeight).not.toHaveBeenCalled();
-    fireEvent.click(getByLabelText('Decrease reps by 1'));
+    fireEvent.click(getByLabelText('Decrease reps by 1 rep'));
     expect(onChangeReps).toHaveBeenCalledWith(7);
   });
 
@@ -62,7 +62,7 @@ describe('TheLogger — the stepper pairs', () => {
         <TheLogger {...base} onChangeWeight={onChangeWeight} testID="log" />
       </Wrap>,
     );
-    fireEvent.click(getByLabelText(`Increase weight by ${step}`));
+    fireEvent.click(getByLabelText(`Increase weight by ${step} kilograms`));
     expect(onChangeWeight).toHaveBeenCalledWith(60 + step);
   });
 
@@ -78,7 +78,41 @@ describe('TheLogger — the stepper pairs', () => {
         />
       </Wrap>,
     );
-    fireEvent.click(getByLabelText('Increase reps by 1'));
+    fireEvent.click(getByLabelText('Increase reps by 1 rep'));
     expect(onChangeReps).toHaveBeenCalledWith(9);
+  });
+
+  it('prints digits only (never 30s) and renders all four basis captions with no EARNED text', () => {
+    const cases = [
+      { unit: 'lb' as const, loadBasis: 'per-side' as const, caption: 'lb per side', a11y: 'pounds per side' },
+      { unit: 'kg' as const, loadBasis: 'per-side' as const, caption: 'kg per side', a11y: 'kilograms per side' },
+      { unit: 'lb' as const, loadBasis: 'total' as const, caption: 'lb', a11y: 'pounds' },
+      { unit: 'kg' as const, loadBasis: 'total' as const, caption: 'kg', a11y: 'kilograms' },
+    ];
+
+    for (const c of cases) {
+      const { getByText, queryByText, container, unmount } = render(
+        <Wrap>
+          <TheLogger
+            {...base}
+            weight={30}
+            reps={10}
+            unit={c.unit}
+            loadBasis={c.loadBasis}
+            kickerTarget="TGT 10–12 (REPS UP)"
+            testID="log"
+          />
+        </Wrap>,
+      );
+      expect(getByText('30')).toBeTruthy();
+      expect(queryByText('30s')).toBeNull();
+      expect(getByText(c.caption)).toBeTruthy();
+      expect(getByText('SET 02 · TGT 10–12 (REPS UP)')).toBeTruthy();
+      expect(queryByText(/EARNED/i)).toBeNull();
+      expect(container.querySelector('[testid="log"]')?.getAttribute('aria-label')).toContain(
+        c.a11y,
+      );
+      unmount();
+    }
   });
 });

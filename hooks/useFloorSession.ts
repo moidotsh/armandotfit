@@ -1,31 +1,32 @@
 // hooks/useFloorSession.ts
 //
 // The live session's composite state (S16): draft lifecycle + stats +
-// prefills, one hook so the Floor is composition instead of
+// cached history, one hook so the Floor is composition instead of
 // orchestration. Everything here is computed at read or held in the
 // workout store — nothing is persisted by this hook.
 //
 //   • Hydration — the draft seeds from the program slots once per
 //     session (local + synchronous; the program is TypeScript data).
-//     Idempotent via ref + the empty-draft check, so a user who
-//     discards all exercises and re-adds manually won't get re-seeded.
-//   • Last-tags prefill — the caller's most recent tags per exercise
-//     replace the program's suggested prefill exactly once per
-//     session (guarded by ref).
+//     Each station resolves its default setup and load basis
+//     synchronously from the cached 200-session history and program
+//     overrides. Idempotent via ref + the empty-draft check, so a user
+//     who discards all exercises and re-adds manually won't get
+//     re-seeded, and a continued session keeps its exact setup & basis.
 //   • Stats — elapsed (useNowTick owns the paired interval), filled
-//     sets, tonnage.
-//   • Top sets — the shared useTopSetsByName derivation (the armed
-//     prefill: you walk in matched to what your best loaded last
-//     time).
+//     sets, tonnage routed through setVolumeKg with each station's
+//     load basis.
+//   • History — the full shared 200-session history cache for plan
+//     derivation, setup lists, and per-setup all-time records.
 
 import { useEffect, useRef } from 'react';
-import { useWorkoutStore, useProgramOverrideStore } from '../stores';
-import { useLastUsedTags, useTopSetsByName } from './queries';
+import {
+  useWorkoutStore,
+  useProgramOverrideStore,
+  useSplitPreferenceStore,
+} from '../stores';
+import { useSessionHistory, useTopSetsByName } from './queries';
 import { useNowTick } from './useNowTick';
-import { resolveLiveSlots } from '../services';
-import { useSplitPreferenceStore } from '../stores';
-import { sumVolume, formatElapsed } from '../services';
-import { isPerSideInstance } from '../shared/exercises';
+import { resolveLiveSlots, setVolumeKg, formatElapsed } from '../services';
 
 export function useFloorSession() {
   const draft = useWorkoutStore((s) => s.draft);
@@ -33,9 +34,13 @@ export function useFloorSession() {
   const isSaving = useWorkoutStore((s) => s.isSaving);
   const sessionError = useWorkoutStore((s) => s.sessionError);
   const hydrateFromSplit = useWorkoutStore((s) => s.hydrateFromSplit);
-  const setDraftExerciseTags = useWorkoutStore((s) => s.setDraftExerciseTags);
   const programOverrides = useProgramOverrideStore((s) => s.overrides);
   const edition = useSplitPreferenceStore((s) => s.edition);
+
+  // Full cached history (200 sessions) — feeds synchronous session-start
+  // default setup resolution and Floor plan/record derivations.
+  const historyQuery = useSessionHistory();
+  const history = historyQuery.data ?? [];
 
   // Hydrate the draft from the program slots once per session.
   const hydratedRef = useRef(false);
@@ -62,43 +67,29 @@ export function useFloorSession() {
       edition,
     );
     if (slots.length > 0) {
-      hydrateFromSplit(slots);
+      hydrateFromSplit(slots, {
+        sessions: history,
+        overrides: programOverrides,
+      });
     }
-  }, [draft, hydrateFromSplit, programOverrides, edition]);
+  }, [draft, hydrateFromSplit, programOverrides, edition, history]);
 
-  // "What did I use last time" — the caller's most recent tags per
-  // exercise replace the program's suggested prefill exactly once per
-  // session. Program tags remain one tap away in the chip suggestions.
-  const draftNames = draft && draft.exercises.length > 0
-    ? draft.exercises.map((e) => e.exerciseName)
-    : null;
-  const lastTagsQuery = useLastUsedTags(draftNames);
-  const lastTagsRef = useRef(false);
-  useEffect(() => {
-    if (!draft || lastTagsRef.current) return;
-    const byName = lastTagsQuery.data;
-    if (!byName || byName.size === 0) return;
-    lastTagsRef.current = true;
-    for (const ex of draft.exercises) {
-      const last = byName.get(ex.exerciseName.toLowerCase());
-      if (last && last.length > 0) {
-        setDraftExerciseTags(ex.localId, last);
-      }
-    }
-  }, [draft, lastTagsQuery.data, setDraftExerciseTags]);
-
-  // Live stats.
+  // Live stats — tonnage routed through setVolumeKg with each station's
+  // own load basis.
   const nowTick = useNowTick();
   const sessionSets = draft
     ? draft.exercises.reduce((n, e) => n + e.sets.length, 0)
     : 0;
   const sessionKg = draft
-    ? draft.exercises.reduce((n, e) => n + sumVolume(e.sets, undefined, isPerSideInstance(e.tags)), 0)
+    ? draft.exercises.reduce(
+        (n, e) =>
+          n + e.sets.reduce((m, s) => m + setVolumeKg(s, e.loadBasis), 0),
+        0,
+      )
     : 0;
   const elapsed = draft?.date ? formatElapsed(draft.date, nowTick) : '00:00';
 
-  // The armed prefill — per exercise name, the TOP set of the most
-  // recent session that has it (the shared derivation).
+  // Legacy topSets kept until Commit 2 migrates Floor.tsx onto derivePlan.
   const topSets = useTopSetsByName().map;
 
   return {
@@ -109,6 +100,7 @@ export function useFloorSession() {
     sessionSets,
     sessionKg,
     elapsed,
+    history,
     topSets,
   };
 }

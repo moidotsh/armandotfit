@@ -119,6 +119,63 @@ describe('workoutStore draft persistence', () => {
     expect(s.draft).not.toHaveProperty('splitType');
   });
 
+  it('a v1 blob migrates to v2: per-arm + rope becomes label rope and per-side; untagged dumbbell stays total', async () => {
+    const v1 = {
+      state: {
+        draft: {
+          date: '2026-10-06T08:00:00.000Z',
+          program: { kind: 'edition', split: 'twoADay' },
+          day: 2,
+          adHoc: false,
+          sessionMode: 'pm',
+          notes: null,
+          exercises: [
+            {
+              localId: 'ex-cable',
+              exerciseSlug: 'cable-triceps-pushdown',
+              exerciseName: 'Cable Triceps Pushdown',
+              position: 1,
+              tags: ['per-arm', 'rope'],
+              targetRx: '3 × 8–10',
+              rating: null,
+              note: null,
+              sets: [{ localId: 's1', position: 1, reps: 10, weight: 20, note: null }],
+            },
+            {
+              localId: 'ex-db',
+              exerciseSlug: 'dumbbell-curl',
+              exerciseName: 'Dumbbell Curl',
+              position: 2,
+              tags: [],
+              targetRx: '3 × 8–10',
+              rating: null,
+              note: null,
+              sets: [{ localId: 's2', position: 1, reps: 10, weight: 30, note: null }],
+            },
+          ],
+          cardio: [],
+        },
+        sessionStartedAt: '2026-10-06T08:00:00.000Z',
+        isSessionActive: true,
+        selectedExerciseLocalId: 'ex-cable',
+      },
+      version: 1,
+    };
+    window.localStorage.setItem(KEY, JSON.stringify(v1));
+    vi.resetModules();
+    const { useWorkoutStore: freshStore } = await import(
+      '../../stores/workoutStore'
+    );
+    await Promise.resolve();
+    const s = freshStore.getState();
+    expect(s.isSessionActive).toBe(true);
+    expect(s.draft?.exercises[0]?.setupLabel).toBe('rope');
+    expect(s.draft?.exercises[0]?.loadBasis).toBe('per-side');
+    // Untagged dumbbell draft stays total (never doubles already-logged weights).
+    expect(s.draft?.exercises[1]?.setupLabel).toBeNull();
+    expect(s.draft?.exercises[1]?.loadBasis).toBe('total');
+  });
+
   it('resetSession clears the persisted session', async () => {
     startAndLog();
     useWorkoutStore.getState().resetSession();

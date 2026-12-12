@@ -114,21 +114,162 @@ describe('workoutStore', () => {
     expect(dto!.exercises[0].rating).toBe('heavy');
   });
 
-  it('toLogSessionDTO drops half-filled sets and threads tags', () => {
+  it('toLogSessionDTO drops half-filled sets and sends setupLabel and loadBasis with no tags', () => {
     useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
     const localId = useWorkoutStore.getState().addExerciseToDraft({
       exerciseName: 'Leg Press',
+      setupLabel: 'window machine',
+      loadBasis: 'per-side',
     });
     useWorkoutStore.getState().addSetToDraft(localId, { reps: 8, weight: 180 });
     useWorkoutStore.getState().addSetToDraft(localId, { reps: 8, weight: null });
-    useWorkoutStore.getState().toggleDraftExerciseTag(localId, 'per-leg');
 
     const dto = useWorkoutStore.getState().toLogSessionDTO();
     expect(dto).not.toBeNull();
     expect(dto!.splitDay).toBe(1);
     expect(dto!.exercises).toHaveLength(1);
-    expect(dto!.exercises[0].tags).toEqual(['per-leg']);
+    expect(dto!.exercises[0].setupLabel).toBe('window machine');
+    expect(dto!.exercises[0].loadBasis).toBe('per-side');
+    expect(dto!.exercises[0].tags).toBeUndefined();
     expect(dto!.exercises[0].sets).toEqual([{ reps: 8, weight: 180, note: null }]);
+  });
+
+  it('setDraftExerciseSetup updates label and load basis in place on an empty station', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    const localId = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Lat Pulldown',
+      exerciseSlug: 'lat-pulldown',
+    });
+    useWorkoutStore.getState().setDraftExerciseSetup(localId, {
+      setupLabel: '  dual   pulley  ',
+      loadBasis: 'per-side',
+    });
+    const ex = useWorkoutStore.getState().draft!.exercises[0];
+    expect(ex.setupLabel).toBe('dual pulley');
+    expect(ex.loadBasis).toBe('per-side');
+    expect(useWorkoutStore.getState().draft!.exercises).toHaveLength(1);
+
+    // Clearing to plain normalizes whitespace to null.
+    useWorkoutStore.getState().setDraftExerciseSetup(localId, {
+      setupLabel: '   ',
+      loadBasis: 'total',
+    });
+    const plain = useWorkoutStore.getState().draft!.exercises[0];
+    expect(plain.setupLabel).toBeNull();
+    expect(plain.loadBasis).toBe('total');
+  });
+
+  it('insertSetupBlockAfter inserts a fresh block right after the station and renumbers positions', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'twoADay' }, day: 2, sessionMode: 'pm' });
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'pm'));
+    const first = useWorkoutStore.getState().draft!.exercises[0]; // Lat Pulldown
+    useWorkoutStore.getState().addSetToDraft(first.localId, { reps: 10, weight: 136 });
+    useWorkoutStore.getState().setDraftExerciseRating(first.localId, 'light');
+
+    const insertedId = useWorkoutStore.getState().insertSetupBlockAfter(first.localId, {
+      setupLabel: 'single pulley',
+      loadBasis: 'total',
+    });
+
+    const exercises = useWorkoutStore.getState().draft!.exercises;
+    expect(exercises).toHaveLength(5);
+    expect(exercises.map((e) => e.position)).toEqual([1, 2, 3, 4, 5]);
+    // Original station keeps its sets and rating.
+    expect(exercises[0].localId).toBe(first.localId);
+    expect(exercises[0].sets).toHaveLength(1);
+    expect(exercises[0].rating).toBe('light');
+    // Inserted station sits right after it with empty sets, no rating, same movement & Rx.
+    expect(exercises[1].localId).toBe(insertedId);
+    expect(exercises[1].exerciseName).toBe(first.exerciseName);
+    expect(exercises[1].exerciseSlug).toBe(first.exerciseSlug);
+    expect(exercises[1].targetRx).toBe(first.targetRx);
+    expect(exercises[1].setupLabel).toBe('single pulley');
+    expect(exercises[1].loadBasis).toBe('total');
+    expect(exercises[1].sets).toEqual([]);
+    expect(exercises[1].rating).toBeNull();
+    expect(useWorkoutStore.getState().selectedExerciseLocalId).toBe(insertedId);
+  });
+
+  it('hydrateFromSplit resolves defaults in order: pinned override > recent history > authored > plain', () => {
+    useWorkoutStore.getState().startSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 2,
+      sessionMode: 'pm',
+    });
+    const slots = [
+      // Slot 1: pinned via override -> 'far column' (wins over history 'dual pulley' & authored)
+      { exercise: 'lat-pulldown' as const, suggestedTags: ['underhand', 'lat-bar'], sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 1 },
+      // Slot 2: no override -> history has 'rope kneel' (wins over authored 'eccentric')
+      { exercise: 'machine-ab-crunch' as const, suggestedTags: ['eccentric'], sets: [3, 3] as [number, number], reps: [10, 12] as [number, number], position: 2 },
+      // Slot 3: no override, no history, no authored -> plain + catalog per-side for Dumbbell Curl
+      { exercise: 'dumbbell-curl' as const, suggestedTags: [], sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 3 },
+      // Slot 4: no override, no history -> authored 'rope' + catalog total
+      { exercise: 'face-pull' as const, suggestedTags: ['rope'], sets: [3, 3] as [number, number], reps: [12, 15] as [number, number], position: 4 },
+    ];
+    useWorkoutStore.getState().hydrateFromSplit(slots, {
+      overrides: {
+        'twoADay:2:pm:1': { tags: ['far-column'] },
+      },
+      sessions: [
+        {
+          startedAt: '2026-12-10T10:00:00.000Z',
+          exercises: [
+            {
+              exerciseName: 'Lat Pulldown',
+              setupLabel: 'dual pulley',
+              loadBasis: 'total',
+              sets: [{ weight: 100, reps: 10 }],
+            },
+            {
+              exerciseName: 'Machine Ab Crunch',
+              setupLabel: 'rope kneel',
+              loadBasis: 'total',
+              sets: [{ weight: 50, reps: 12 }],
+            },
+          ],
+        },
+      ],
+    });
+    const exercises = useWorkoutStore.getState().draft!.exercises;
+    expect(exercises[0].setupLabel).toBe('far column');
+    expect(exercises[0].loadBasis).toBe('total');
+    expect(exercises[1].setupLabel).toBe('rope kneel');
+    expect(exercises[2].setupLabel).toBeNull();
+    expect(exercises[2].loadBasis).toBe('per-side');
+    expect(exercises[3].setupLabel).toBe('rope');
+    expect(exercises[3].loadBasis).toBe('total');
+  });
+
+  it('continueSession preserves exact setupLabel and loadBasis', () => {
+    useWorkoutStore.getState().continueSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 2,
+      sessionMode: 'pm',
+      exercises: [
+        {
+          exerciseName: 'Lat Pulldown',
+          exerciseSlug: 'lat-pulldown',
+          tags: [],
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          targetRx: '3 × 8–10',
+        },
+        {
+          exerciseName: 'Dumbbell Curl',
+          exerciseSlug: 'dumbbell-curl',
+          tags: [],
+          setupLabel: null,
+          loadBasis: 'per-side',
+          targetRx: '3 × 8–10',
+        },
+      ],
+      cardio: [],
+    });
+    const exercises = useWorkoutStore.getState().draft!.exercises;
+    expect(exercises[0].setupLabel).toBe('dual pulley');
+    expect(exercises[0].loadBasis).toBe('total');
+    expect(exercises[1].setupLabel).toBeNull();
+    expect(exercises[1].loadBasis).toBe('per-side');
   });
 
   it('continuation blocks: adHoc opens empty, a null day saves ad-hoc', () => {

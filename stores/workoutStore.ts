@@ -40,14 +40,26 @@ import type { SessionMode } from '../constants';
 import type {
   EffortRating,
   LiveProgram,
+  LoadBasis,
   LoggedExerciseInputDTO,
   LogSessionDTO,
   PreferredSplit,
+  ProgramSlotOverride,
 } from '../shared/types';
 import { tagsWithAxisRespected } from '../shared/exercises';
-import type { ExerciseKey, ResolvedSlot } from '../shared/exercises/splits';
-import { SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
+import type { ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
+import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
+import {
+  defaultLoadBasis,
+  legacyBasisFromTags,
+  legacySetupFromTags,
+  liveSlotKey,
+  normalizeLoadBasis,
+  normalizeSetupLabel,
+  resolveDefaultSetup,
+  type PlanSession,
+} from '../services';
 
 /** Client-only draft set (no server id yet). */
 export interface DraftSet {
@@ -69,6 +81,10 @@ export interface DraftExercise {
   exerciseName: string;
   position: number;
   tags: string[];
+  /** Per-setup label (null = plain setup). */
+  setupLabel: string | null;
+  /** Stored load basis ('total' or 'per-side'). */
+  loadBasis: LoadBasis;
   /** Programmed Rx label (e.g. '3 × 8–10') — display only, never saved. */
   targetRx: string | null;
   /** THE PROGRESSION RATING — the station's verdict (light/right/heavy);
@@ -76,6 +92,14 @@ export interface DraftExercise {
   rating: EffortRating | null;
   note: string | null;
   sets: DraftSet[];
+}
+
+/** Optional synchronous context for resolving default setup & basis. */
+export interface SetupResolutionContext {
+  sessions?: ReadonlyArray<PlanSession>;
+  overrides?: Readonly<Record<string, ProgramSlotOverride>>;
+  /** Optional window override when appending the other window's slots. */
+  window?: SessionWindow;
 }
 
 /** Client-only draft session (no server id yet). */
@@ -176,26 +200,39 @@ interface WorkoutState {
       exerciseName: string;
       exerciseSlug: string;
       tags: string[];
+      setupLabel?: string | null;
+      loadBasis?: LoadBasis;
       targetRx: string | null;
       sets?: Array<{ weight: number | null; reps: number }>;
     }>;
     cardio: CardioStationKey[];
   }) => void;
-  addExerciseToDraft: (exercise: {
-    exerciseName: string;
-    exerciseSlug?: string;
-    targetRx?: string | null;
-  }) => string;
+  addExerciseToDraft: (
+    exercise: {
+      exerciseName: string;
+      exerciseSlug?: string;
+      targetRx?: string | null;
+      setupLabel?: string | null;
+      loadBasis?: LoadBasis;
+    },
+    sessions?: ReadonlyArray<PlanSession>,
+  ) => string;
   /**
-   * Bulk-populate the draft from the program's split slots. Pre-fills
-   * each exercise with its suggested tags + Rx label + an empty set row
-   * per programmed set. The caller MUST guard with
+   * Bulk-populate the draft from the program's split slots. Resolves each
+   * station's default setup label and load basis synchronously from the
+   * cached history and program overrides. The caller MUST guard with
    * `draft.exercises.length === 0` — this overwrites unconditionally.
    */
-  hydrateFromSplit: (slots: ResolvedSlot[]) => void;
+  hydrateFromSplit: (
+    slots: ResolvedSlot[],
+    context?: SetupResolutionContext,
+  ) => void;
   /** Append the other window's slots to the RUNNING session (the
    *  Floor's ADD PM/AM EXERCISES link — one big session). */
-  appendDraftSlots: (slots: ResolvedSlot[]) => void;
+  appendDraftSlots: (
+    slots: ResolvedSlot[],
+    context?: SetupResolutionContext,
+  ) => void;
   removeExerciseFromDraft: (localId: string) => void;
   /** CARDIO (pass C1): add a machine station to the draft. */
   addCardioToDraft: (station: CardioStationKey) => string;
@@ -212,6 +249,18 @@ interface WorkoutState {
   updateSetInDraft: (exerciseLocalId: string, setLocalId: string, patch: Partial<DraftSet>) => void;
   removeSetFromDraft: (exerciseLocalId: string, setLocalId: string) => void;
   setDraftNotes: (notes: string | null) => void;
+  /** Update a station's setup label and load basis in place (used when 0 sets are logged or basis toggles). */
+  setDraftExerciseSetup: (
+    exerciseLocalId: string,
+    setup: { setupLabel: string | null; loadBasis: LoadBasis },
+  ) => void;
+  /** Insert a fresh station block for the same movement directly after
+   *  the given station (used when switching setup after >=1 set is logged),
+   *  renumbering positions and selecting the new block. Returns its localId. */
+  insertSetupBlockAfter: (
+    exerciseLocalId: string,
+    setup: { setupLabel: string | null; loadBasis: LoadBasis },
+  ) => string;
   /** Toggle a tag on a draft exercise (add if absent, remove if present). */
   toggleDraftExerciseTag: (exerciseLocalId: string, tag: string) => void;
   /** Replace a draft exercise's tags wholesale (last-used prefill). */
@@ -221,13 +270,13 @@ interface WorkoutState {
   /**
    * Swap a draft exercise's IDENTITY in place (session-time
    * substitution): position, Rx label, and logged set rows survive;
-   * the name/slug swap and tags reset (the slot's suggested tags were
-   * for the original exercise). Ephemeral by design — the program
-   * itself never changes.
+   * the name/slug swap and setup/basis resolve for the new movement.
+   * Ephemeral by design — the program itself never changes.
    */
   swapDraftExercise: (
     exerciseLocalId: string,
-    next: { exerciseName: string; exerciseSlug: string }
+    next: { exerciseName: string; exerciseSlug: string },
+    sessions?: ReadonlyArray<PlanSession>,
   ) => void;
   setDraftExerciseNote: (exerciseLocalId: string, note: string | null) => void;
   toLogSessionDTO: () => LogSessionDTO | null;
@@ -238,6 +287,33 @@ const newLocalId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+function catalogBasisFor(exerciseSlug: string, exerciseName: string): LoadBasis {
+  const catalog = exerciseSlug
+    ? SYSTEM_EXERCISES_BY_SLUG[exerciseSlug]
+    : SYSTEM_EXERCISES.find(
+        (e) => e.name.toLowerCase() === exerciseName.trim().toLowerCase(),
+      );
+  return defaultLoadBasis({
+    slug: catalog?.slug ?? exerciseSlug,
+    name: catalog?.name ?? exerciseName,
+    modality: catalog?.modality ?? '',
+  });
+}
+
+function resolvePinnedLabelForSlot(
+  draft: DraftSession,
+  slot: ResolvedSlot,
+  slotIndex: number,
+  context?: SetupResolutionContext,
+): string | null | undefined {
+  if (!context?.overrides || draft.day == null) return undefined;
+  const win = context.window ?? draft.sessionMode;
+  const key = liveSlotKey(draft.program, draft.day, win, slot.position ?? slotIndex + 1);
+  const ov = context.overrides[key];
+  if (!ov || ov.tags === undefined) return undefined;
+  return legacySetupFromTags(ov.tags);
+}
 
 /** Rx label from a programmed slot: '3 × 8–10' (uses sets max). */
 export function rxLabel(slot: ResolvedSlot): string {
@@ -306,6 +382,14 @@ export const useWorkoutStore = create<WorkoutState>()(
             exerciseName: e.exerciseName,
             position: i + 1,
             tags: [...e.tags],
+            setupLabel:
+              e.setupLabel !== undefined
+                ? normalizeSetupLabel(e.setupLabel)
+                : legacySetupFromTags(e.tags),
+            loadBasis:
+              e.loadBasis !== undefined
+                ? normalizeLoadBasis(e.loadBasis)
+                : legacyBasisFromTags(e.tags),
             targetRx: e.targetRx,
             rating: null,
             note: null,
@@ -341,19 +425,33 @@ export const useWorkoutStore = create<WorkoutState>()(
         });
       },
 
-      addExerciseToDraft: (exercise) => {
+      addExerciseToDraft: (exercise, sessions) => {
         const draft = get().draft;
         if (!draft) return '';
         const localId = newLocalId();
+        const slug = exercise.exerciseSlug ?? '';
+        const resolved = resolveDefaultSetup({
+          sessions: sessions ?? [],
+          exerciseName: exercise.exerciseName,
+          catalogBasis: catalogBasisFor(slug, exercise.exerciseName),
+        });
         const next: DraftExercise = {
           localId,
-          exerciseSlug: exercise.exerciseSlug ?? '',
+          exerciseSlug: slug,
           exerciseName: exercise.exerciseName,
           position: draft.exercises.length + 1,
           tags: [],
+          setupLabel:
+            exercise.setupLabel !== undefined
+              ? normalizeSetupLabel(exercise.setupLabel)
+              : resolved.label,
+          loadBasis:
+            exercise.loadBasis !== undefined
+              ? normalizeLoadBasis(exercise.loadBasis)
+              : resolved.loadBasis,
           targetRx: exercise.targetRx ?? null,
           rating: null,
-      note: null,
+          note: null,
           sets: [],
         };
         set({
@@ -456,17 +554,29 @@ export const useWorkoutStore = create<WorkoutState>()(
         });
       },
 
-      hydrateFromSplit: (slots) => {
+      hydrateFromSplit: (slots, context) => {
         const draft = get().draft;
         if (!draft) return;
+        const sessions = context?.sessions ?? [];
         const exercises: DraftExercise[] = slots.map((slot, i) => {
           const catalog = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
+          const exerciseName = catalog?.name ?? slot.exercise;
+          const pinnedLabel = resolvePinnedLabelForSlot(draft, slot, i, context);
+          const resolved = resolveDefaultSetup({
+            sessions,
+            exerciseName,
+            pinnedLabel,
+            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            catalogBasis: catalogBasisFor(slot.exercise, exerciseName),
+          });
           return {
             localId: newLocalId(),
             exerciseSlug: slot.exercise,
-            exerciseName: catalog?.name ?? slot.exercise,
+            exerciseName,
             position: i + 1,
             tags: [...slot.suggestedTags],
+            setupLabel: resolved.label,
+            loadBasis: resolved.loadBasis,
             targetRx: rxLabel(slot),
             rating: null,
             note: null,
@@ -483,18 +593,30 @@ export const useWorkoutStore = create<WorkoutState>()(
         });
       },
 
-      appendDraftSlots: (slots) => {
+      appendDraftSlots: (slots, context) => {
         const draft = get().draft;
         if (!draft) return;
         const base = draft.exercises.length;
+        const sessions = context?.sessions ?? [];
         const added: DraftExercise[] = slots.map((slot, i) => {
           const catalog = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
+          const exerciseName = catalog?.name ?? slot.exercise;
+          const pinnedLabel = resolvePinnedLabelForSlot(draft, slot, i, context);
+          const resolved = resolveDefaultSetup({
+            sessions,
+            exerciseName,
+            pinnedLabel,
+            authoredLabel: legacySetupFromTags(slot.suggestedTags),
+            catalogBasis: catalogBasisFor(slot.exercise, exerciseName),
+          });
           return {
             localId: newLocalId(),
             exerciseSlug: slot.exercise,
-            exerciseName: catalog?.name ?? slot.exercise,
+            exerciseName,
             position: base + i + 1,
             tags: [...slot.suggestedTags],
+            setupLabel: resolved.label,
+            loadBasis: resolved.loadBasis,
             targetRx: rxLabel(slot),
             rating: null,
             note: null,
@@ -588,9 +710,63 @@ export const useWorkoutStore = create<WorkoutState>()(
         set({ draft: { ...draft, notes } });
       },
 
-      swapDraftExercise: (exerciseLocalId, next) => {
+      setDraftExerciseSetup: (exerciseLocalId, setup) => {
         const draft = get().draft;
         if (!draft) return;
+        const setupLabel = normalizeSetupLabel(setup.setupLabel);
+        const loadBasis = normalizeLoadBasis(setup.loadBasis);
+        set({
+          draft: {
+            ...draft,
+            exercises: draft.exercises.map((e) =>
+              e.localId === exerciseLocalId
+                ? { ...e, setupLabel, loadBasis }
+                : e,
+            ),
+          },
+        });
+      },
+
+      insertSetupBlockAfter: (exerciseLocalId, setup) => {
+        const draft = get().draft;
+        if (!draft) return '';
+        const idx = draft.exercises.findIndex((e) => e.localId === exerciseLocalId);
+        if (idx === -1) return '';
+        const source = draft.exercises[idx];
+        const localId = newLocalId();
+        const block: DraftExercise = {
+          localId,
+          exerciseSlug: source.exerciseSlug,
+          exerciseName: source.exerciseName,
+          position: idx + 2,
+          tags: [],
+          setupLabel: normalizeSetupLabel(setup.setupLabel),
+          loadBasis: normalizeLoadBasis(setup.loadBasis),
+          targetRx: source.targetRx,
+          rating: null,
+          note: null,
+          sets: [],
+        };
+        const nextExercises = [
+          ...draft.exercises.slice(0, idx + 1),
+          block,
+          ...draft.exercises.slice(idx + 1),
+        ].map((e, i) => ({ ...e, position: i + 1 }));
+        set({
+          draft: { ...draft, exercises: nextExercises },
+          selectedExerciseLocalId: localId,
+        });
+        return localId;
+      },
+
+      swapDraftExercise: (exerciseLocalId, next, sessions) => {
+        const draft = get().draft;
+        if (!draft) return;
+        const resolved = resolveDefaultSetup({
+          sessions: sessions ?? [],
+          exerciseName: next.exerciseName,
+          catalogBasis: catalogBasisFor(next.exerciseSlug, next.exerciseName),
+        });
         set({
           draft: {
             ...draft,
@@ -601,6 +777,8 @@ export const useWorkoutStore = create<WorkoutState>()(
                     exerciseName: next.exerciseName,
                     exerciseSlug: next.exerciseSlug,
                     tags: [],
+                    setupLabel: resolved.label,
+                    loadBasis: resolved.loadBasis,
                   }
                 : e
             ),
@@ -677,10 +855,12 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (!draft) return null;
         // Only sets with both reps + weight filled are logged — a row IS a
         // completed set, so half-filled rows are dropped, not saved as nulls.
+        // Setup label and load basis carry; no legacy tags are sent.
         const exercises: LoggedExerciseInputDTO[] = draft.exercises.map((e) => ({
           exerciseName: e.exerciseName,
           position: e.position,
-          tags: e.tags,
+          setupLabel: e.setupLabel,
+          loadBasis: e.loadBasis,
           note: e.note,
           rating: e.rating,
           sets: e.sets
@@ -723,22 +903,55 @@ export const useWorkoutStore = create<WorkoutState>()(
     }),
     {
       name: 'armandotfit:session-draft',
-      // v1: the draft's splitType: PreferredSplit became program:
-      // LiveProgram — old drafts lift into the edition kind, so a
-      // reload mid-session never drops a live workout.
-      version: 1,
-      migrate: (persisted) => {
-        const legacy = persisted as
-          | { draft?: { splitType?: PreferredSplit } & Record<string, unknown> }
-          | undefined;
-        if (legacy?.draft?.splitType) {
-          const { splitType, ...rest } = legacy.draft;
-          return {
-            ...legacy,
-            draft: { ...rest, program: { kind: 'edition', split: splitType } },
+      // v1: splitType: PreferredSplit lifted into program: LiveProgram.
+      // v2: DraftExercise gains setupLabel and loadBasis derived from
+      // legacy tags (basis from SIDES tags ONLY — never catalog default —
+      // so a mid-session reload never doubles an already-logged weight).
+      version: 2,
+      migrate: (persisted, fromVersion) => {
+        if (!persisted || typeof persisted !== 'object') return persisted;
+        const state = persisted as Record<string, unknown>;
+        const rawDraft = state.draft;
+        if (!rawDraft || typeof rawDraft !== 'object') return persisted;
+
+        let draft = rawDraft as Record<string, unknown>;
+
+        if (draft.splitType) {
+          const { splitType, ...rest } = draft;
+          draft = {
+            ...rest,
+            program: { kind: 'edition', split: splitType as PreferredSplit },
           };
         }
-        return persisted;
+
+        if (fromVersion < 2 && Array.isArray(draft.exercises)) {
+          draft = {
+            ...draft,
+            exercises: draft.exercises.map((rawEx) => {
+              if (!rawEx || typeof rawEx !== 'object') return rawEx;
+              const ex = rawEx as Record<string, unknown>;
+              const tags = Array.isArray(ex.tags) ? (ex.tags as string[]) : [];
+              const setupLabel =
+                'setupLabel' in ex
+                  ? normalizeSetupLabel(ex.setupLabel as string | null | undefined)
+                  : legacySetupFromTags(tags);
+              const loadBasis =
+                'loadBasis' in ex && ex.loadBasis != null
+                  ? normalizeLoadBasis(ex.loadBasis)
+                  : legacyBasisFromTags(tags);
+              return {
+                ...ex,
+                setupLabel,
+                loadBasis,
+              };
+            }),
+          };
+        }
+
+        return {
+          ...state,
+          draft,
+        };
       },
       storage: createJSONStorage(() => zustandStorage),
       // The session itself survives; loading/error/selection-pending

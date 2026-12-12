@@ -28,12 +28,10 @@
 //
 // 2027-01 refinements (behavior, unchanged): steppers HOLD TO
 // REPEAT (400 ms delay, 80 ms cadence — paired cleanup per R4a);
-// the armed field RE-ARMS PREDICTIVELY per set (`suggestArm`); an
-// EARNED step (`earnedStep`, the double-progression derivation)
-// offers itself as one tappable whisper beside the kicker — advice
-// in muted ink, never red. Inputs parse to number|null (empty
-// string → null — Number('') is 0, which would false-positive as
-// "0 kg").
+// the armed field RE-ARMS PREDICTIVELY per set (`suggestArm`);
+// the figure prints digits only with its load-basis caption below.
+// Inputs parse to number|null (empty string → null — Number('') is 0,
+// which would false-positive as "0 kg").
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -49,6 +47,7 @@ import { theme, ANIMATION,
   PRESS_DIP,
   PRESS_DIP_PLATE
 } from '../../constants';
+import type { LoadBasis } from '../../services';
 
 import { weightStep, hapticSelection, hapticImpactRigid } from '../../utils';
 import type { WeightUnit } from '../../utils/weight';
@@ -67,7 +66,9 @@ export interface TheLoggerProps {
   setNumber: number;
   weight: number | null;
   reps: number | null;
-  /** Programmed rep-range hint ("8–10") — display only. */
+  /** Target string from buildStationCopy (e.g. "TGT 8–10 (REPS UP)"). */
+  kickerTarget?: string | null;
+  /** Programmed rep-range hint ("8–10") — legacy fallback until Commit 2. */
   repsHint?: string | null;
   /** THE REST LINE — present while a rest runs or has settled. */
   rest?: RestLine | null;
@@ -78,31 +79,21 @@ export interface TheLoggerProps {
    * an in-progress edit.
    */
   suggestArm?: 'weight' | 'reps';
-  /**
-   * THE EARNED STEP — the double-progression derivation's verdict
-   * (last time's top set hit the rep-range ceiling at this weight ⇒
-   * the next weight is earned). Non-null renders one tappable
-   * whisper; null renders nothing (and deload weeks pass null).
-   */
-  earnedStep?: number | null;
   /** The display unit — the stepper steps in it (2.5 kg / 5 lb). */
   unit?: WeightUnit;
-  /**
-   * THE SIDES GRAMMAR — the instance is tagged per-side, so the armed
-   * weight is ONE limb's load and the figure reads the notebook's
-   * '30s'. Display-only: the stored number never changes.
-   */
+  /** Load basis for the weight figure ('total' | 'per-side'). */
+  loadBasis?: LoadBasis;
+  /** Caption under the weight figure from buildStationCopy ('lb per side', 'kg per side', 'lb', 'kg'). */
+  basisCaption?: string;
+  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
   perSide?: boolean;
-  /**
-   * AVERAGE MODE — the programmed rep range [low, high] from the Rx.
-   * When present, the TGT hint is tappable and enters average mode:
-   * tap LOW / MID / HIGH on the range to set the average, then one
-   * LOG writes every set at that average.
-   */
+  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
+  earnedStep?: number | null;
+  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
   programmedReps?: [number, number] | null;
-  /** The programmed set count from the Rx ("3×8–10" → 3). */
+  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
   programmedSets?: number;
-  /** Bulk log — creates `sets` identical rows at `reps`. */
+  /** @deprecated Removed in Commit 2 with Floor.tsx call site. */
   onLogAverage?: (reps: number, sets: number) => void;
   onLog: () => void;
   onChangeWeight: (weight: number | null) => void;
@@ -271,15 +262,13 @@ export function TheLogger({
   setNumber,
   weight,
   reps,
+  kickerTarget = null,
   repsHint = null,
-  programmedReps = null,
-  programmedSets = 0,
-  onLogAverage,
   rest = null,
   suggestArm,
-  earnedStep = null,
   unit = 'kg',
-  perSide = false,
+  loadBasis = 'total',
+  basisCaption,
   onLog,
   onChangeWeight,
   onChangeReps,
@@ -338,10 +327,20 @@ export function TheLogger({
     }
   };
 
-  // The sides grammar rides the figure: not while that field is being
-  // typed (digits only), always once the field settles.
-  const weightText = weight == null ? '—' : `${weight}${perSide ? 's' : ''}`;
+  // Digits only — never an 's' suffix; load basis rides the caption below.
+  const weightText = weight == null ? '—' : String(weight);
   const repsText = reps == null ? '—' : String(Math.max(0, Math.round(reps)));
+
+  const resolvedBasisCaption =
+    basisCaption ?? (loadBasis === 'per-side' ? `${unit} per side` : unit);
+  const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
+  const basisWords = loadBasis === 'per-side' ? `${unitWords} per side` : unitWords;
+
+  const kickerText = kickerTarget
+    ? `SET ${String(setNumber).padStart(2, '0')} · ${kickerTarget}`
+    : repsHint
+      ? `SET ${String(setNumber).padStart(2, '0')} · TGT ${repsHint}`
+      : `SET ${String(setNumber).padStart(2, '0')}`;
 
   // THE LIVE QUESTION — while rest runs, the clock owns the counter
   // and the expression demotes (interval-thesis §7).
@@ -356,30 +355,19 @@ export function TheLogger({
           borderTopColor: colors.text,
         },
       ]}
-      accessibilityLabel={`Logger, set ${setNumber}: ${weight ?? 'no weight'} ${unit}${perSide ? ' per side' : ''} by ${reps ?? 'no reps'} reps`}
+      accessibilityLabel={`Logger, set ${setNumber}: weight ${weight == null ? 'not set' : `${weight} ${basisWords}`}, reps ${reps == null ? 'not set' : `${reps} reps`}`}
     >
       {/* THE KICKER — the dock's folio: the set ordinal + the target,
-          printed caps, with THE EARNED STEP riding beside it (one
-          tappable whisper — muted ink; advice is neither record nor
-          live). Fixed ABOVE the exchanged figure in BOTH states, so
-          THE RE-WEIGHT swaps only the figure below it — the dock
+          printed caps. Fixed ABOVE the exchanged figure in BOTH states,
+          so THE RE-WEIGHT swaps only the figure below it — the dock
           keeps one constant grammar (the sight amendment). */}
       <View style={styles.kickerRow}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>
-          {`SET ${String(setNumber).padStart(2, '0')}${repsHint ? ` · TGT ${repsHint}` : ''}`}
+        <Text
+          style={[styles.kicker, { color: colors.textMuted }]}
+          testID={`${tid}-kicker`}
+        >
+          {kickerText}
         </Text>
-        {earnedStep != null && weight != null ? (
-          <Pressable
-            onPress={() => onChangeWeight(Math.round((weight! + earnedStep) * 100) / 100)}
-            accessibilityLabel={`Add ${earnedStep} — earned: last time hit the top of the rep range at this weight`}
-            style={({ pressed }) => [styles.earnedTap, pressed ? { opacity: PRESS_DIP } : null]}
-            testID={`${testID ?? 'the-logger'}-earned`}
-          >
-            <Text style={[styles.earnedWord, { color: colors.textSecondary }]}>
-              {`+${earnedStep} EARNED`}
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
 
       {/* THE LIVE QUESTION (thesis §7). While rest RUNS the clock
@@ -441,8 +429,8 @@ export function TheLogger({
           boxStyle={restRunning ? styles.weightBoxRest : styles.weightBox}
           onDraft={setDraftText}
           commitDraft={commitDraft}
-          accessibilityLabel={`Weight, currently ${weight == null ? 'not set' : `${weight} ${unit}${perSide ? ' per side' : ''}`} — tap to arm weight`}
-          inputAccessibilityLabel="Weight input"
+          accessibilityLabel={`Weight, currently ${weight == null ? 'not set' : `${weight} ${basisWords}`} — tap to arm weight`}
+          inputAccessibilityLabel={`Weight input in ${basisWords}`}
           onOpenKeyboard={() => openKeyboard('weight')}
           onPressField={() => {
             // THE ARM TICK (the haptic grammar): arming a field is a
@@ -473,8 +461,8 @@ export function TheLogger({
           boxStyle={restRunning ? styles.repsBoxRest : styles.repsBox}
           onDraft={setDraftText}
           commitDraft={commitDraft}
-          accessibilityLabel={`Reps, currently ${reps == null ? 'not set' : reps} — tap to arm reps`}
-          inputAccessibilityLabel="Reps input"
+          accessibilityLabel={`Reps, currently ${reps == null ? 'not set' : `${reps} reps`} — tap to arm reps`}
+          inputAccessibilityLabel="Reps input in reps"
           onOpenKeyboard={() => openKeyboard('reps')}
           onPressField={() => {
             if (field === 'reps') openKeyboard('reps');
@@ -487,6 +475,21 @@ export function TheLogger({
         />
       </View>
 
+      {/* THE BASIS CAPTION — sits directly beneath the weight digits
+          ('lb per side', 'kg per side', 'lb', or 'kg'), muted mono. */}
+      <View style={styles.captionRow}>
+        <View style={styles.weightCaptionBox}>
+          <Text
+            style={[styles.basisCaption, { color: colors.textMuted }]}
+            testID={`${tid}-basis-caption`}
+          >
+            {resolvedBasisCaption}
+          </Text>
+        </View>
+        <View style={styles.multiplierSpacer} />
+        <View style={styles.repsCaptionBox} />
+      </View>
+
       {/* THE STEPPER PAIRS — one per figure, both always live. The
           weight pair steps by its own step (2.5 kg / 5 lb), the reps
           pair by one rep; no arming needed to step — arming governs
@@ -497,7 +500,7 @@ export function TheLogger({
         <View style={styles.stepperPair}>
           <StepButton
             dir={-1}
-            label={`Decrease weight by ${weightStepLabel}`}
+            label={`Decrease weight by ${weightStepLabel} ${unitWords}`}
             onPress={() => bump('weight', -1)}
             testID={`${tid}-weight-dec`}
           />
@@ -509,7 +512,7 @@ export function TheLogger({
           </Text>
           <StepButton
             dir={1}
-            label={`Increase weight by ${weightStepLabel}`}
+            label={`Increase weight by ${weightStepLabel} ${unitWords}`}
             onPress={() => bump('weight', 1)}
             testID={`${tid}-weight-inc`}
           />
@@ -517,7 +520,7 @@ export function TheLogger({
         <View style={styles.stepperPair}>
           <StepButton
             dir={-1}
-            label="Decrease reps by 1"
+            label="Decrease reps by 1 rep"
             onPress={() => bump('reps', -1)}
             testID={`${tid}-reps-dec`}
           />
@@ -529,7 +532,7 @@ export function TheLogger({
           </Text>
           <StepButton
             dir={1}
-            label="Increase reps by 1"
+            label="Increase reps by 1 rep"
             onPress={() => bump('reps', 1)}
             testID={`${tid}-reps-inc`}
           />
@@ -539,7 +542,7 @@ export function TheLogger({
       <Pressable
         onPress={onLog}
         accessibilityRole="button"
-        accessibilityLabel={ready ? `Log set, ${weight} ${unit}${perSide ? ' per side' : ''}, ${reps} reps` : 'Log set'}
+        accessibilityLabel={ready ? `Log set, weight ${weight} ${basisWords}, ${reps} reps` : 'Log set'}
         style={({ pressed }) => [
           styles.logButton,
           // The verb's ink plate wears the paper's tooth (the atelier
@@ -616,14 +619,28 @@ const styles = StyleSheet.create({
   kicker: {
     ...theme.typography.mobileEyebrow,
   },
-  // THE EARNED STEP — advice rides at whisper scale beside the
-  // kicker, muted ink, 44px target.
-  earnedTap: {
-    minHeight: 24,
+  // THE BASIS CAPTION — sits directly beneath the weight digits,
+  // preserving the expression row's horizontal alignment.
+  captionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
+    marginTop: 2,
   },
-  earnedWord: {
-    ...theme.typography.mobileEyebrow,
+  weightCaptionBox: {
+    width: 218,
+    alignItems: 'center',
+  },
+  multiplierSpacer: {
+    width: 14,
+  },
+  repsCaptionBox: {
+    width: 96,
+  },
+  basisCaption: {
+    ...theme.typography.mobileLedger,
+    textAlign: 'center',
   },
   // THE ARMED EXPRESSION — fixed boxes so growth never reflows the
   // row: weight spans the decimal's room, reps two digits.
