@@ -257,5 +257,64 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
+// Polyfill window.localStorage when missing or throwing. On Node 26 without
+// --localstorage-file, globalThis.localStorage is a built-in accessor that
+// returns undefined, so Vitest's jsdom populateGlobal sees the key as taken
+// and skips copying jsdom's Storage onto globalThis/window.
+const hasWorkingStorage = (target: { localStorage?: unknown }): boolean => {
+  try {
+    const storage = target.localStorage as Partial<Storage> | undefined;
+    return (
+      storage != null &&
+      typeof storage.getItem === 'function' &&
+      typeof storage.setItem === 'function' &&
+      typeof storage.removeItem === 'function' &&
+      typeof storage.clear === 'function'
+    );
+  } catch {
+    return false;
+  }
+};
+
+const createMemoryStorage = (): Storage => {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(String(key)) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(String(key));
+    },
+    setItem(key: string, value: string) {
+      store.set(String(key), String(value));
+    },
+  };
+};
+
+if (!hasWorkingStorage(window)) {
+  const memoryStorage = createMemoryStorage();
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    writable: true,
+    value: memoryStorage,
+  });
+  if (!hasWorkingStorage(globalThis)) {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: memoryStorage,
+    });
+  }
+}
+
 // Suppress console errors in tests unless explicitly asserted.
 vi.spyOn(console, 'error').mockImplementation(() => {});
