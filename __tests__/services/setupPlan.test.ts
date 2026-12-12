@@ -6,7 +6,9 @@ import { describe, it, expect } from 'vitest';
 import {
   COPY_MULTIPLY,
   COPY_RANGE_DASH,
+  COPY_MIDDOT,
   RATING_GLYPH,
+  boardRowLabel,
   buildStationCopy,
   derivePlan,
   derivePlanWithCurrentBlock,
@@ -1630,5 +1632,121 @@ describe('applyDeloadToPlan (D4)', () => {
     expect(copy.planLine).toBe('PLAN 300×8, DELOAD');
     expect(copy.kickerTarget).toBe('TGT 8, DELOAD');
     expect(copy.tone).toBe('muted');
+  });
+});
+
+describe('buildStationCopy - planPrefix (default PLAN vs NEXT TIME preview)', () => {
+  const NOW_MS = Date.parse('2026-12-12T12:00:00Z');
+  const X = COPY_MULTIPLY;
+  const R = COPY_RANGE_DASH;
+
+  it('uses PLAN by default and NEXT TIME when asked for a climb, a weight step, and a hold', () => {
+    const base = {
+      setupLabel: 'dual pulley',
+      last: null,
+      stepDisplay: '5',
+      unit: 'lb' as const,
+      targetSets: 3,
+      loadBasis: 'total' as const,
+      nowMs: NOW_MS,
+    };
+
+    // Station head (today) vs post-rating preview (next session) for a climb
+    const headClimb = buildStationCopy({
+      ...base,
+      today: {
+        weightDisplay: '300',
+        range: [10, 12],
+        reason: 'reps_climbed',
+        prevRange: [8, 10],
+      },
+    });
+    const previewClimb = buildStationCopy({
+      ...base,
+      today: {
+        weightDisplay: '300',
+        range: [12, 15],
+        reason: 'reps_climbed',
+        prevRange: [10, 12],
+      },
+      planPrefix: 'NEXT TIME',
+    });
+    expect(headClimb.planLine).toBe(`PLAN 300${X}10${R}12, REPS UP (WAS 8${R}10)`);
+    expect(previewClimb.planLine).toBe(`NEXT TIME 300${X}12${R}15, REPS UP (WAS 10${R}12)`);
+
+    // Weight step
+    const weightUpToday = {
+      weightDisplay: '305',
+      range: [8, 10] as Rung,
+      reason: 'weight_up' as const,
+      prevRange: [12, 15] as Rung,
+    };
+    expect(buildStationCopy({ ...base, today: weightUpToday }).planLine).toBe(
+      `PLAN 305${X}8${R}10, WEIGHT UP (+5 LB)`,
+    );
+    expect(
+      buildStationCopy({ ...base, today: weightUpToday, planPrefix: 'NEXT TIME' }).planLine,
+    ).toBe(`NEXT TIME 305${X}8${R}10, WEIGHT UP (+5 LB)`);
+
+    // Hold
+    const holdToday = {
+      weightDisplay: '300',
+      range: [10, 12] as Rung,
+      reason: 'holding' as const,
+      prevRange: null,
+    };
+    expect(buildStationCopy({ ...base, today: holdToday }).planLine).toBe(
+      `PLAN 300${X}10${R}12, HOLDING`,
+    );
+    expect(
+      buildStationCopy({ ...base, today: holdToday, planPrefix: 'NEXT TIME' }).planLine,
+    ).toBe(`NEXT TIME 300${X}10${R}12, HOLDING`);
+  });
+});
+
+describe('boardRowLabel - session board duplicate movement disambiguation', () => {
+  const DOT = COPY_MIDDOT;
+
+  it('omits setup label for a movement with a single block', () => {
+    expect(COPY_MIDDOT.codePointAt(0)).toBe(0x00b7);
+    const blocks = [
+      { exerciseName: 'Machine Ab Crunch', setupLabel: 'rope' },
+      { exerciseName: 'Lat Pulldown', setupLabel: 'dual pulley' },
+    ];
+    expect(boardRowLabel(blocks, 0)).toBe('Machine Ab Crunch');
+    expect(boardRowLabel(blocks, 1)).toBe('Lat Pulldown');
+  });
+
+  it('names each setup for two labelled blocks of the same movement', () => {
+    const blocks = [
+      { exerciseName: 'Lat Pulldown', setupLabel: 'dual pulley' },
+      { exerciseName: 'Lat Pulldown', setupLabel: 'single pulley' },
+      { exerciseName: 'Machine Ab Crunch', setupLabel: null },
+    ];
+    expect(boardRowLabel(blocks, 0)).toBe(`Lat Pulldown ${DOT} dual pulley`);
+    expect(boardRowLabel(blocks, 1)).toBe(`Lat Pulldown ${DOT} single pulley`);
+    expect(boardRowLabel(blocks, 2)).toBe('Machine Ab Crunch');
+  });
+
+  it('names a plain block among duplicates as plain setup', () => {
+    const blocks = [
+      { exerciseName: 'Lat Pulldown', setupLabel: 'dual pulley' },
+      { exerciseName: 'Lat Pulldown', setupLabel: null },
+      { exerciseName: 'Lat Pulldown', setupLabel: '   ' },
+    ];
+    expect(boardRowLabel(blocks, 0)).toBe(`Lat Pulldown ${DOT} dual pulley`);
+    expect(boardRowLabel(blocks, 1)).toBe(`Lat Pulldown ${DOT} plain setup`);
+    expect(boardRowLabel(blocks, 2)).toBe(`Lat Pulldown ${DOT} plain setup`);
+  });
+
+  it('returns a long setup label whole without truncation or ellipsis', () => {
+    const longSetup = 'underhand, wide neutral grip, lat bar, dual pulley, far column';
+    const blocks = [
+      { exerciseName: 'Lat Pulldown', setupLabel: longSetup },
+      { exerciseName: 'Lat Pulldown', setupLabel: 'single pulley' },
+    ];
+    expect(boardRowLabel(blocks, 0)).toBe(`Lat Pulldown ${DOT} ${longSetup}`);
+    expect(boardRowLabel(blocks, 0).includes('...')).toBe(false);
+    expect(boardRowLabel(blocks, 0).includes('\u2026')).toBe(false);
   });
 });

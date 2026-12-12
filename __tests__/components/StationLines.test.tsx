@@ -193,6 +193,26 @@ describe('derivePlanWithCurrentBlock + buildStationCopy (D3 NEXT line)', () => {
     expect(planAfterHeavy.today.reason).toBe('weight_down');
     expect(roundDisplayWeight(toDisplayWeight(planAfterHeavy.today.weightKg ?? 0, 'lb'))).toBe(115);
 
+    const nextLightCopy = buildStationCopy({
+      setupLabel: 'dual pulley',
+      last: null,
+      today: {
+        weightDisplay: String(
+          roundDisplayWeight(toDisplayWeight(planAfterSecondLight.today.weightKg ?? 0, 'lb')),
+        ),
+        range: planAfterSecondLight.today.range,
+        reason: planAfterSecondLight.today.reason,
+        prevRange: planAfterSecondLight.today.prevRange,
+      },
+      stepDisplay: '5',
+      unit: 'lb',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: NOW_MS,
+      planPrefix: 'NEXT TIME',
+    });
+    expect(nextLightCopy.planLine).toBe('NEXT TIME 300×12–15, REPS UP (WAS 10–12)');
+
     const nextCopy = buildStationCopy({
       setupLabel: 'single pulley',
       last: null,
@@ -207,7 +227,8 @@ describe('derivePlanWithCurrentBlock + buildStationCopy (D3 NEXT line)', () => {
       targetSets: 3,
       loadBasis: 'total',
       nowMs: NOW_MS,
+      planPrefix: 'NEXT TIME',
     });
-    expect(nextCopy.planLine).toBe('PLAN 115×8–10, WEIGHT DOWN (-5 LB)');
+    expect(nextCopy.planLine).toBe('NEXT TIME 115×8–10, WEIGHT DOWN (-5 LB)');
   });
 });

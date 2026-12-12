@@ -60,6 +60,7 @@ import {
   deriveSetupList,
   deriveSetupRecords,
   buildStationCopy,
+  boardRowLabel,
   convertLoadForBasis,
   setupKey,
   totalLoadKg,
@@ -707,6 +708,7 @@ export function Floor() {
       targetSets: targetSets > 0 ? targetSets : null,
       loadBasis: exercise.loadBasis,
       nowMs: Date.now(),
+      planPrefix: 'NEXT TIME',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -943,13 +945,18 @@ export function Floor() {
               // collection of rated stations (the quiet incentive to
               // rate them all). Same ink state as its row.
               const verdict = ex.rating ? RATING_GLYPH[ex.rating] : null;
+              const rowFigure =
+                figure != null && verdict ? `${figure} ${verdict}` : (figure ?? verdict ?? null);
+              const fullLabel = boardRowLabel(exercises, i);
+              const setupSuffix =
+                fullLabel.startsWith(ex.exerciseName) && fullLabel.length > ex.exerciseName.length
+                  ? fullLabel.slice(ex.exerciseName.length)
+                  : null;
+              const rowInk = isCurrent ? colors.text : colors.textMuted;
+              const setupInk = isCurrent ? colors.textSecondary : colors.textMuted;
               return (
-                <RegisterLine
+                <Pressable
                   key={ex.localId}
-                  label={ex.exerciseName}
-                  figure={figure != null && verdict ? `${figure} ${verdict}` : (figure ?? verdict ?? null)}
-                  muted={!isCurrent}
-                  bold={isCurrent}
                   onPress={() => {
                     openingSettledRef.current = true;
                     userScrolledRef.current = true;
@@ -961,10 +968,44 @@ export function Floor() {
                     setMapCollapsed(true);
                     scrollRef.current?.scrollTo({ y: 0, animated: true });
                   }}
-                  accessibilityLabel={`Station ${i + 1}, ${ex.exerciseName}, ${done} sets logged. Go to station`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Station ${i + 1}, ${fullLabel}, ${done} sets logged. Go to station`}
                   testID={`floor-map-row-${i}`}
-                  figureTestID={`floor-map-figure-${i}`}
-                />
+                  style={({ pressed }) => [
+                    styles.boardRowPressable,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                >
+                  <View style={styles.boardRow}>
+                    <Text
+                      style={[
+                        styles.boardRowLabel,
+                        { color: rowInk },
+                        isCurrent ? styles.boardRowLabelBold : null,
+                      ]}
+                    >
+                      {ex.exerciseName}
+                      {setupSuffix ? (
+                        <Text style={[styles.boardRowSetup, { color: setupInk }]}>
+                          {setupSuffix}
+                        </Text>
+                      ) : null}
+                    </Text>
+                    {rowFigure != null ? (
+                      <Text
+                        testID={`floor-map-figure-${i}`}
+                        style={[
+                          styles.boardRowFigure,
+                          { color: rowInk },
+                          isCurrent ? styles.boardRowLabelBold : null,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {rowFigure}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
               );
             })}
             {/* THE OTHER WINDOW'S TAIL — one big session: a whisper
@@ -1724,6 +1765,34 @@ const styles = StyleSheet.create({
   boardPanel: {
     borderTopWidth: 1,
     paddingVertical: 6,
+  },
+  boardRowPressable: {
+    minHeight: 48,
+    paddingVertical: 6,
+    justifyContent: 'center',
+  },
+  boardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  boardRowLabel: {
+    ...theme.typography.mobileItemTitle,
+    flexShrink: 1,
+    flexGrow: 1,
+  },
+  boardRowLabelBold: {
+    fontWeight: '700',
+  },
+  boardRowSetup: {
+    ...theme.typography.mobileLedger,
+  },
+  boardRowFigure: {
+    ...theme.typography.mobileFigure,
+    fontWeight: '600',
+    flexGrow: 0,
+    flexShrink: 0,
   },
   stationHead: {
     gap: 4,

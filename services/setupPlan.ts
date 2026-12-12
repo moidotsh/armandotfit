@@ -23,10 +23,11 @@ import {
   type LoadBasis,
 } from './loadBasis';
 
-// Existing typographic characters copied verbatim from Floor.tsx L1152 and
-// progressionEngine.ts rangeLabel so one screen keeps one convention.
+// Existing typographic characters copied verbatim from Floor.tsx,
+// TheLogger.tsx, and progressionEngine.ts so one screen keeps one convention.
 export const COPY_MULTIPLY = '\u00D7'; // U+00D7 MULTIPLICATION SIGN
 export const COPY_RANGE_DASH = '\u2013'; // U+2013 EN DASH
+export const COPY_MIDDOT = '\u00B7'; // U+00B7 MIDDLE DOT
 
 const MS_PER_DAY = 86_400_000;
 
@@ -153,6 +154,12 @@ export interface StationCopyInput {
   targetSets: number | null;
   loadBasis: LoadBasis;
   nowMs: number;
+  planPrefix?: string;
+}
+
+export interface BoardRowItem {
+  exerciseName: string;
+  setupLabel?: string | null;
 }
 
 export interface StationCopy {
@@ -677,42 +684,43 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
     ? rangeLabel(input.today.prevRange)
     : null;
 
+  const prefix = input.planPrefix ?? 'PLAN';
   let planLine: string;
   let kickerTarget: string;
 
   switch (input.today.reason) {
     case 'reps_climbed':
       planLine = prevRangeToken
-        ? `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP (WAS ${prevRangeToken})`
-        : `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP`;
+        ? `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP (WAS ${prevRangeToken})`
+        : `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP`;
       kickerTarget = `TGT ${rangeToken} (REPS UP)`;
       break;
     case 'weight_up':
-      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT UP (+${input.stepDisplay} ${unitUpper})`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT UP (+${input.stepDisplay} ${unitUpper})`;
       kickerTarget = `TGT ${rangeToken} (WEIGHT +${input.stepDisplay} ${unitUpper})`;
       break;
     case 'reps_dropped':
       planLine = prevRangeToken
-        ? `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN (WAS ${prevRangeToken})`
-        : `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN`;
+        ? `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN (WAS ${prevRangeToken})`
+        : `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN`;
       kickerTarget = `TGT ${rangeToken} (REPS DOWN)`;
       break;
     case 'weight_down':
-      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT DOWN (-${input.stepDisplay} ${unitUpper})`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT DOWN (-${input.stepDisplay} ${unitUpper})`;
       kickerTarget = `TGT ${rangeToken} (WEIGHT -${input.stepDisplay} ${unitUpper})`;
       break;
     case 'holding':
-      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, HOLDING`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${rangeToken}, HOLDING`;
       kickerTarget = `TGT ${rangeToken}`;
       break;
     case 'first_time': {
       const setsToken = input.targetSets != null ? String(input.targetSets) : '-';
-      planLine = `PLAN ${setsToken}${COPY_MULTIPLY}${rangeToken}, FIRST TIME`;
+      planLine = `${prefix} ${setsToken}${COPY_MULTIPLY}${rangeToken}, FIRST TIME`;
       kickerTarget = `TGT ${rangeToken}`;
       break;
     }
     case 'deload':
-      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${input.today.range[0]}, DELOAD`;
+      planLine = `${prefix} ${weightToken}${COPY_MULTIPLY}${input.today.range[0]}, DELOAD`;
       kickerTarget = `TGT ${input.today.range[0]}, DELOAD`;
       break;
   }
@@ -725,4 +733,37 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
     basisCaption,
     tone,
   };
+}
+
+/**
+ * Pure helper for the Floor's session board row label: when the session holds
+ * more than one block of the same movement, each duplicate row names its setup
+ * (or "plain setup" when unlabelled) after a middle dot without truncation.
+ */
+export function boardRowLabel(
+  blocks: ReadonlyArray<BoardRowItem>,
+  index: number,
+): string {
+  const block = blocks[index];
+  if (!block) return '';
+
+  const targetName = normalizeExerciseName(block.exerciseName);
+  let matches = 0;
+  for (const item of blocks) {
+    if (normalizeExerciseName(item.exerciseName) === targetName) {
+      matches += 1;
+      if (matches > 1) break;
+    }
+  }
+
+  if (matches <= 1) {
+    return block.exerciseName;
+  }
+
+  const trimmed =
+    typeof block.setupLabel === 'string'
+      ? block.setupLabel.trim().replace(/\s+/g, ' ')
+      : '';
+  const setupText = trimmed.length > 0 ? trimmed : 'plain setup';
+  return `${block.exerciseName} ${COPY_MIDDOT} ${setupText}`;
 }

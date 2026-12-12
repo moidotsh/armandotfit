@@ -115,6 +115,7 @@ export {
 export {
   COPY_MULTIPLY,
   COPY_RANGE_DASH,
+  COPY_MIDDOT,
   rowSetupLabel,
   rowLoadBasis,
   deriveSetupList,
@@ -124,6 +125,7 @@ export {
   applyDeloadToPlan,
   deriveSetupRecords,
   buildStationCopy,
+  boardRowLabel,
   type PlanSet,
   type PlanExerciseRow,
   type PlanSession,
@@ -140,4 +142,5 @@ export {
   type StationCopyTodayInput,
   type StationCopyInput,
   type StationCopy,
+  type BoardRowItem,
 } from './setupPlan';
