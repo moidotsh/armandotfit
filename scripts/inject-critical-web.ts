@@ -28,7 +28,7 @@
 // dist is a no-op. Chained into `build:web` and `vercel-build` after
 // `expo export`.
 
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const PROJECT_ROOT = resolve(__dirname, '..');
@@ -118,6 +118,18 @@ for (const file of listHtmlFiles(DIST)) {
   }
 }
 
+// Mirror Expo Router's pre-rendered +not-found route as dist/404.html
+// so Vercel serves the app's own not-found screen (with PWA tags, boot
+// plate, critical CSS, and matching hydration DOM) for unmatched paths
+// under cleanUrls: true, with an honest HTTP 404 status.
+const notFoundSrc = join(DIST, '+not-found.html');
+const notFoundAlias = join(DIST, '404.html');
+let aliased404 = false;
+if (existsSync(notFoundSrc)) {
+  copyFileSync(notFoundSrc, notFoundAlias);
+  aliased404 = true;
+}
+
 console.log(
-  `  inject-critical-web: ${patched} patched, ${skipped} already patched (+${bytes} bytes) — PWA tags, id'd styles${preloads.length > 0 ? `, ${preloads.length} font preload(s)` : ''} in every exported route`,
+  `  inject-critical-web: ${patched} patched, ${skipped} already patched (+${bytes} bytes)${aliased404 ? ', +not-found.html → 404.html' : ''} — PWA tags, id'd styles${preloads.length > 0 ? `, ${preloads.length} font preload(s)` : ''} in every exported route`,
 );
