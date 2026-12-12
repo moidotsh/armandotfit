@@ -1,0 +1,1414 @@
+// __tests__/services/setupPlan.test.ts
+// Table-driven tests for setup list, default setup resolution, station plan
+// replay, per-setup records, kg/lb round-trips, and Floor copy builders.
+
+import { describe, it, expect } from 'vitest';
+import {
+  COPY_MULTIPLY,
+  COPY_RANGE_DASH,
+  RATING_GLYPH,
+  buildStationCopy,
+  derivePlan,
+  deriveSetupList,
+  deriveSetupRecords,
+  rangeLabel,
+  resolveDefaultSetup,
+  rowLoadBasis,
+  rowSetupLabel,
+  setupKey,
+  type LoadBasis,
+  type PlanExerciseRow,
+  type PlanReason,
+  type PlanSession,
+  type PlanTone,
+  type Rung,
+  type StationCopy,
+  type StationCopyInput,
+} from '../../services';
+import {
+  fromDisplayWeight,
+  roundDisplayWeight,
+  toDisplayWeight,
+} from '../../utils';
+
+function formatTable(
+  title: string,
+  headers: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<string>>,
+): string {
+  const widths = headers.map((header, i) =>
+    Math.max(header.length, ...rows.map((row) => (row[i] ?? '').length)),
+  );
+  const sep = `+${widths.map((w) => '-'.repeat(w + 2)).join('+')}+`;
+  const renderRow = (cells: ReadonlyArray<string>): string =>
+    `| ${cells.map((cell, i) => cell.padEnd(widths[i])).join(' | ')} |`;
+
+  return [
+    `\n=== ${title} ===`,
+    sep,
+    renderRow(headers),
+    sep,
+    ...rows.map(renderRow),
+    sep,
+  ].join('\n');
+}
+
+function makeSession(
+  startedAt: string,
+  exercises: ReadonlyArray<PlanExerciseRow>,
+): PlanSession {
+  return { startedAt, exercises };
+}
+
+function fmtRung(rung: Rung | null): string {
+  return rung ? `${rung[0]}-${rung[1]}` : '-';
+}
+
+function fmtNum(n: number | null): string {
+  if (n === null) return '-';
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+describe('setupPlan - row accessors', () => {
+  it('prefers explicit setupLabel and loadBasis, falling back to legacy tags', () => {
+    expect(
+      rowSetupLabel({
+        exerciseName: 'Cable Row',
+        setupLabel: '  Dual  Pulley ',
+        tags: ['single-pulley'],
+        sets: [],
+      }),
+    ).toBe('Dual Pulley');
+
+    expect(
+      rowSetupLabel({
+        exerciseName: 'Cable Row',
+        setupLabel: '',
+        tags: ['single-pulley'],
+        sets: [],
+      }),
+    ).toBeNull();
+
+    expect(
+      rowSetupLabel({
+        exerciseName: 'Cable Row',
+        setupLabel: null,
+        tags: ['dual-pulley', 'station-2', 'per-arm'],
+        sets: [],
+      }),
+    ).toBe('dual pulley, station 2');
+
+    expect(
+      rowLoadBasis({
+        exerciseName: 'Dumbbell Curl',
+        loadBasis: 'total',
+        tags: ['per-arm'],
+        sets: [],
+      }),
+    ).toBe('total');
+
+    expect(
+      rowLoadBasis({
+        exerciseName: 'Dumbbell Curl',
+        loadBasis: null,
+        tags: ['per-arm'],
+        sets: [],
+      }),
+    ).toBe('per-side');
+
+    expect(
+      rowLoadBasis({
+        exerciseName: 'Dumbbell Curl',
+        tags: [],
+        sets: [],
+      }),
+    ).toBe('total');
+  });
+});
+
+describe('setupPlan - derivePlan worked rules (table-driven)', () => {
+  const ORIGIN: readonly [number, number] = [6, 8];
+  const STEP_KG = 2.5;
+
+  const row = (
+    weight: number,
+    reps: number,
+    rating: string | null,
+    opts?: {
+      setupLabel?: string | null;
+      loadBasis?: string | null;
+      tags?: ReadonlyArray<string> | null;
+      exerciseName?: string;
+    },
+  ): PlanExerciseRow => ({
+    exerciseName: opts?.exerciseName ?? 'Dumbbell Curl',
+    setupLabel: opts?.setupLabel,
+    loadBasis: opts?.loadBasis,
+    tags: opts?.tags,
+    rating,
+    sets: [{ weight, reps }],
+  });
+
+  const cases: ReadonlyArray<{
+    caseName: string;
+    sessions: ReadonlyArray<PlanSession>;
+    setupLabel: string | null;
+    loadBasis: LoadBasis;
+    originRange?: readonly [number, number];
+    deload?: boolean;
+    expected: {
+      instanceCount: number;
+      lastWeightKg: number | null;
+      lastReps: number | null;
+      lastRange: Rung | null;
+      lastRating: string | null;
+      todayWeightKg: number | null;
+      todayRange: Rung;
+      todayReps: number;
+      reason: PlanReason;
+      prevRange: Rung | null;
+    };
+  }> = [
+    {
+      caseName: 'first time (no history)',
+      sessions: [],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 0,
+        lastWeightKg: null,
+        lastReps: null,
+        lastRange: null,
+        lastRating: null,
+        todayWeightKg: null,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'first_time',
+        prevRange: null,
+      },
+    },
+    {
+      caseName: '1st light at 30 -> 30 x 8-10',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 1,
+        lastWeightKg: 30,
+        lastReps: 8,
+        lastRange: [6, 8],
+        lastRating: 'light',
+        todayWeightKg: 30,
+        todayRange: [8, 10],
+        todayReps: 8,
+        reason: 'reps_climbed',
+        prevRange: [6, 8],
+      },
+    },
+    {
+      caseName: '2nd light at 30 -> 30 x 10-12',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(30, 10, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 2,
+        lastWeightKg: 30,
+        lastReps: 10,
+        lastRange: [8, 10],
+        lastRating: 'light',
+        todayWeightKg: 30,
+        todayRange: [10, 12],
+        todayReps: 10,
+        reason: 'reps_climbed',
+        prevRange: [8, 10],
+      },
+    },
+    {
+      caseName: '3rd light at 30 -> 32.5 x 6-8 (weight_up)',
+      sessions: [
+        // Deliberately unsorted to verify startedAt ascending sort
+        makeSession('2026-12-05T10:00:00Z', [row(30, 12, 'light')]),
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(30, 10, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 3,
+        lastWeightKg: 30,
+        lastReps: 12,
+        lastRange: [10, 12],
+        lastRating: 'light',
+        todayWeightKg: 32.5,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'weight_up',
+        prevRange: [10, 12],
+      },
+    },
+    {
+      caseName: 'right at 8-10 -> holds weight, range, reps',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(30, 9, 'right')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 2,
+        lastWeightKg: 30,
+        lastReps: 9,
+        lastRange: [8, 10],
+        lastRating: 'right',
+        todayWeightKg: 30,
+        todayRange: [8, 10],
+        todayReps: 9,
+        reason: 'holding',
+        prevRange: null,
+      },
+    },
+    {
+      caseName: 'heavy at 8-10 -> 30 x 6-8 (reps_dropped)',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(30, 7, 'heavy')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 2,
+        lastWeightKg: 30,
+        lastReps: 7,
+        lastRange: [8, 10],
+        lastRating: 'heavy',
+        todayWeightKg: 30,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'reps_dropped',
+        prevRange: [8, 10],
+      },
+    },
+    {
+      caseName: 'heavy at origin -> 27.5 x 6-8 (weight_down)',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 5, 'heavy')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 1,
+        lastWeightKg: 30,
+        lastReps: 5,
+        lastRange: [6, 8],
+        lastRating: 'heavy',
+        todayWeightKg: 27.5,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'weight_down',
+        prevRange: null,
+      },
+    },
+    {
+      caseName: 'manual jump 30 -> 35 (2nd light at 35 climbs)',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(35, 10, 'light')]),
+        makeSession('2026-12-05T10:00:00Z', [row(35, 12, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 3,
+        lastWeightKg: 35,
+        lastReps: 12,
+        lastRange: [10, 12],
+        lastRating: 'light',
+        todayWeightKg: 35,
+        todayRange: [12, 15],
+        todayReps: 12,
+        reason: 'reps_climbed',
+        prevRange: [10, 12],
+      },
+    },
+    {
+      caseName: 'manual jump 30 -> 35 (3rd light at 35 bumps)',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(35, 10, 'light')]),
+        makeSession('2026-12-05T10:00:00Z', [row(35, 12, 'light')]),
+        makeSession('2026-12-07T10:00:00Z', [row(35, 15, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 4,
+        lastWeightKg: 35,
+        lastReps: 15,
+        lastRange: [12, 15],
+        lastRating: 'light',
+        todayWeightKg: 37.5,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'weight_up',
+        prevRange: [12, 15],
+      },
+    },
+    {
+      caseName: 'unrated with weight change (updates wt, holds rung)',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(35, 9, null)]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 2,
+        lastWeightKg: 35,
+        lastReps: 9,
+        lastRange: [8, 10],
+        lastRating: null,
+        todayWeightKg: 35,
+        todayRange: [8, 10],
+        todayReps: 9,
+        reason: 'holding',
+        prevRange: null,
+      },
+    },
+    {
+      caseName: 'invalid rating string reads as unrated',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'not-a-rating')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 1,
+        lastWeightKg: 30,
+        lastReps: 8,
+        lastRange: [6, 8],
+        lastRating: null,
+        todayWeightKg: 30,
+        todayRange: [6, 8],
+        todayReps: 8,
+        reason: 'holding',
+        prevRange: null,
+      },
+    },
+    {
+      caseName: 'deload suppresses 3rd light bump -> 30 x 6-8',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(30, 8, 'light')]),
+        makeSession('2026-12-03T10:00:00Z', [row(30, 10, 'light')]),
+        makeSession('2026-12-05T10:00:00Z', [row(30, 12, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      deload: true,
+      expected: {
+        instanceCount: 3,
+        lastWeightKg: 30,
+        lastReps: 12,
+        lastRange: [10, 12],
+        lastRating: 'light',
+        todayWeightKg: 30,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'deload',
+        prevRange: [10, 12],
+      },
+    },
+    {
+      caseName: 'legacy 60 total on per-side station -> 32.5 per side',
+      sessions: [
+        makeSession('2026-10-01T10:00:00Z', [
+          row(60, 8, 'light', { loadBasis: null, tags: [] }),
+        ]),
+        makeSession('2026-10-03T10:00:00Z', [
+          row(60, 10, 'light', { loadBasis: null, tags: [] }),
+        ]),
+        makeSession('2026-10-05T10:00:00Z', [
+          row(60, 12, 'light', { loadBasis: null, tags: [] }),
+        ]),
+      ],
+      setupLabel: null,
+      loadBasis: 'per-side',
+      expected: {
+        instanceCount: 3,
+        lastWeightKg: 30,
+        lastReps: 12,
+        lastRange: [10, 12],
+        lastRating: 'light',
+        todayWeightKg: 32.5,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'weight_up',
+        prevRange: [10, 12],
+      },
+    },
+    {
+      caseName: 'two blocks of one movement in one session (block 2)',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [
+          row(50, 8, 'heavy', {
+            exerciseName: 'Cable Row',
+            setupLabel: 'dual pulley',
+            loadBasis: 'total',
+          }),
+          row(20, 10, 'light', {
+            exerciseName: 'Cable Row',
+            setupLabel: 'single pulley',
+            loadBasis: 'total',
+          }),
+        ]),
+      ],
+      setupLabel: 'single pulley',
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 1,
+        lastWeightKg: 20,
+        lastReps: 10,
+        lastRange: [6, 8],
+        lastRating: 'light',
+        todayWeightKg: 20,
+        todayRange: [8, 10],
+        todayReps: 8,
+        reason: 'reps_climbed',
+        prevRange: [6, 8],
+      },
+    },
+    {
+      caseName: 'light at top rung [15,20] bumps weight immediately',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [row(20, 20, 'light')]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      originRange: [15, 20],
+      expected: {
+        instanceCount: 1,
+        lastWeightKg: 20,
+        lastReps: 20,
+        lastRange: [15, 20],
+        lastRating: 'light',
+        todayWeightKg: 22.5,
+        todayRange: [15, 20],
+        todayReps: 15,
+        reason: 'weight_up',
+        prevRange: null,
+      },
+    },
+    {
+      caseName: 'heavy at 0 kg bodyweight clamps at 0',
+      sessions: [
+        makeSession('2026-12-01T10:00:00Z', [
+          {
+            exerciseName: 'Dumbbell Curl',
+            rating: 'heavy',
+            sets: [{ weight: null, reps: 6 }],
+          },
+        ]),
+      ],
+      setupLabel: null,
+      loadBasis: 'total',
+      expected: {
+        instanceCount: 1,
+        lastWeightKg: 0,
+        lastReps: 6,
+        lastRange: [6, 8],
+        lastRating: 'heavy',
+        todayWeightKg: 0,
+        todayRange: [6, 8],
+        todayReps: 6,
+        reason: 'weight_down',
+        prevRange: null,
+      },
+    },
+  ];
+
+  it('matches every worked plan rule and prints the transition table', () => {
+    const rendered: string[][] = [];
+
+    for (const c of cases) {
+      const exerciseName =
+        c.sessions[0]?.exercises.find(
+          (e) =>
+            setupKey(e.exerciseName, rowSetupLabel(e)) ===
+            setupKey(e.exerciseName, c.setupLabel),
+        )?.exerciseName ?? 'Dumbbell Curl';
+
+      const result = derivePlan({
+        sessions: c.sessions,
+        exerciseName,
+        setupLabel: c.setupLabel,
+        loadBasis: c.loadBasis,
+        originRange: c.originRange ?? ORIGIN,
+        stepKg: STEP_KG,
+        deload: c.deload,
+      });
+
+      expect(result.instanceCount).toBe(c.expected.instanceCount);
+      if (c.expected.lastWeightKg === null) {
+        expect(result.last).toBeNull();
+      } else {
+        expect(result.last).not.toBeNull();
+        expect(result.last?.weightKg).toBe(c.expected.lastWeightKg);
+        expect(result.last?.reps).toBe(c.expected.lastReps);
+        expect(result.last?.range).toEqual(c.expected.lastRange);
+        expect(result.last?.rating).toBe(c.expected.lastRating);
+      }
+
+      expect(result.today.weightKg).toBe(c.expected.todayWeightKg);
+      expect(result.today.range).toEqual(c.expected.todayRange);
+      expect(result.today.reps).toBe(c.expected.todayReps);
+      expect(result.today.reason).toBe(c.expected.reason);
+      expect(result.today.prevRange).toEqual(c.expected.prevRange);
+      expect(result.today.stepKg).toBe(STEP_KG);
+
+      const lastCell = result.last
+        ? `${fmtNum(result.last.weightKg)}x${result.last.reps} (${fmtRung(result.last.range)}) ${result.last.rating ?? 'unrated'}`
+        : '(none)';
+      const todayCell = `${fmtNum(result.today.weightKg)}x${fmtRung(result.today.range)} (arm ${result.today.reps})`;
+
+      rendered.push([
+        c.caseName,
+        lastCell,
+        todayCell,
+        result.today.reason,
+        fmtRung(result.today.prevRange),
+      ]);
+    }
+
+    console.log(
+      formatTable(
+        'Table 4: Station plan replay (derivePlan)',
+        ['case', 'last', 'today', 'reason', 'prevRange'],
+        rendered,
+      ),
+    );
+  });
+});
+
+describe('setupPlan - two cable stations isolation, setup list, and records', () => {
+  const DUAL_KG = 136.08; // ~300 lb
+  const SINGLE_KG = 54.43; // ~120 lb
+
+  const sessions: ReadonlyArray<PlanSession> = [
+    makeSession('2026-12-01T10:00:00Z', [
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: 'light',
+        sets: [
+          { weight: DUAL_KG, reps: 8 },
+          { weight: DUAL_KG, reps: 7 },
+        ],
+      },
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'single pulley',
+        loadBasis: 'total',
+        rating: 'right',
+        sets: [{ weight: SINGLE_KG, reps: 10 }],
+      },
+    ]),
+    makeSession('2026-12-04T10:00:00Z', [
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: 'right',
+        sets: [{ weight: DUAL_KG, reps: 9 }],
+      },
+    ]),
+    makeSession('2026-12-06T10:00:00Z', [
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'single pulley',
+        loadBasis: 'total',
+        rating: 'heavy',
+        sets: [{ weight: SINGLE_KG, reps: 6 }],
+      },
+    ]),
+    // Block with no sets: affects recency (lastAt) in deriveSetupList, ignored by instanceCount & derivePlan
+    makeSession('2026-12-08T10:00:00Z', [
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        rating: null,
+        sets: [],
+      },
+    ]),
+  ];
+
+  it('keeps dual pulley (136.08 kg) and single pulley (54.43 kg) plans and records isolated', () => {
+    const dualPlan = derivePlan({
+      sessions,
+      exerciseName: 'Cable Row',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [6, 8],
+      stepKg: 2.5,
+    });
+    const singlePlan = derivePlan({
+      sessions,
+      exerciseName: 'Cable Row',
+      setupLabel: 'single pulley',
+      loadBasis: 'total',
+      originRange: [6, 8],
+      stepKg: 2.5,
+    });
+
+    expect(dualPlan.instanceCount).toBe(2);
+    expect(dualPlan.last?.weightKg).toBe(DUAL_KG);
+    expect(dualPlan.last?.reps).toBe(9);
+    expect(dualPlan.today.weightKg).toBe(DUAL_KG);
+    expect(dualPlan.today.range).toEqual([8, 10]);
+    expect(dualPlan.today.reps).toBe(9);
+    expect(dualPlan.today.reason).toBe('holding');
+
+    expect(singlePlan.instanceCount).toBe(2);
+    expect(singlePlan.last?.weightKg).toBe(SINGLE_KG);
+    expect(singlePlan.last?.reps).toBe(6);
+    expect(singlePlan.today.weightKg).toBeCloseTo(SINGLE_KG - 2.5, 6);
+    expect(singlePlan.today.range).toEqual([6, 8]);
+    expect(singlePlan.today.reps).toBe(6);
+    expect(singlePlan.today.reason).toBe('weight_down');
+
+    const records = deriveSetupRecords(sessions);
+    const dualRec = records.get(setupKey('Cable Row', 'dual pulley'));
+    const singleRec = records.get(setupKey('Cable Row', 'single pulley'));
+
+    expect(dualRec).toEqual({
+      key: 'cable row|dual pulley',
+      exerciseName: 'Cable Row',
+      label: 'dual pulley',
+      bestTotalKg: DUAL_KG,
+      weightKg: DUAL_KG,
+      reps: 8, // tie at 136.08 keeps earlier set (2026-12-01, 8 reps)
+      at: '2026-12-01T10:00:00Z',
+    });
+    expect(singleRec).toEqual({
+      key: 'cable row|single pulley',
+      exerciseName: 'Cable Row',
+      label: 'single pulley',
+      bestTotalKg: SINGLE_KG,
+      weightKg: SINGLE_KG,
+      reps: 10, // tie at 54.43 keeps earlier set (2026-12-01, 10 reps)
+      at: '2026-12-01T10:00:00Z',
+    });
+
+    const list = deriveSetupList(sessions, 'Cable Row');
+    expect(list).toHaveLength(2);
+    // dual pulley has most recent block (2026-12-08, 0 sets) so it comes first
+    expect(list[0]).toEqual({
+      key: 'cable row|dual pulley',
+      label: 'dual pulley',
+      instanceCount: 2,
+      lastAt: '2026-12-08T10:00:00Z',
+      lastWeightKg: DUAL_KG,
+      lastReps: 9,
+      lastRating: 'right',
+      basis: 'total',
+      recordTotalKg: DUAL_KG,
+    });
+    expect(list[1]).toEqual({
+      key: 'cable row|single pulley',
+      label: 'single pulley',
+      instanceCount: 2,
+      lastAt: '2026-12-06T10:00:00Z',
+      lastWeightKg: SINGLE_KG,
+      lastReps: 6,
+      lastRating: 'heavy',
+      basis: 'total',
+      recordTotalKg: SINGLE_KG,
+    });
+
+    console.log(
+      formatTable(
+        'Table 5: Two cable stations (isolated plans and records)',
+        ['station', 'instances', 'lastAt', 'todayWeightKg', 'todayRange', 'reason', 'recordTotalKg', 'recordAt'],
+        [
+          [
+            'dual pulley',
+            String(dualPlan.instanceCount),
+            list[0].lastAt,
+            fmtNum(dualPlan.today.weightKg),
+            fmtRung(dualPlan.today.range),
+            dualPlan.today.reason,
+            fmtNum(dualRec?.bestTotalKg ?? null),
+            dualRec?.at ?? '-',
+          ],
+          [
+            'single pulley',
+            String(singlePlan.instanceCount),
+            list[1].lastAt,
+            fmtNum(singlePlan.today.weightKg),
+            fmtRung(singlePlan.today.range),
+            singlePlan.today.reason,
+            fmtNum(singleRec?.bestTotalKg ?? null),
+            singleRec?.at ?? '-',
+          ],
+        ],
+      ),
+    );
+  });
+
+  it('expresses record weightKg in current basis and ignores zero-load sets', () => {
+    const mixedSessions: ReadonlyArray<PlanSession> = [
+      makeSession('2026-10-01T10:00:00Z', [
+        {
+          exerciseName: 'Dumbbell Curl',
+          setupLabel: null,
+          loadBasis: 'total',
+          sets: [{ weight: 60, reps: 10 }],
+        },
+        {
+          exerciseName: 'Push-Up',
+          setupLabel: null,
+          loadBasis: 'total',
+          sets: [{ weight: 0, reps: 20 }],
+        },
+      ]),
+      makeSession('2026-12-01T10:00:00Z', [
+        {
+          exerciseName: 'Dumbbell Curl',
+          setupLabel: null,
+          loadBasis: 'per-side',
+          sets: [{ weight: 27.5, reps: 10 }],
+        },
+      ]),
+    ];
+
+    const records = deriveSetupRecords(mixedSessions);
+    expect(records.has(setupKey('Push-Up', null))).toBe(false);
+    expect(records.get(setupKey('Dumbbell Curl', null))).toEqual({
+      key: 'dumbbell curl|',
+      exerciseName: 'Dumbbell Curl',
+      label: null,
+      bestTotalKg: 60,
+      weightKg: 30, // expressed in current per-side basis
+      reps: 10,
+      at: '2026-10-01T10:00:00Z',
+    });
+  });
+});
+
+describe('setupPlan - kg and lb round trips', () => {
+  it('bumps 20 kg by 2.5 kg to 22.5 kg and 136.0777 kg by 5 lb to 305 lb', () => {
+    const kgSessions: ReadonlyArray<PlanSession> = [
+      makeSession('2026-12-01T10:00:00Z', [
+        { exerciseName: 'Bench Press', rating: 'light', sets: [{ weight: 20, reps: 8 }] },
+      ]),
+      makeSession('2026-12-03T10:00:00Z', [
+        { exerciseName: 'Bench Press', rating: 'light', sets: [{ weight: 20, reps: 10 }] },
+      ]),
+      makeSession('2026-12-05T10:00:00Z', [
+        { exerciseName: 'Bench Press', rating: 'light', sets: [{ weight: 20, reps: 12 }] },
+      ]),
+    ];
+
+    const kgPlan = derivePlan({
+      sessions: kgSessions,
+      exerciseName: 'Bench Press',
+      setupLabel: null,
+      loadBasis: 'total',
+      originRange: [6, 8],
+      stepKg: 2.5,
+    });
+
+    expect(kgPlan.today.reason).toBe('weight_up');
+    expect(kgPlan.today.weightKg).toBe(22.5);
+    expect(roundDisplayWeight(toDisplayWeight(kgPlan.today.weightKg ?? 0, 'kg'))).toBe(22.5);
+
+    const fiveLbKg = fromDisplayWeight(5, 'lb');
+    const lbSessions: ReadonlyArray<PlanSession> = [
+      makeSession('2026-12-01T10:00:00Z', [
+        {
+          exerciseName: 'Cable Row',
+          setupLabel: 'dual pulley',
+          rating: 'light',
+          sets: [{ weight: 136.0777, reps: 8 }],
+        },
+      ]),
+      makeSession('2026-12-03T10:00:00Z', [
+        {
+          exerciseName: 'Cable Row',
+          setupLabel: 'dual pulley',
+          rating: 'light',
+          sets: [{ weight: 136.0777, reps: 10 }],
+        },
+      ]),
+      makeSession('2026-12-05T10:00:00Z', [
+        {
+          exerciseName: 'Cable Row',
+          setupLabel: 'dual pulley',
+          rating: 'light',
+          sets: [{ weight: 136.0777, reps: 12 }],
+        },
+      ]),
+    ];
+
+    const lbPlan = derivePlan({
+      sessions: lbSessions,
+      exerciseName: 'Cable Row',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [6, 8],
+      stepKg: fiveLbKg,
+    });
+
+    const displayLb = roundDisplayWeight(toDisplayWeight(lbPlan.today.weightKg ?? 0, 'lb'));
+    expect(lbPlan.today.reason).toBe('weight_up');
+    expect(displayLb).toBe(305);
+
+    console.log(
+      formatTable(
+        'Table 6: Kilograms and pounds round-trip bumps',
+        ['unit', 'baseKg', 'stepKg', 'bumpedKg', 'displayRoundTrip'],
+        [
+          ['kg', '20', '2.5', String(kgPlan.today.weightKg), `${kgPlan.today.weightKg} kg`],
+          [
+            'lb',
+            '136.0777',
+            fiveLbKg.toFixed(6),
+            (lbPlan.today.weightKg ?? 0).toFixed(6),
+            `${displayLb} lb`,
+          ],
+        ],
+      ),
+    );
+  });
+});
+
+describe('setupPlan - copy builder and character scan', () => {
+  // Use local calendar dates constructed explicitly so recency is deterministic
+  // in any timezone.
+  const nowLocal = new Date(2026, 11, 12, 14, 0, 0).getTime(); // 2026-12-12 14:00 local
+  const todayIso = new Date(2026, 11, 12, 8, 30, 0).toISOString();
+  const oneDayAgoIso = new Date(2026, 11, 11, 22, 0, 0).toISOString();
+  const twoDaysAgoIso = new Date(2026, 11, 10, 10, 0, 0).toISOString();
+  const fourteenDaysAgoIso = new Date(2026, 10, 28, 10, 0, 0).toISOString();
+
+  const X = COPY_MULTIPLY;
+  const R = COPY_RANGE_DASH;
+
+  const copyCases: ReadonlyArray<{
+    name: string;
+    input: StationCopyInput;
+    expected: StationCopy;
+  }> = [
+    {
+      name: 'reps_climbed (lb, total, + LIGHT, 2D AGO)',
+      input: {
+        setupLabel: 'dual pulley',
+        last: {
+          weightDisplay: '300',
+          reps: 8,
+          range: [6, 8],
+          rating: 'light',
+          at: twoDaysAgoIso,
+        },
+        today: {
+          weightDisplay: '300',
+          range: [8, 10],
+          reason: 'reps_climbed',
+          prevRange: [6, 8],
+        },
+        stepDisplay: '5',
+        unit: 'lb',
+        targetSets: 3,
+        loadBasis: 'total',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: 'dual pulley',
+        lastLine: `LAST 300${X}8 (6${R}8), ${RATING_GLYPH.light} LIGHT, 2D AGO`,
+        planLine: `PLAN 300${X}8${R}10, REPS UP (WAS 6${R}8)`,
+        kickerTarget: `TGT 8${R}10 (UP)`,
+        basisCaption: 'lb',
+        tone: 'ink',
+      },
+    },
+    {
+      name: 'weight_up (lb, per-side, + LIGHT, TODAY)',
+      input: {
+        setupLabel: 'incline bench',
+        last: {
+          weightDisplay: '30',
+          reps: 12,
+          range: [10, 12],
+          rating: 'light',
+          at: todayIso,
+        },
+        today: {
+          weightDisplay: '35',
+          range: [6, 8],
+          reason: 'weight_up',
+          prevRange: [10, 12],
+        },
+        stepDisplay: '5',
+        unit: 'lb',
+        targetSets: 3,
+        loadBasis: 'per-side',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: 'incline bench',
+        lastLine: `LAST 30${X}12 (10${R}12), ${RATING_GLYPH.light} LIGHT, TODAY`,
+        planLine: `PLAN 35${X}6${R}8, WEIGHT UP (+5 LB)`,
+        kickerTarget: `TGT 6${R}8 (+5 LB)`,
+        basisCaption: 'lb per side',
+        tone: 'ink',
+      },
+    },
+    {
+      name: 'reps_dropped (kg, per-side, HEAVY, 1D AGO)',
+      input: {
+        setupLabel: null,
+        last: {
+          weightDisplay: '15',
+          reps: 7,
+          range: [8, 10],
+          rating: 'heavy',
+          at: oneDayAgoIso,
+        },
+        today: {
+          weightDisplay: '15',
+          range: [6, 8],
+          reason: 'reps_dropped',
+          prevRange: [8, 10],
+        },
+        stepDisplay: '2.5',
+        unit: 'kg',
+        targetSets: 3,
+        loadBasis: 'per-side',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: null,
+        lastLine: `LAST 15${X}7 (8${R}10), ${RATING_GLYPH.heavy} HEAVY, 1D AGO`,
+        planLine: `PLAN 15${X}6${R}8, REPS DOWN (WAS 8${R}10)`,
+        kickerTarget: `TGT 6${R}8 (DOWN)`,
+        basisCaption: 'kg per side',
+        tone: 'secondary',
+      },
+    },
+    {
+      name: 'weight_down (lb, total, HEAVY, 14D AGO)',
+      input: {
+        setupLabel: 'single pulley',
+        last: {
+          weightDisplay: '120',
+          reps: 5,
+          range: [6, 8],
+          rating: 'heavy',
+          at: fourteenDaysAgoIso,
+        },
+        today: {
+          weightDisplay: '115',
+          range: [6, 8],
+          reason: 'weight_down',
+          prevRange: null,
+        },
+        stepDisplay: '5',
+        unit: 'lb',
+        targetSets: 3,
+        loadBasis: 'total',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: 'single pulley',
+        lastLine: `LAST 120${X}5 (6${R}8), ${RATING_GLYPH.heavy} HEAVY, 14D AGO`,
+        planLine: `PLAN 115${X}6${R}8, WEIGHT DOWN (-5 LB)`,
+        kickerTarget: `TGT 6${R}8 (-5 LB)`,
+        basisCaption: 'lb',
+        tone: 'secondary',
+      },
+    },
+    {
+      name: 'holding (kg, total, RIGHT, 2D AGO)',
+      input: {
+        setupLabel: null,
+        last: {
+          weightDisplay: '60',
+          reps: 9,
+          range: [8, 10],
+          rating: 'right',
+          at: twoDaysAgoIso,
+        },
+        today: {
+          weightDisplay: '60',
+          range: [8, 10],
+          reason: 'holding',
+          prevRange: null,
+        },
+        stepDisplay: '2.5',
+        unit: 'kg',
+        targetSets: 3,
+        loadBasis: 'total',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: null,
+        lastLine: `LAST 60${X}9 (8${R}10), ${RATING_GLYPH.right} RIGHT, 2D AGO`,
+        planLine: `PLAN 60${X}8${R}10, HOLDING`,
+        kickerTarget: `TGT 8${R}10`,
+        basisCaption: 'kg',
+        tone: 'muted',
+      },
+    },
+    {
+      name: 'holding (lb, total, UNRATED, 1D AGO)',
+      input: {
+        setupLabel: 'seated, neutral, v grip',
+        last: {
+          weightDisplay: '140',
+          reps: 8,
+          range: [8, 10],
+          rating: null,
+          at: oneDayAgoIso,
+        },
+        today: {
+          weightDisplay: '140',
+          range: [8, 10],
+          reason: 'holding',
+          prevRange: null,
+        },
+        stepDisplay: '5',
+        unit: 'lb',
+        targetSets: 3,
+        loadBasis: 'total',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: 'seated, neutral, v grip',
+        lastLine: `LAST 140${X}8 (8${R}10), UNRATED, 1D AGO`,
+        planLine: `PLAN 140${X}8${R}10, HOLDING`,
+        kickerTarget: `TGT 8${R}10`,
+        basisCaption: 'lb',
+        tone: 'muted',
+      },
+    },
+    {
+      name: 'first_time (with targetSets=3, no last)',
+      input: {
+        setupLabel: null,
+        last: null,
+        today: {
+          weightDisplay: null,
+          range: [8, 10],
+          reason: 'first_time',
+          prevRange: null,
+        },
+        stepDisplay: '5',
+        unit: 'lb',
+        targetSets: 3,
+        loadBasis: 'per-side',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: null,
+        lastLine: null,
+        planLine: `PLAN 3${X}8${R}10, FIRST TIME`,
+        kickerTarget: `TGT 8${R}10`,
+        basisCaption: 'lb per side',
+        tone: 'muted',
+      },
+    },
+    {
+      name: 'first_time (targetSets=null, no last)',
+      input: {
+        setupLabel: 'far column',
+        last: null,
+        today: {
+          weightDisplay: null,
+          range: [6, 8],
+          reason: 'first_time',
+          prevRange: null,
+        },
+        stepDisplay: '2.5',
+        unit: 'kg',
+        targetSets: null,
+        loadBasis: 'total',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: 'far column',
+        lastLine: null,
+        planLine: `PLAN -${X}6${R}8, FIRST TIME`,
+        kickerTarget: `TGT 6${R}8`,
+        basisCaption: 'kg',
+        tone: 'muted',
+      },
+    },
+    {
+      name: 'deload (lb, total, + LIGHT, 2D AGO)',
+      input: {
+        setupLabel: 'dual pulley',
+        last: {
+          weightDisplay: '300',
+          reps: 12,
+          range: [10, 12],
+          rating: 'light',
+          at: twoDaysAgoIso,
+        },
+        today: {
+          weightDisplay: '300',
+          range: [6, 8],
+          reason: 'deload',
+          prevRange: [10, 12],
+        },
+        stepDisplay: '5',
+        unit: 'lb',
+        targetSets: 3,
+        loadBasis: 'total',
+        nowMs: nowLocal,
+      },
+      expected: {
+        setupLine: 'dual pulley',
+        lastLine: `LAST 300${X}12 (10${R}12), ${RATING_GLYPH.light} LIGHT, 2D AGO`,
+        planLine: `PLAN 300${X}6, DELOAD`,
+        kickerTarget: 'TGT 6',
+        basisCaption: 'lb',
+        tone: 'muted',
+      },
+    },
+  ];
+
+  it('renders every copy reason, verdict, recency, basis caption, and tone', () => {
+    expect(COPY_MULTIPLY.codePointAt(0)).toBe(0x00d7);
+    expect(COPY_RANGE_DASH.codePointAt(0)).toBe(0x2013);
+    expect(rangeLabel([6, 8])).toBe(`6${COPY_RANGE_DASH}8`);
+
+    const rendered: string[][] = [];
+    const allStrings: string[] = [];
+
+    for (const c of copyCases) {
+      const actual = buildStationCopy(c.input);
+      expect(actual).toEqual(c.expected);
+
+      rendered.push([
+        c.name,
+        actual.setupLine ?? '(plain)',
+        actual.lastLine ?? '(none)',
+        actual.planLine,
+        actual.kickerTarget,
+        actual.basisCaption,
+        actual.tone,
+      ]);
+
+      for (const value of Object.values(actual)) {
+        if (typeof value === 'string') {
+          allStrings.push(value);
+        }
+      }
+    }
+
+    // Character scan: ASCII + {U+00D7, U+2013, U+2713, U+2212} ONLY; no em dash.
+    const ALLOWED_NON_ASCII = new Set([0x00d7, 0x2013, 0x2713, 0x2212]);
+    for (const str of allStrings) {
+      expect(str.includes('\u2014')).toBe(false);
+      for (const ch of str) {
+        const cp = ch.codePointAt(0) ?? 0;
+        const allowed = cp <= 0x7f || ALLOWED_NON_ASCII.has(cp);
+        expect(allowed, `Disallowed char U+${cp.toString(16).toUpperCase()} in "${str}"`).toBe(
+          true,
+        );
+      }
+    }
+
+    console.log(
+      formatTable(
+        'Table 7: Station copy (buildStationCopy)',
+        ['case', 'setupLine', 'lastLine', 'planLine', 'kickerTarget', 'basisCaption', 'tone'],
+        rendered,
+      ),
+    );
+  });
+});
+
+describe('setupPlan - resolveDefaultSetup precedence', () => {
+  const historySessions: ReadonlyArray<PlanSession> = [
+    makeSession('2026-12-01T10:00:00Z', [
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'dual pulley',
+        loadBasis: 'per-side',
+        sets: [{ weight: 40, reps: 10 }],
+      },
+      {
+        exerciseName: 'Dumbbell Curl',
+        setupLabel: null,
+        loadBasis: 'total',
+        sets: [{ weight: 30, reps: 10 }],
+      },
+    ]),
+    makeSession('2026-12-05T10:00:00Z', [
+      {
+        exerciseName: 'Cable Row',
+        setupLabel: 'single pulley',
+        loadBasis: 'total',
+        sets: [{ weight: 50, reps: 10 }],
+      },
+    ]),
+  ];
+
+  const cases: ReadonlyArray<{
+    caseName: string;
+    args: Parameters<typeof resolveDefaultSetup>[0];
+    expected: ReturnType<typeof resolveDefaultSetup>;
+  }> = [
+    {
+      caseName: 'pinned string with history basis',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Cable Row',
+        pinnedLabel: 'dual pulley',
+        authoredLabel: 'seated, neutral, v grip',
+        catalogBasis: 'total',
+      },
+      expected: {
+        label: 'dual pulley',
+        loadBasis: 'per-side',
+        source: 'pinned',
+      },
+    },
+    {
+      caseName: 'pinned string without history -> catalog fallback',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Cable Row',
+        pinnedLabel: 'far column',
+        authoredLabel: 'seated, neutral, v grip',
+        catalogBasis: 'total',
+      },
+      expected: {
+        label: 'far column',
+        loadBasis: 'total',
+        source: 'pinned',
+      },
+    },
+    {
+      caseName: 'pinned null with plain history basis',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Dumbbell Curl',
+        pinnedLabel: null,
+        authoredLabel: 'incline',
+        catalogBasis: 'per-side',
+      },
+      expected: {
+        label: null,
+        loadBasis: 'total',
+        source: 'pinned',
+      },
+    },
+    {
+      caseName: 'pinned null without plain history -> catalog fallback',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Cable Row',
+        pinnedLabel: null,
+        authoredLabel: 'seated, neutral, v grip',
+        catalogBasis: 'per-side',
+      },
+      expected: {
+        label: null,
+        loadBasis: 'per-side',
+        source: 'pinned',
+      },
+    },
+    {
+      caseName: 'recent labelled setup wins with its basis',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Cable Row',
+        authoredLabel: 'seated, neutral, v grip',
+        catalogBasis: 'per-side',
+      },
+      expected: {
+        label: 'single pulley',
+        loadBasis: 'total',
+        source: 'recent',
+      },
+    },
+    {
+      caseName: 'recent plain setup beats authoredLabel, keeps history basis',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Dumbbell Curl',
+        authoredLabel: 'incline',
+        catalogBasis: 'per-side',
+      },
+      expected: {
+        label: null,
+        loadBasis: 'total',
+        source: 'recent',
+      },
+    },
+    {
+      caseName: 'authored label when movement has no history',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Lat Pulldown',
+        authoredLabel: 'wide bar',
+        catalogBasis: 'total',
+      },
+      expected: {
+        label: 'wide bar',
+        loadBasis: 'total',
+        source: 'authored',
+      },
+    },
+    {
+      caseName: 'plain when movement has no history and no authored label',
+      args: {
+        sessions: historySessions,
+        exerciseName: 'Lateral Raise',
+        authoredLabel: null,
+        catalogBasis: 'per-side',
+      },
+      expected: {
+        label: null,
+        loadBasis: 'per-side',
+        source: 'plain',
+      },
+    },
+  ];
+
+  it('resolves default setup label, basis, and source across all precedence branches', () => {
+    const rendered: string[][] = [];
+
+    for (const c of cases) {
+      const actual = resolveDefaultSetup(c.args);
+      expect(actual).toEqual(c.expected);
+      rendered.push([
+        c.caseName,
+        c.args.pinnedLabel === undefined ? '(undef)' : (c.args.pinnedLabel ?? '(null)'),
+        c.args.authoredLabel ?? '(null)',
+        c.args.catalogBasis,
+        actual.label ?? '(null)',
+        actual.loadBasis,
+        actual.source,
+      ]);
+    }
+
+    console.log(
+      formatTable(
+        'Table 8: Default setup resolution (resolveDefaultSetup)',
+        ['case', 'pinned', 'authored', 'catalog', 'resolvedLabel', 'loadBasis', 'source'],
+        rendered,
+      ),
+    );
+    expect(rendered).toHaveLength(cases.length);
+    const tones: readonly PlanTone[] = ['ink', 'secondary', 'muted'];
+    expect(tones).toHaveLength(3);
+  });
+});

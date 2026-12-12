@@ -1,0 +1,652 @@
+// services/setupPlan.ts
+// Pure per-setup list, default resolution, plan replay, record derivation,
+// and Floor copy builders. Imports only ./progressionEngine and ./loadBasis.
+
+import {
+  MAX_CLIMBS_PER_WEIGHT,
+  RATING_GLYPH,
+  REP_LADDER,
+  rangeLabel,
+  rungOf,
+  type EffortRating,
+  type Rung,
+} from './progressionEngine';
+import {
+  fromTotalLoadKg,
+  legacyBasisFromTags,
+  legacySetupFromTags,
+  normalizeLoadBasis,
+  normalizeSetupLabel,
+  setupKey,
+  stepInTotalKg,
+  totalLoadKg,
+  type LoadBasis,
+} from './loadBasis';
+
+// Existing typographic characters copied verbatim from Floor.tsx L1152 and
+// progressionEngine.ts rangeLabel so one screen keeps one convention.
+export const COPY_MULTIPLY = '\u00D7'; // U+00D7 MULTIPLICATION SIGN
+export const COPY_RANGE_DASH = '\u2013'; // U+2013 EN DASH
+
+const MS_PER_DAY = 86_400_000;
+
+// ── Input shapes ────────────────────────────────────────────────────────
+
+export interface PlanSet {
+  weight: number | null;
+  reps: number | null;
+}
+
+export interface PlanExerciseRow {
+  exerciseName: string;
+  setupLabel?: string | null;
+  loadBasis?: string | null;
+  tags?: ReadonlyArray<string> | null;
+  rating?: string | null;
+  sets: ReadonlyArray<PlanSet>;
+}
+
+export interface PlanSession {
+  startedAt: string;
+  exercises: ReadonlyArray<PlanExerciseRow>;
+}
+
+// ── Output shapes ───────────────────────────────────────────────────────
+
+export interface SetupSummary {
+  key: string;
+  label: string | null;
+  instanceCount: number;
+  lastAt: string;
+  lastWeightKg: number | null;
+  lastReps: number;
+  lastRating: EffortRating | null;
+  basis: LoadBasis;
+  recordTotalKg: number | null;
+}
+
+export interface ResolveDefaultSetupArgs {
+  sessions: ReadonlyArray<PlanSession>;
+  exerciseName: string;
+  pinnedLabel?: string | null;
+  authoredLabel?: string | null;
+  catalogBasis: LoadBasis;
+}
+
+export interface DefaultSetupResolution {
+  label: string | null;
+  loadBasis: LoadBasis;
+  source: 'pinned' | 'recent' | 'authored' | 'plain';
+}
+
+export type PlanReason =
+  | 'first_time'
+  | 'reps_climbed'
+  | 'weight_up'
+  | 'reps_dropped'
+  | 'weight_down'
+  | 'holding'
+  | 'deload';
+
+export interface PlanResult {
+  last: {
+    at: string;
+    weightKg: number | null;
+    reps: number;
+    range: Rung;
+    rating: EffortRating | null;
+  } | null;
+  today: {
+    weightKg: number | null;
+    range: Rung;
+    reps: number;
+    reason: PlanReason;
+    prevRange: Rung | null;
+    stepKg: number;
+  };
+  instanceCount: number;
+}
+
+export interface DerivePlanArgs {
+  sessions: ReadonlyArray<PlanSession>;
+  exerciseName: string;
+  setupLabel: string | null;
+  loadBasis: LoadBasis;
+  originRange: readonly [number, number];
+  stepKg: number;
+  deload?: boolean;
+}
+
+export interface SetupRecord {
+  key: string;
+  exerciseName: string;
+  label: string | null;
+  bestTotalKg: number;
+  weightKg: number;
+  reps: number;
+  at: string;
+}
+
+export type PlanTone = 'ink' | 'secondary' | 'muted';
+
+export interface StationCopyLastInput {
+  weightDisplay: string;
+  reps: number;
+  range: Rung;
+  rating: EffortRating | null;
+  at: string;
+}
+
+export interface StationCopyTodayInput {
+  weightDisplay: string | null;
+  range: Rung;
+  reason: PlanReason;
+  prevRange: Rung | null;
+}
+
+export interface StationCopyInput {
+  setupLabel: string | null;
+  last: StationCopyLastInput | null;
+  today: StationCopyTodayInput;
+  stepDisplay: string;
+  unit: 'lb' | 'kg';
+  targetSets: number | null;
+  loadBasis: LoadBasis;
+  nowMs: number;
+}
+
+export interface StationCopy {
+  setupLine: string | null;
+  lastLine: string | null;
+  planLine: string;
+  kickerTarget: string;
+  basisCaption: string;
+  tone: PlanTone;
+}
+
+// ── Row accessors ───────────────────────────────────────────────────────
+
+export function rowSetupLabel(row: PlanExerciseRow): string | null {
+  if (typeof row.setupLabel === 'string') {
+    return normalizeSetupLabel(row.setupLabel);
+  }
+  return legacySetupFromTags(row.tags);
+}
+
+export function rowLoadBasis(row: PlanExerciseRow): LoadBasis {
+  if (row.loadBasis != null) {
+    return normalizeLoadBasis(row.loadBasis);
+  }
+  return legacyBasisFromTags(row.tags);
+}
+
+// ── Internal helpers ────────────────────────────────────────────────────
+
+function parseRating(rating: string | null | undefined): EffortRating | null {
+  if (rating === 'light' || rating === 'right' || rating === 'heavy') {
+    return rating;
+  }
+  return null;
+}
+
+function normalizeExerciseName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function sortSessionsAsc(sessions: ReadonlyArray<PlanSession>): PlanSession[] {
+  return sessions
+    .map((session, index) => ({
+      session,
+      index,
+      ms: Date.parse(session.startedAt),
+    }))
+    .sort((a, b) => {
+      if (Number.isFinite(a.ms) && Number.isFinite(b.ms) && a.ms !== b.ms) {
+        return a.ms - b.ms;
+      }
+      if (a.session.startedAt !== b.session.startedAt) {
+        return a.session.startedAt < b.session.startedAt ? -1 : 1;
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.session);
+}
+
+function topSetOf(sets: ReadonlyArray<PlanSet>): { weight: number; reps: number } {
+  let bestWeight = -1;
+  let bestReps = 0;
+
+  for (const set of sets) {
+    const w = set.weight ?? 0;
+    const r = set.reps ?? 0;
+    if (w > bestWeight || (w === bestWeight && r > bestReps)) {
+      bestWeight = w;
+      bestReps = r;
+    }
+  }
+
+  return {
+    weight: bestWeight < 0 ? 0 : bestWeight,
+    reps: bestReps,
+  };
+}
+
+function sameRung(a: Rung, b: Rung): boolean {
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+function recencyToken(isoDate: string, nowMs: number): string {
+  const sessionDate = new Date(isoDate);
+  const nowDate = new Date(nowMs);
+  if (Number.isNaN(sessionDate.getTime()) || Number.isNaN(nowDate.getTime())) {
+    return 'TODAY';
+  }
+  const sessionLocalDay = Date.UTC(
+    sessionDate.getFullYear(),
+    sessionDate.getMonth(),
+    sessionDate.getDate(),
+  );
+  const nowLocalDay = Date.UTC(
+    nowDate.getFullYear(),
+    nowDate.getMonth(),
+    nowDate.getDate(),
+  );
+  const days = Math.max(0, Math.round((nowLocalDay - sessionLocalDay) / MS_PER_DAY));
+  if (days === 0) return 'TODAY';
+  if (days === 1) return '1D AGO';
+  return `${days}D AGO`;
+}
+
+// ── Setup list ──────────────────────────────────────────────────────────
+
+export function deriveSetupList(
+  sessions: ReadonlyArray<PlanSession>,
+  exerciseName: string,
+): SetupSummary[] {
+  const targetExercise = normalizeExerciseName(exerciseName);
+  const ordered = sortSessionsAsc(sessions);
+
+  const byKey = new Map<string, { summary: SetupSummary; lastSeq: number }>();
+  let seq = 0;
+
+  for (const session of ordered) {
+    for (const row of session.exercises) {
+      if (normalizeExerciseName(row.exerciseName) !== targetExercise) continue;
+
+      seq += 1;
+      const label = rowSetupLabel(row);
+      const key = setupKey(row.exerciseName, label);
+      const basis = rowLoadBasis(row);
+      const hasSets = row.sets.length > 0;
+      const rating = parseRating(row.rating);
+
+      let entry = byKey.get(key);
+      if (!entry) {
+        entry = {
+          summary: {
+            key,
+            label,
+            instanceCount: 0,
+            lastAt: session.startedAt,
+            lastWeightKg: null,
+            lastReps: 0,
+            lastRating: rating,
+            basis,
+            recordTotalKg: null,
+          },
+          lastSeq: seq,
+        };
+        byKey.set(key, entry);
+      }
+
+      entry.summary.label = label;
+      entry.summary.lastAt = session.startedAt;
+      entry.summary.basis = basis;
+      entry.lastSeq = seq;
+
+      if (hasSets) {
+        const top = topSetOf(row.sets);
+        entry.summary.instanceCount += 1;
+        entry.summary.lastWeightKg = top.weight;
+        entry.summary.lastReps = top.reps;
+        entry.summary.lastRating = rating;
+
+        for (const set of row.sets) {
+          const w = set.weight ?? 0;
+          if (w <= 0) continue;
+          const totalKg = totalLoadKg(w, basis);
+          if (
+            entry.summary.recordTotalKg === null ||
+            totalKg > entry.summary.recordTotalKg
+          ) {
+            entry.summary.recordTotalKg = totalKg;
+          }
+        }
+      }
+    }
+  }
+
+  return Array.from(byKey.values())
+    .sort((a, b) => b.lastSeq - a.lastSeq)
+    .map((entry) => entry.summary);
+}
+
+// ── Default setup resolution ────────────────────────────────────────────
+
+export function resolveDefaultSetup(
+  args: ResolveDefaultSetupArgs,
+): DefaultSetupResolution {
+  const setups = deriveSetupList(args.sessions, args.exerciseName);
+
+  let label: string | null;
+  let source: DefaultSetupResolution['source'];
+
+  if (args.pinnedLabel !== undefined) {
+    label = normalizeSetupLabel(args.pinnedLabel);
+    source = 'pinned';
+  } else if (setups.length > 0) {
+    label = setups[0].label;
+    source = 'recent';
+  } else {
+    const authored = normalizeSetupLabel(args.authoredLabel);
+    if (authored !== null) {
+      label = authored;
+      source = 'authored';
+    } else {
+      label = null;
+      source = 'plain';
+    }
+  }
+
+  const chosenKey = setupKey(args.exerciseName, label);
+  const existing = setups.find((item) => item.key === chosenKey);
+  const loadBasis = existing ? existing.basis : args.catalogBasis;
+
+  return { label, loadBasis, source };
+}
+
+// ── Station plan derivation ─────────────────────────────────────────────
+
+export function derivePlan(args: DerivePlanArgs): PlanResult {
+  const {
+    sessions,
+    exerciseName,
+    setupLabel,
+    loadBasis,
+    originRange,
+    stepKg,
+    deload = false,
+  } = args;
+
+  const targetKey = setupKey(exerciseName, setupLabel);
+  const ordered = sortSessionsAsc(sessions);
+
+  const instances: Array<{
+    at: string;
+    totalKg: number;
+    reps: number;
+    rating: EffortRating | null;
+  }> = [];
+
+  for (const session of ordered) {
+    for (const row of session.exercises) {
+      if (setupKey(row.exerciseName, rowSetupLabel(row)) !== targetKey) continue;
+      if (row.sets.length === 0) continue;
+      const top = topSetOf(row.sets);
+      const basis = rowLoadBasis(row);
+      instances.push({
+        at: session.startedAt,
+        totalKg: totalLoadKg(top.weight, basis),
+        reps: top.reps,
+        rating: parseRating(row.rating),
+      });
+    }
+  }
+
+  const origin = rungOf(originRange);
+  const originRung = REP_LADDER[origin];
+
+  if (instances.length === 0) {
+    return {
+      last: null,
+      today: {
+        weightKg: null,
+        range: originRung,
+        reps: originRung[0],
+        reason: 'first_time',
+        prevRange: null,
+        stepKg,
+      },
+      instanceCount: 0,
+    };
+  }
+
+  const totalStep = stepInTotalKg(stepKg, loadBasis);
+  let weight: number | null = null;
+  let rung = origin;
+  let climbs = 0;
+  let reason: PlanReason = 'holding';
+  let lastRangeHere: Rung = originRung;
+
+  for (let i = 0; i < instances.length; i += 1) {
+    const instance = instances[i];
+    const isLast = i === instances.length - 1;
+
+    if (weight === null) {
+      weight = instance.totalKg;
+    } else {
+      const changed =
+        totalStep > 0
+          ? Math.abs(instance.totalKg - weight) >= totalStep * 0.5
+          : instance.totalKg !== weight;
+      if (changed) {
+        weight = instance.totalKg;
+        climbs = 0;
+      }
+    }
+
+    const rangeHere = REP_LADDER[rung];
+    lastRangeHere = rangeHere;
+
+    if (instance.rating === 'light') {
+      if (climbs < MAX_CLIMBS_PER_WEIGHT && rung < REP_LADDER.length - 1) {
+        rung += 1;
+        climbs += 1;
+        reason = 'reps_climbed';
+      } else if (deload && isLast) {
+        rung = origin;
+        climbs = 0;
+        reason = 'deload';
+      } else {
+        weight += totalStep;
+        rung = origin;
+        climbs = 0;
+        reason = 'weight_up';
+      }
+    } else if (instance.rating === 'heavy') {
+      if (rung > origin) {
+        rung -= 1;
+        climbs = Math.max(0, climbs - 1);
+        reason = 'reps_dropped';
+      } else {
+        weight = Math.max(0, weight - totalStep);
+        rung = origin;
+        climbs = 0;
+        reason = 'weight_down';
+      }
+    } else {
+      reason = 'holding';
+    }
+  }
+
+  const finalInstance = instances[instances.length - 1];
+  const last = {
+    at: finalInstance.at,
+    weightKg: fromTotalLoadKg(finalInstance.totalKg, loadBasis),
+    reps: finalInstance.reps,
+    range: lastRangeHere,
+    rating: finalInstance.rating,
+  };
+
+  const todayRange = REP_LADDER[rung];
+  const prevRange = sameRung(last.range, todayRange) ? null : last.range;
+  const todayWeightKg = weight === null ? null : fromTotalLoadKg(weight, loadBasis);
+  const todayReps = reason === 'holding' ? last.reps : todayRange[0];
+
+  return {
+    last,
+    today: {
+      weightKg: todayWeightKg,
+      range: todayRange,
+      reps: todayReps,
+      reason,
+      prevRange,
+      stepKg,
+    },
+    instanceCount: instances.length,
+  };
+}
+
+// ── Per-setup all-time records ──────────────────────────────────────────
+
+export function deriveSetupRecords(
+  sessions: ReadonlyArray<PlanSession>,
+): Map<string, SetupRecord> {
+  const ordered = sortSessionsAsc(sessions);
+
+  const currentMeta = new Map<
+    string,
+    { basis: LoadBasis; label: string | null; exerciseName: string }
+  >();
+  const bestByKey = new Map<
+    string,
+    { bestTotalKg: number; reps: number; at: string }
+  >();
+
+  for (const session of ordered) {
+    for (const row of session.exercises) {
+      const label = rowSetupLabel(row);
+      const key = setupKey(row.exerciseName, label);
+      const basis = rowLoadBasis(row);
+
+      currentMeta.set(key, {
+        basis,
+        label,
+        exerciseName: row.exerciseName,
+      });
+
+      for (const set of row.sets) {
+        const rawWeight = set.weight ?? 0;
+        if (rawWeight <= 0) continue;
+        const totalKg = totalLoadKg(rawWeight, basis);
+        const existing = bestByKey.get(key);
+        if (!existing || totalKg > existing.bestTotalKg) {
+          bestByKey.set(key, {
+            bestTotalKg: totalKg,
+            reps: set.reps ?? 0,
+            at: session.startedAt,
+          });
+        }
+      }
+    }
+  }
+
+  const records = new Map<string, SetupRecord>();
+  for (const [key, best] of bestByKey.entries()) {
+    const meta = currentMeta.get(key);
+    if (!meta) continue;
+    records.set(key, {
+      key,
+      exerciseName: meta.exerciseName,
+      label: meta.label,
+      bestTotalKg: best.bestTotalKg,
+      weightKg: fromTotalLoadKg(best.bestTotalKg, meta.basis),
+      reps: best.reps,
+      at: best.at,
+    });
+  }
+
+  return records;
+}
+
+// ── Copy builder ────────────────────────────────────────────────────────
+
+function formatVerdict(rating: EffortRating | null): string {
+  if (rating === 'light') return `${RATING_GLYPH.light} LIGHT`;
+  if (rating === 'right') return `${RATING_GLYPH.right} RIGHT`;
+  if (rating === 'heavy') return `${RATING_GLYPH.heavy} HEAVY`;
+  return 'UNRATED';
+}
+
+function toneForReason(reason: PlanReason): PlanTone {
+  if (reason === 'reps_climbed' || reason === 'weight_up') return 'ink';
+  if (reason === 'reps_dropped' || reason === 'weight_down') return 'secondary';
+  return 'muted';
+}
+
+export function buildStationCopy(input: StationCopyInput): StationCopy {
+  const setupLine = normalizeSetupLabel(input.setupLabel);
+  const unitUpper = input.unit.toUpperCase();
+  const basisCaption =
+    input.loadBasis === 'per-side' ? `${input.unit} per side` : input.unit;
+  const tone = toneForReason(input.today.reason);
+
+  const lastLine = input.last
+    ? `LAST ${input.last.weightDisplay}${COPY_MULTIPLY}${input.last.reps} (${rangeLabel(input.last.range)}), ${formatVerdict(input.last.rating)}, ${recencyToken(input.last.at, input.nowMs)}`
+    : null;
+
+  const weightToken = input.today.weightDisplay ?? '-';
+  const rangeToken = rangeLabel(input.today.range);
+  const prevRangeToken = input.today.prevRange
+    ? rangeLabel(input.today.prevRange)
+    : null;
+
+  let planLine: string;
+  let kickerTarget: string;
+
+  switch (input.today.reason) {
+    case 'reps_climbed':
+      planLine = prevRangeToken
+        ? `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP (WAS ${prevRangeToken})`
+        : `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP`;
+      kickerTarget = `TGT ${rangeToken} (UP)`;
+      break;
+    case 'weight_up':
+      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT UP (+${input.stepDisplay} ${unitUpper})`;
+      kickerTarget = `TGT ${rangeToken} (+${input.stepDisplay} ${unitUpper})`;
+      break;
+    case 'reps_dropped':
+      planLine = prevRangeToken
+        ? `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN (WAS ${prevRangeToken})`
+        : `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN`;
+      kickerTarget = `TGT ${rangeToken} (DOWN)`;
+      break;
+    case 'weight_down':
+      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT DOWN (-${input.stepDisplay} ${unitUpper})`;
+      kickerTarget = `TGT ${rangeToken} (-${input.stepDisplay} ${unitUpper})`;
+      break;
+    case 'holding':
+      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, HOLDING`;
+      kickerTarget = `TGT ${rangeToken}`;
+      break;
+    case 'first_time': {
+      const setsToken = input.targetSets != null ? String(input.targetSets) : '-';
+      planLine = `PLAN ${setsToken}${COPY_MULTIPLY}${rangeToken}, FIRST TIME`;
+      kickerTarget = `TGT ${rangeToken}`;
+      break;
+    }
+    case 'deload':
+      planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${input.today.range[0]}, DELOAD`;
+      kickerTarget = `TGT ${input.today.range[0]}`;
+      break;
+  }
+
+  return {
+    setupLine,
+    lastLine,
+    planLine,
+    kickerTarget,
+    basisCaption,
+    tone,
+  };
+}
