@@ -10,12 +10,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../../context';
 import { theme, PRESS_DIP } from '../../constants';
-import {
-  REP_LADDER,
-  rungOf,
-  type PlanResult,
-  type StationCopy,
-} from '../../services';
+import type { StationCopy } from '../../services';
 
 export interface StationLinesProps {
   /** Exact copy strings and tone from `buildStationCopy`. */
@@ -25,29 +20,6 @@ export interface StationLinesProps {
   /** Opens SetupSheet for this station. */
   onPressSetup: () => void;
   testID?: string;
-}
-
-/**
- * Pure helper (D4): during a deload week, the station shows and arms the
- * origin range's low end regardless of the plan's underlying reason.
- */
-export function applyDeloadToPlan(
-  plan: PlanResult,
-  originRange: readonly [number, number],
-  deload: boolean,
-): PlanResult {
-  if (!deload) return plan;
-  const originRung = REP_LADDER[rungOf(originRange)];
-  return {
-    ...plan,
-    today: {
-      ...plan.today,
-      range: originRung,
-      reps: originRung[0],
-      reason: 'deload',
-      prevRange: null,
-    },
-  };
 }
 
 export function StationLines({

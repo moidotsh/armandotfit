@@ -56,6 +56,7 @@ import {
   programWindows,
   derivePlan,
   derivePlanWithCurrentBlock,
+  applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
   buildStationCopy,
@@ -86,10 +87,7 @@ import {
   type CardioStationKey,
 } from '../../shared/exercises/cardio';
 import { RegisterLine } from './RegisterLine';
-import {
-  StationLines,
-  applyDeloadToPlan,
-} from './StationLines';
+import { StationLines } from './StationLines';
 import { SetupSheet } from './SetupSheet';
 import { InkRail, SwapGlyph } from './InkRail';
 import { NextStation } from './NextStation';

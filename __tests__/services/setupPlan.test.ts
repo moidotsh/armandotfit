@@ -10,6 +10,7 @@ import {
   buildStationCopy,
   derivePlan,
   derivePlanWithCurrentBlock,
+  applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
   rangeLabel,
@@ -1573,5 +1574,61 @@ describe('derivePlanWithCurrentBlock (D3 live-block preview)', () => {
 
     expect(withEmptySets).toEqual(baseline);
     expect(withHalfFilledSet).toEqual(baseline);
+  });
+});
+
+describe('applyDeloadToPlan (D4)', () => {
+  it('forces origin low end and deload reason regardless of underlying plan reason', () => {
+    const history: PlanSession[] = [
+      makeSession('2026-12-10T12:00:00Z', [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          rating: 'light',
+          sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+        },
+      ]),
+    ];
+    const raw = derivePlan({
+      sessions: history,
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      originRange: [8, 10],
+      stepKg: fromDisplayWeight(5, 'lb'),
+      deload: true,
+    });
+    expect(raw.today.reason).toBe('reps_climbed');
+    expect(raw.today.reps).toBe(10);
+
+    // Off: returns plan untouched.
+    expect(applyDeloadToPlan(raw, [8, 10], false)).toBe(raw);
+
+    // On: forces origin low end (8) and reason 'deload'.
+    const deloaded = applyDeloadToPlan(raw, [8, 10], true);
+    expect(deloaded.today.reason).toBe('deload');
+    expect(deloaded.today.range).toEqual([8, 10]);
+    expect(deloaded.today.reps).toBe(8);
+    expect(deloaded.today.prevRange).toBeNull();
+
+    const copy = buildStationCopy({
+      setupLabel: 'dual pulley',
+      last: null,
+      today: {
+        weightDisplay: String(roundDisplayWeight(toDisplayWeight(deloaded.today.weightKg ?? 0, 'lb'))),
+        range: deloaded.today.range,
+        reason: deloaded.today.reason,
+        prevRange: deloaded.today.prevRange,
+      },
+      stepDisplay: '5',
+      unit: 'lb',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: Date.parse('2026-12-12T12:00:00Z'),
+    });
+    expect(copy.planLine).toBe('PLAN 300×8, DELOAD');
+    expect(copy.kickerTarget).toBe('TGT 8, DELOAD');
+    expect(copy.tone).toBe('muted');
   });
 });

@@ -1,0 +1,289 @@
+// __tests__/hooks/useFloorSession.test.tsx
+// Verifies session-start default setup resolution across all cache/network
+// states: cached history on render 1, in-flight history arriving after
+// initial hydration (reconciling untouched stations while preserving
+// touched ones and pinned overrides), offline/failed requests opening
+// immediately without a blank screen, and continued sessions keeping their
+// exact setup and basis.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { useFloorSession } from '../../hooks';
+import {
+  useAuthStore,
+  useProgramOverrideStore,
+  useWorkoutStore,
+} from '../../stores';
+import { WorkoutService } from '../../services';
+import { queryKeys } from '../../lib/react-query';
+import type { SessionWithDetails } from '../../shared/types';
+import { ok, err, RepositoryErrorCode } from '../../utils/supabase/repositories/types';
+
+function makeHistorySession(): SessionWithDetails {
+  return {
+    id: 'sess-1',
+    userId: 'user-1',
+    startedAt: '2026-12-10T10:00:00.000Z',
+    note: null,
+    splitDay: 2,
+    cardio: [],
+    exercises: [
+      {
+        id: 'ex-1',
+        sessionId: 'sess-1',
+        exerciseId: 'cat-1',
+        exerciseName: 'Lat Pulldown',
+        position: 1,
+        tags: [],
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        note: null,
+        rating: 'light',
+        sets: [
+          {
+            id: 'set-1',
+            loggedExerciseId: 'ex-1',
+            position: 1,
+            reps: 10,
+            weight: 136,
+            note: null,
+          },
+        ],
+      },
+      {
+        id: 'ex-2',
+        sessionId: 'sess-1',
+        exerciseId: 'cat-2',
+        exerciseName: 'Dumbbell Curl',
+        position: 2,
+        tags: [],
+        setupLabel: 'standing',
+        loadBasis: 'per-side',
+        note: null,
+        rating: 'right',
+        sets: [
+          {
+            id: 'set-2',
+            loggedExerciseId: 'ex-2',
+            position: 1,
+            reps: 10,
+            weight: 15,
+            note: null,
+          },
+        ],
+      },
+      {
+        id: 'ex-3',
+        sessionId: 'sess-1',
+        exerciseId: 'cat-3',
+        exerciseName: 'Face Pull',
+        position: 3,
+        tags: [],
+        setupLabel: 'high cable',
+        loadBasis: 'total',
+        note: null,
+        rating: 'right',
+        sets: [
+          {
+            id: 'set-3',
+            loggedExerciseId: 'ex-3',
+            position: 1,
+            reps: 15,
+            weight: 30,
+            note: null,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function makeWrapper(client: QueryClient) {
+  return function Wrap({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+}
+
+describe('useFloorSession — history-aware default setup hydration', () => {
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+      },
+    });
+    useAuthStore.setState({ userId: 'user-1', status: 'authenticated' });
+    useWorkoutStore.getState().resetSession();
+    useProgramOverrideStore.setState({ overrides: {} });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+    useWorkoutStore.getState().resetSession();
+    useProgramOverrideStore.setState({ overrides: {} });
+    useAuthStore.setState({ userId: null, status: 'unauthenticated' });
+  });
+
+  it('hydrates immediately with real setups when history is already in cache', () => {
+    const history = [makeHistorySession()];
+    queryClient.setQueryData(queryKeys.workouts.history(), history);
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok(history));
+
+    useWorkoutStore.getState().startSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 2,
+      sessionMode: 'pm',
+    });
+
+    const { result } = renderHook(() => useFloorSession(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    const exercises = result.current.draft!.exercises;
+    expect(exercises).toHaveLength(4);
+    expect(exercises[0].exerciseName).toBe('Lat Pulldown');
+    expect(exercises[0].setupLabel).toBe('dual pulley');
+    expect(exercises[0].loadBasis).toBe('total');
+    expect(exercises[2].exerciseName).toBe('Dumbbell Curl');
+    expect(exercises[2].setupLabel).toBe('standing');
+    expect(exercises[2].loadBasis).toBe('per-side');
+    expect(exercises[3].exerciseName).toBe('Face Pull');
+    expect(exercises[3].setupLabel).toBe('high cable');
+  });
+
+  it('reconciles untouched stations when in-flight history arrives while preserving touched stations and pinned overrides', async () => {
+    let resolveHistory!: (value: ReturnType<typeof ok<SessionWithDetails[]>>) => void;
+    const pending = new Promise<ReturnType<typeof ok<SessionWithDetails[]>>>((res) => {
+      resolveHistory = res;
+    });
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockReturnValue(pending);
+
+    // Pin Face Pull (slot 4) to 'rope pin' — must keep its pin even after history arrives.
+    useProgramOverrideStore.getState().setOverride('twoADay:2:pm:4', {
+      tags: ['rope-pin'],
+    });
+
+    useWorkoutStore.getState().startSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 2,
+      sessionMode: 'pm',
+    });
+
+    const { result } = renderHook(() => useFloorSession(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    // Before history lands: Floor is ALREADY hydrated (no blank wait) with
+    // authored / pinned defaults.
+    expect(result.current.draft!.exercises).toHaveLength(4);
+    expect(result.current.draft!.exercises[0].setupLabel).toBe('underhand, lat bar');
+    expect(result.current.draft!.exercises[2].setupLabel).toBe('seated, incline');
+    expect(result.current.draft!.exercises[3].setupLabel).toBe('rope pin');
+
+    // Lifter touches Dumbbell Curl by hand before history arrives, and logs a set on Machine Ab Crunch.
+    const abCrunchId = result.current.draft!.exercises[1].localId;
+    const dbCurlId = result.current.draft!.exercises[2].localId;
+    act(() => {
+      useWorkoutStore.getState().addSetToDraft(abCrunchId, { weight: 40, reps: 12 });
+      useWorkoutStore.getState().setDraftExerciseSetup(dbCurlId, {
+        setupLabel: 'preacher bench',
+        loadBasis: 'total',
+      });
+    });
+
+    // Now history arrives.
+    act(() => {
+      resolveHistory(ok([makeHistorySession()]));
+    });
+
+    await waitFor(() => {
+      expect(result.current.draft!.exercises[0].setupLabel).toBe('dual pulley');
+    });
+
+    const after = result.current.draft!.exercises;
+    // Untouched Lat Pulldown updated from authored -> real history 'dual pulley'.
+    expect(after[0].setupLabel).toBe('dual pulley');
+    expect(after[0].loadBasis).toBe('total');
+    // Station with a logged set stayed untouched.
+    expect(after[1].sets).toHaveLength(1);
+    expect(after[1].setupLabel).toBe('eccentric');
+    // Station whose setup/basis was chosen by hand kept the lifter's choice.
+    expect(after[2].setupLabel).toBe('preacher bench');
+    expect(after[2].loadBasis).toBe('total');
+    // Pinned override kept its pin over history ('high cable').
+    expect(after[3].setupLabel).toBe('rope pin');
+  });
+
+  it('opens immediately with authored or plain setups when history request fails (offline)', async () => {
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(
+      err('Network offline', RepositoryErrorCode.NETWORK_ERROR),
+    );
+
+    useWorkoutStore.getState().startSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 2,
+      sessionMode: 'pm',
+    });
+
+    const { result } = renderHook(() => useFloorSession(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    // Hydrated on the very first render with authored labels (never blank).
+    const exercises = result.current.draft!.exercises;
+    expect(exercises).toHaveLength(4);
+    expect(exercises[0].setupLabel).toBe('underhand, lat bar');
+    expect(exercises[2].loadBasis).toBe('per-side');
+    expect(exercises[3].setupLabel).toBe('neutral, rope');
+
+    // Wait for the failing query to settle — setups stay intact with no blank.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.draft!.exercises[0].setupLabel).toBe('underhand, lat bar');
+  });
+
+  it('keeps a continued session’s exact setup and basis even after history arrives', async () => {
+    let resolveHistory!: (value: ReturnType<typeof ok<SessionWithDetails[]>>) => void;
+    const pending = new Promise<ReturnType<typeof ok<SessionWithDetails[]>>>((res) => {
+      resolveHistory = res;
+    });
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockReturnValue(pending);
+
+    useWorkoutStore.getState().continueSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 2,
+      sessionMode: 'pm',
+      exercises: [
+        {
+          exerciseName: 'Lat Pulldown',
+          exerciseSlug: 'lat-pulldown',
+          tags: [],
+          setupLabel: 'single pulley',
+          loadBasis: 'per-side',
+          targetRx: '3 × 8–10',
+        },
+      ],
+      cardio: [],
+    });
+
+    const { result } = renderHook(() => useFloorSession(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    act(() => {
+      resolveHistory(ok([makeHistorySession()]));
+    });
+
+    await waitFor(() => {
+      expect(result.current.history).toHaveLength(1);
+    });
+
+    expect(result.current.draft!.exercises[0].setupLabel).toBe('single pulley');
+    expect(result.current.draft!.exercises[0].loadBasis).toBe('per-side');
+  });
+});

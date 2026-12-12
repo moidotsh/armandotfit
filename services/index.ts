@@ -121,6 +121,7 @@ export {
   resolveDefaultSetup,
   derivePlan,
   derivePlanWithCurrentBlock,
+  applyDeloadToPlan,
   deriveSetupRecords,
   buildStationCopy,
   type PlanSet,

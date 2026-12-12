@@ -34,6 +34,7 @@ export function useFloorSession() {
   const isSaving = useWorkoutStore((s) => s.isSaving);
   const sessionError = useWorkoutStore((s) => s.sessionError);
   const hydrateFromSplit = useWorkoutStore((s) => s.hydrateFromSplit);
+  const reconcileUntouchedSetups = useWorkoutStore((s) => s.reconcileUntouchedSetups);
   const programOverrides = useProgramOverrideStore((s) => s.overrides);
   const edition = useSplitPreferenceStore((s) => s.edition);
 
@@ -42,11 +43,14 @@ export function useFloorSession() {
   const historyQuery = useSessionHistory();
   const history = historyQuery.data ?? [];
 
-  // Hydrate the draft from the program slots once per session.
+  // Hydrate the draft from the program slots once per session — never
+  // blocks on network so offline or slow starts open immediately.
   const hydratedRef = useRef(false);
+  const reconciledHistoryRef = useRef(false);
   useEffect(() => {
     if (!draft) {
       hydratedRef.current = false;
+      reconciledHistoryRef.current = false;
       return;
     }
     if (hydratedRef.current) return;
@@ -71,8 +75,31 @@ export function useFloorSession() {
         sessions: history,
         overrides: programOverrides,
       });
+      if (historyQuery.data !== undefined) {
+        reconciledHistoryRef.current = true;
+      }
     }
-  }, [draft, hydrateFromSplit, programOverrides, edition, history]);
+  }, [draft, hydrateFromSplit, programOverrides, edition, history, historyQuery.data]);
+
+  // Late-arriving history reconciliation: if the session hydrated while
+  // the 200-session history request was still in flight, re-resolve
+  // default setup and basis once history lands for every untouched station
+  // (0 sets logged and no setup/basis chosen by hand).
+  useEffect(() => {
+    if (!draft) {
+      reconciledHistoryRef.current = false;
+      return;
+    }
+    if (reconciledHistoryRef.current) return;
+    if (historyQuery.data === undefined) return;
+    reconciledHistoryRef.current = true;
+    if (draft.exercises.length === 0) return;
+    reconcileUntouchedSetups({
+      sessions: historyQuery.data,
+      overrides: programOverrides,
+      edition,
+    });
+  }, [draft, historyQuery.data, reconcileUntouchedSetups, programOverrides, edition]);
 
   // Live stats — tonnage routed through setVolumeKg with each station's
   // own load basis.

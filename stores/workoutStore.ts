@@ -46,7 +46,7 @@ import type {
   PreferredSplit,
   ProgramSlotOverride,
 } from '../shared/types';
-import type { ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
+import type { ProgramEdition, ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
 import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
 import {
@@ -56,7 +56,9 @@ import {
   liveSlotKey,
   normalizeLoadBasis,
   normalizeSetupLabel,
+  programWindows,
   resolveDefaultSetup,
+  resolveLiveSlots,
   type PlanSession,
 } from '../services';
 
@@ -84,6 +86,9 @@ export interface DraftExercise {
   setupLabel: string | null;
   /** Stored load basis ('total' or 'per-side'). */
   loadBasis: LoadBasis;
+  /** True once the lifter chose setup/basis by hand (or seeded from a
+   *  continued session), so late-arriving history never overwrites it. */
+  setupTouched?: boolean;
   /** Programmed Rx label (e.g. '3 × 8–10') — display only, never saved. */
   targetRx: string | null;
   /** THE PROGRESSION RATING — the station's verdict (light/right/heavy);
@@ -260,6 +265,14 @@ interface WorkoutState {
     exerciseLocalId: string,
     setup: { setupLabel: string | null; loadBasis: LoadBasis },
   ) => string;
+  /** Re-resolve default setup and load basis from late-arriving history
+   *  for every station the lifter has not touched (0 sets and not chosen
+   *  by hand). Touched stations keep their choice. */
+  reconcileUntouchedSetups: (context: {
+    sessions: ReadonlyArray<PlanSession>;
+    overrides?: Readonly<Record<string, ProgramSlotOverride>>;
+    edition?: ProgramEdition;
+  }) => void;
   /** Set the station's progression rating (single choice). */
   setDraftExerciseRating: (exerciseLocalId: string, rating: EffortRating) => void;
   /**
@@ -385,6 +398,7 @@ export const useWorkoutStore = create<WorkoutState>()(
               e.loadBasis !== undefined
                 ? normalizeLoadBasis(e.loadBasis)
                 : legacyBasisFromTags(e.tags),
+            setupTouched: true,
             targetRx: e.targetRx,
             rating: null,
             note: null,
@@ -444,6 +458,9 @@ export const useWorkoutStore = create<WorkoutState>()(
             exercise.loadBasis !== undefined
               ? normalizeLoadBasis(exercise.loadBasis)
               : resolved.loadBasis,
+          ...(exercise.setupLabel !== undefined || exercise.loadBasis !== undefined
+            ? { setupTouched: true }
+            : {}),
           targetRx: exercise.targetRx ?? null,
           rating: null,
           note: null,
@@ -715,7 +732,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             ...draft,
             exercises: draft.exercises.map((e) =>
               e.localId === exerciseLocalId
-                ? { ...e, setupLabel, loadBasis }
+                ? { ...e, setupLabel, loadBasis, setupTouched: true }
                 : e,
             ),
           },
@@ -737,6 +754,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           tags: [],
           setupLabel: normalizeSetupLabel(setup.setupLabel),
           loadBasis: normalizeLoadBasis(setup.loadBasis),
+          setupTouched: true,
           targetRx: source.targetRx,
           rating: null,
           note: null,
@@ -752,6 +770,95 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: localId,
         });
         return localId;
+      },
+
+      reconcileUntouchedSetups: (context) => {
+        const draft = get().draft;
+        if (!draft || draft.exercises.length === 0) return;
+
+        const overrides = context.overrides;
+        const edition = context.edition ?? 'upper';
+        const hasProgramSlots = !draft.adHoc && draft.day != null && overrides != null;
+        const primaryWindow = draft.sessionMode;
+        const primarySlots = hasProgramSlots
+          ? resolveLiveSlots(draft.program, draft.day!, primaryWindow, overrides, edition)
+          : [];
+        const otherWindow: SessionWindow | null =
+          hasProgramSlots && programWindows(draft.program).length === 2
+            ? primaryWindow === 'am'
+              ? 'pm'
+              : 'am'
+            : null;
+        const otherSlots = otherWindow
+          ? resolveLiveSlots(draft.program, draft.day!, otherWindow, overrides!, edition)
+          : [];
+
+        const pinnedFor = (ex: DraftExercise, index: number): string | null | undefined => {
+          if (!hasProgramSlots || !overrides) return undefined;
+          const primaryAtIndex = primarySlots[index];
+          if (primaryAtIndex && primaryAtIndex.exercise === ex.exerciseSlug) {
+            const key = liveSlotKey(
+              draft.program,
+              draft.day!,
+              primaryWindow,
+              primaryAtIndex.position ?? index + 1,
+            );
+            const ov = overrides[key];
+            return ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+          }
+          const primaryMatchIdx = primarySlots.findIndex((s) => s.exercise === ex.exerciseSlug);
+          if (primaryMatchIdx !== -1) {
+            const slot = primarySlots[primaryMatchIdx];
+            const key = liveSlotKey(
+              draft.program,
+              draft.day!,
+              primaryWindow,
+              slot.position ?? primaryMatchIdx + 1,
+            );
+            const ov = overrides[key];
+            return ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+          }
+          if (otherWindow) {
+            const otherMatchIdx = otherSlots.findIndex((s) => s.exercise === ex.exerciseSlug);
+            if (otherMatchIdx !== -1) {
+              const slot = otherSlots[otherMatchIdx];
+              const key = liveSlotKey(
+                draft.program,
+                draft.day!,
+                otherWindow,
+                slot.position ?? otherMatchIdx + 1,
+              );
+              const ov = overrides[key];
+              return ov && ov.tags !== undefined ? legacySetupFromTags(ov.tags) : undefined;
+            }
+          }
+          return undefined;
+        };
+
+        let changed = false;
+        const nextExercises = draft.exercises.map((ex, index) => {
+          if (ex.sets.length > 0 || ex.setupTouched) return ex;
+          const resolved = resolveDefaultSetup({
+            sessions: context.sessions,
+            exerciseName: ex.exerciseName,
+            pinnedLabel: pinnedFor(ex, index),
+            authoredLabel: legacySetupFromTags(ex.tags),
+            catalogBasis: catalogBasisFor(ex.exerciseSlug, ex.exerciseName),
+          });
+          if (resolved.label === ex.setupLabel && resolved.loadBasis === ex.loadBasis) {
+            return ex;
+          }
+          changed = true;
+          return {
+            ...ex,
+            setupLabel: resolved.label,
+            loadBasis: resolved.loadBasis,
+          };
+        });
+
+        if (changed) {
+          set({ draft: { ...draft, exercises: nextExercises } });
+        }
       },
 
       swapDraftExercise: (exerciseLocalId, next, sessions) => {
@@ -774,6 +881,7 @@ export const useWorkoutStore = create<WorkoutState>()(
                     tags: [],
                     setupLabel: resolved.label,
                     loadBasis: resolved.loadBasis,
+                    setupTouched: false,
                   }
                 : e
             ),

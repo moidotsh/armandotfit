@@ -560,6 +560,29 @@ export function derivePlanWithCurrentBlock(
   return derivePlan({ ...planArgs, sessions });
 }
 
+/**
+ * Pure helper (D4): during a deload week, the station shows and arms the
+ * origin range's low end regardless of the plan's underlying reason.
+ */
+export function applyDeloadToPlan(
+  plan: PlanResult,
+  originRange: readonly [number, number],
+  deload: boolean,
+): PlanResult {
+  if (!deload) return plan;
+  const originRung = REP_LADDER[rungOf(originRange)];
+  return {
+    ...plan,
+    today: {
+      ...plan.today,
+      range: originRung,
+      reps: originRung[0],
+      reason: 'deload',
+      prevRange: null,
+    },
+  };
+}
+
 // ── Per-setup all-time records ──────────────────────────────────────────
 
 export function deriveSetupRecords(
