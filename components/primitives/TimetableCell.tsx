@@ -17,8 +17,14 @@ export interface TimetableCellProps {
   primary: string;
   /** Secondary figure (reps, or the set label). */
   secondary: string;
-  /** Stamp the red PR tag in the top right corner. Default false. */
+  /** Stamp the red PR tag in a top corner. Default false. */
   record?: boolean;
+  /** Which top corner stamps the PR tag. Default 'top-right'. */
+  recordCorner?: 'top-right' | 'top-left';
+  /** Optional accessibility label on the cell container. */
+  accessibilityLabel?: string;
+  /** Optional test ID on the primary figure text. */
+  primaryTestID?: string;
   /** Optional outer style. */
   style?: StyleProp<ViewStyle>;
   /** Optional test ID. */
@@ -30,6 +36,9 @@ export function TimetableCell({
   primary,
   secondary,
   record = false,
+  recordCorner = 'top-right',
+  accessibilityLabel,
+  primaryTestID,
   style,
   testID,
 }: TimetableCellProps) {
@@ -38,6 +47,7 @@ export function TimetableCell({
   const isLiveOrAdd = state === 'live' || state === 'add';
   const isDone = state === 'done';
   const isEmpty = state === 'empty';
+  const hasTopLeftRecord = record && !isEmpty && recordCorner === 'top-left';
 
   const backgroundColor = isDone ? colors.cardAlt : 'transparent';
   const borderColor = isLiveOrAdd ? colors.brand : colors.border;
@@ -57,8 +67,10 @@ export function TimetableCell({
   return (
     <View
       testID={testID}
+      accessibilityLabel={accessibilityLabel}
       style={[
         styles.cell,
+        hasTopLeftRecord ? styles.cellRecordTopLeft : null,
         {
           backgroundColor,
           borderColor,
@@ -68,12 +80,19 @@ export function TimetableCell({
       ]}
     >
       {record && !isEmpty ? (
-        <RecordTag style={styles.recordTag} />
+        <RecordTag
+          style={
+            recordCorner === 'top-left' ? styles.recordTagLeft : styles.recordTag
+          }
+        />
       ) : null}
       {!isEmpty ? (
         <>
           {primary.length > 0 ? (
-            <Text style={[styles.primary, { color: primaryColor }]}>
+            <Text
+              testID={primaryTestID}
+              style={[styles.primary, { color: primaryColor }]}
+            >
               {primary}
             </Text>
           ) : null}
@@ -98,10 +117,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 0,
   },
+  cellRecordTopLeft: {
+    paddingTop: 24,
+    justifyContent: 'flex-end',
+  },
   recordTag: {
     position: 'absolute',
     top: 4,
     right: 4,
+  },
+  recordTagLeft: {
+    position: 'absolute',
+    top: 4,
+    left: 4,
   },
   primary: {
     fontFamily: theme.fonts.display,

@@ -6,7 +6,8 @@
 // Last time prints the last figure and verdict/day note (or "No history
 // yet"); Today prints the plan's figure and plain-word reason (brandText
 // when the plan moves, textSecondary when holding or first time).
-// Stacks on windows narrower than 390; figures never truncate.
+// Stays side by side at every width (10px gap under 390); figures never
+// truncate.
 
 import React from 'react';
 import {
@@ -21,7 +22,7 @@ import { theme, PRESS_DIP } from '../../constants';
 import type { StationCopy } from '../../services';
 
 const CHEVRON = '\u203A';
-const STACK_BREAKPOINT = 390;
+const NARROW_BREAKPOINT = 390;
 
 export interface StationLinesProps {
   /** Exact copy strings and structured fields from `buildStationCopy`. */
@@ -41,7 +42,7 @@ export function StationLines({
 }: StationLinesProps) {
   const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
-  const stacked = width < STACK_BREAKPOINT;
+  const narrow = width < NARROW_BREAKPOINT;
   const tid = testID ?? 'station-lines';
   const resolvedLabel = copy.setupLine ?? setupLabel;
   const hasHistory = copy.lastFigure != null;
@@ -80,14 +81,12 @@ export function StationLines({
       <View
         style={[
           styles.columns,
-          stacked ? styles.columnsStacked : styles.columnsRow,
+          narrow ? styles.columnsNarrow : null,
           { borderTopColor: colors.text },
         ]}
+        testID={`${tid}-columns`}
       >
-        <View
-          style={stacked ? styles.columnStacked : styles.column}
-          testID={`${tid}-last`}
-        >
+        <View style={styles.column} testID={`${tid}-last`}>
           <Text style={[styles.columnLabel, { color: colors.textMuted }]}>
             Last time
           </Text>
@@ -106,10 +105,7 @@ export function StationLines({
           ) : null}
         </View>
 
-        <View
-          style={stacked ? styles.columnStacked : styles.column}
-          testID={`${tid}-plan`}
-        >
+        <View style={styles.column} testID={`${tid}-plan`}>
           <Text style={[styles.columnLabel, { color: colors.textMuted }]}>
             Today
           </Text>
@@ -149,22 +145,17 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileMeta,
   },
   columns: {
+    flexDirection: 'row',
     borderTopWidth: 2,
     paddingTop: 8,
     gap: 14,
   },
-  columnsRow: {
-    flexDirection: 'row',
-  },
-  columnsStacked: {
-    flexDirection: 'column',
+  columnsNarrow: {
+    gap: 10,
   },
   column: {
     flex: 1,
     minWidth: 0,
-  },
-  columnStacked: {
-    width: '100%',
   },
   columnLabel: {
     ...theme.typography.mobileEyebrow,

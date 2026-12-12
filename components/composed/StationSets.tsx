@@ -1,0 +1,192 @@
+// components/composed/StationSets.tsx
+//
+// Horizontal strip of TimetableCell cells representing a Floor station's
+// sets under THE TIMETABLE: one done cell per logged set (tinted, with
+// top-left PR stamp on records and top-right 44×44 remove hit target),
+// one red-outlined live cell for the next set (reading "Set n · add" once
+// the plan is reached or passed), and one muted planned cell per remaining
+// planned set. Cells are at least 78px wide and scroll sideways past four
+// without wrapping.
+
+import React from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { X } from '@tamagui/lucide-icons-2';
+import { TimetableCell } from '../primitives';
+import { useAppTheme } from '../../context';
+import { PRESS_DIP } from '../../constants';
+import { COPY_MULTIPLY } from '../../services';
+import { joinFacts } from '../../utils';
+
+export interface StationSetItem {
+  /** Stable local row id passed back to `onRemove`. */
+  localId: string;
+  /** 1-based set ordinal. */
+  position: number;
+  /** Display-unit weight string formatted by the caller (e.g. "37.5"). */
+  displayWeight: string;
+  /** Completed reps count. */
+  reps: number;
+  /** True when this set beats the all-time top load for the setup. */
+  isRecord?: boolean;
+}
+
+export interface StationSetsProps {
+  /** Logged sets for the active station, in order. */
+  sets: ReadonlyArray<StationSetItem>;
+  /** Programmed set count (0 for an unplanned/free station). */
+  plannedSets: number;
+  /** Target rep range string (e.g. "8–10"). */
+  targetRange: string;
+  /** Display weight unit for done-cell accessibility labels (e.g. "lb" or "kg"). */
+  unit: string;
+  /** Bodyweight station: done cells print "× {reps}" over "reps". */
+  bodyweight?: boolean;
+  /** Removes a logged set by its `localId`. */
+  onRemove: (localId: string) => void;
+  /** Prefix for cell testIDs (defaults to "stage-set"). */
+  testIDPrefix?: string;
+}
+
+export function StationSets({
+  sets,
+  plannedSets,
+  targetRange,
+  unit,
+  bodyweight = false,
+  onRemove,
+  testIDPrefix = 'stage-set',
+}: StationSetsProps) {
+  const { colors } = useAppTheme();
+
+  const nextSetNumber = sets.length + 1;
+  const planComplete = plannedSets > 0 && sets.length >= plannedSets;
+  const rangeFigure = targetRange.length > 0 ? `${COPY_MULTIPLY} ${targetRange}` : '';
+
+  const remainingPlanned: number[] = [];
+  for (let n = nextSetNumber + 1; n <= plannedSets; n += 1) {
+    remainingPlanned.push(n);
+  }
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.scroll}
+      contentContainerStyle={styles.strip}
+      testID={`${testIDPrefix}-strip`}
+    >
+      {sets.map((s, idx) => {
+        const primary = bodyweight ? `${COPY_MULTIPLY} ${s.reps}` : s.displayWeight;
+        const secondary = bodyweight ? 'reps' : `${COPY_MULTIPLY} ${s.reps}`;
+        const a11yLabel = s.isRecord
+          ? `Set ${s.position}, ${s.displayWeight} ${unit} ${COPY_MULTIPLY} ${s.reps} — personal record`
+          : `Set ${s.position}, ${s.displayWeight} ${unit} ${COPY_MULTIPLY} ${s.reps}`;
+        return (
+          <View
+            key={s.localId}
+            style={[styles.cellSlot, idx > 0 ? styles.cellOverlap : null]}
+          >
+            <TimetableCell
+              state="done"
+              primary={primary}
+              secondary={secondary}
+              record={Boolean(s.isRecord)}
+              recordCorner="top-left"
+              accessibilityLabel={a11yLabel}
+              testID={`${testIDPrefix}-row-${s.position}`}
+              primaryTestID={`${testIDPrefix}-figure-${s.position}`}
+              style={styles.cellFill}
+            />
+            <Pressable
+              onPress={() => onRemove(s.localId)}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove set ${s.position}`}
+              style={({ pressed }) => [
+                styles.removeButton,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
+              testID={`${testIDPrefix}-remove-${s.position}`}
+            >
+              <X size={24} color={colors.textMuted} strokeWidth={2} />
+            </Pressable>
+          </View>
+        );
+      })}
+
+      <View
+        style={[
+          styles.cellSlot,
+          styles.liveSlot,
+          sets.length > 0 ? styles.cellOverlap : null,
+        ]}
+      >
+        <TimetableCell
+          state={planComplete ? 'add' : 'live'}
+          primary={rangeFigure}
+          secondary={
+            planComplete
+              ? joinFacts([`Set ${nextSetNumber}`, 'add'])
+              : `Set ${nextSetNumber}`
+          }
+          testID={`${testIDPrefix}-live`}
+          style={styles.cellFill}
+        />
+      </View>
+
+      {remainingPlanned.map((n) => (
+        <View
+          key={n}
+          style={[styles.cellSlot, styles.cellOverlap]}
+        >
+          <TimetableCell
+            state="planned"
+            primary={`Set ${n}`}
+            secondary={rangeFigure}
+            testID={`${testIDPrefix}-planned-${n}`}
+            style={styles.cellFill}
+          />
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: {
+    marginTop: 12,
+  },
+  strip: {
+    flexDirection: 'row',
+    flexWrap: 'nowrap',
+    flexGrow: 1,
+  },
+  cellSlot: {
+    position: 'relative',
+    flex: 1,
+    minWidth: 78,
+    flexShrink: 0,
+  },
+  cellOverlap: {
+    marginLeft: -1,
+  },
+  liveSlot: {
+    zIndex: 1,
+  },
+  cellFill: {
+    width: '100%',
+    height: '100%',
+  },
+  removeButton: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 44,
+    height: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start',
+    paddingTop: 2,
+    paddingRight: 2,
+  },
+});
+
+export default StationSets;

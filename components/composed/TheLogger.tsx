@@ -31,6 +31,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Minus, Plus } from '@tamagui/lucide-icons-2';
 import { inkSurface } from '../MobilePremium';
@@ -89,17 +90,20 @@ export interface TheLoggerProps {
   testID?: string;
 }
 
-/** One stepper cell — 64 wide × 56 tall, hold-to-repeat (400 ms delay,
- *  80 ms cadence; both timers paired-cleared per R4a). */
+/** One stepper cell — 64 wide × 56 tall (56 × 48 on compact <=667 tall
+ *  screens), hold-to-repeat (400 ms delay, 80 ms cadence; both timers
+ *  paired-cleared per R4a). */
 function StepButton({
   dir,
   label,
   onPress,
+  compact = false,
   testID,
 }: {
   dir: 1 | -1;
   label: string;
   onPress: () => void;
+  compact?: boolean;
   testID: string;
 }) {
   const { colors } = useAppTheme();
@@ -137,6 +141,7 @@ function StepButton({
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.stepperCell,
+        compact ? styles.stepperCellCompact : null,
         pressed ? { opacity: PRESS_DIP } : null,
       ]}
       testID={testID}
@@ -151,14 +156,16 @@ function StepButton({
 }
 
 /** One figure of the armed pair: printed value or numeric keyboard while
- *  editing. Armed rides mobileCounter (112/700) over a 4px brand rule;
- *  unarmed rides mobileHero (40/500 muted). In the rest next-set row both
- *  ride 40 (armed 700 + 2px brand rule, unarmed 500 muted). */
+ *  editing. Armed rides mobileCounter (112/700; 96/86 on compact <=667 tall
+ *  screens) over a 4px brand rule; unarmed rides mobileHero (40/500 muted).
+ *  In the rest next-set row both ride 40 (armed 700 + 2px brand rule,
+ *  unarmed 500 muted). */
 function ExpressionField({
   value,
   editing,
   armed,
   demoted,
+  compact = false,
   unset = false,
   onDraft,
   commitDraft,
@@ -172,6 +179,8 @@ function ExpressionField({
   armed: boolean;
   /** Next-set row under the rest band: both figures at 40 (armed 700 + 2px rule, unarmed 500 muted). */
   demoted: boolean;
+  /** Compact screen (height <= 667): armed counter steps down to 96 / 86. */
+  compact?: boolean;
   /** No value yet: dash renders muted even while armed. */
   unset?: boolean;
   onDraft: (text: string) => void;
@@ -197,6 +206,7 @@ function ExpressionField({
           accessibilityLabel={inputAccessibilityLabel}
           style={[
             demoted ? styles.inputDemoted : styles.input,
+            !demoted && compact ? styles.figureArmedCompact : null,
             { color: colors.text, outlineWidth: 0 },
           ]}
           testID={`${testID}-input`}
@@ -235,7 +245,11 @@ function ExpressionField({
       testID={testID}
     >
       <Text
-        style={[figureStyle, { color: textColor }]}
+        style={[
+          figureStyle,
+          !demoted && armed && compact ? styles.figureArmedCompact : null,
+          { color: textColor },
+        ]}
         numberOfLines={1}
       >
         {value}
@@ -269,6 +283,8 @@ export function TheLogger({
   testID,
 }: TheLoggerProps) {
   const { colors } = useAppTheme();
+  const { height } = useWindowDimensions();
+  const compact = height <= COMPACT_HEIGHT_BREAKPOINT;
   const ready = weight != null && reps != null;
   const tid = testID ?? 'the-logger';
 
@@ -372,7 +388,13 @@ export function TheLogger({
     >
       {/* CONSTANT-HEIGHT EXCHANGE SLOT — armed dock and rest band trade places
           by repaint at one exact height so nothing above the dock moves. */}
-      <View style={styles.exchangeSlot} testID={`${tid}-exchange-slot`}>
+      <View
+        style={[
+          styles.exchangeSlot,
+          compact ? styles.exchangeSlotCompact : null,
+        ]}
+        testID={`${tid}-exchange-slot`}
+      >
         {restRunning ? (
           <>
             {/* THE REST BAND — full-bleed red plate taking the counter whole. */}
@@ -407,12 +429,17 @@ export function TheLogger({
                 accessibilityLabel={`Rest ${rest.readout} running — tap to clear`}
                 style={({ pressed }) => [
                   styles.bandClockTap,
+                  compact ? styles.bandClockTapCompact : null,
                   pressed ? { opacity: PRESS_DIP } : null,
                 ]}
                 testID={`${tid}-rest-readout`}
               >
                 <Text
-                  style={[styles.clockFigure, { color: colors.textOnBrand }]}
+                  style={[
+                    styles.clockFigure,
+                    compact ? styles.clockFigureCompact : null,
+                    { color: colors.textOnBrand },
+                  ]}
                   numberOfLines={1}
                 >
                   {rest.readout}
@@ -542,6 +569,7 @@ export function TheLogger({
                     editing={editing === 'weight'}
                     armed={field === 'weight' && editing === null}
                     demoted={false}
+                    compact={compact}
                     unset={weight == null}
                     onDraft={setDraftText}
                     commitDraft={commitDraft}
@@ -576,6 +604,7 @@ export function TheLogger({
                     editing={editing === 'reps'}
                     armed={field === 'reps' && editing === null}
                     demoted={false}
+                    compact={compact}
                     unset={reps == null}
                     onDraft={setDraftText}
                     commitDraft={commitDraft}
@@ -605,10 +634,15 @@ export function TheLogger({
         )}
       </View>
 
-      {/* ONE STEPPER — square, 1px hairline frame and dividers, 56 tall,
-          64px minus/plus cells, adjusting whichever field is armed (live mid-rest). */}
+      {/* ONE STEPPER — square, 1px hairline frame and dividers, 56 tall
+          (48 tall with 56px cells on compact <=667 tall screens), adjusting
+          whichever field is armed (live mid-rest). */}
       <View
-        style={[styles.stepper, { borderColor: colors.border }]}
+        style={[
+          styles.stepper,
+          compact ? styles.stepperCompact : null,
+          { borderColor: colors.border },
+        ]}
         testID={`${tid}-stepper`}
       >
         <StepButton
@@ -619,6 +653,7 @@ export function TheLogger({
               : 'Decrease reps by 1 rep'
           }
           onPress={() => bump(field, -1)}
+          compact={compact}
           testID={field === 'weight' ? `${tid}-weight-dec` : `${tid}-reps-dec`}
         />
         <View
@@ -650,6 +685,7 @@ export function TheLogger({
               : 'Increase reps by 1 rep'
           }
           onPress={() => bump(field, 1)}
+          compact={compact}
           testID={field === 'weight' ? `${tid}-weight-inc` : `${tid}-reps-inc`}
         />
       </View>
@@ -678,7 +714,13 @@ export function TheLogger({
   );
 }
 
+const COMPACT_HEIGHT_BREAKPOINT = 667;
+const COMPACT_COUNTER_SIZE = 96;
+const COMPACT_COUNTER_LINE_HEIGHT = 86;
+const COMPACT_CLOCK_SIZE = 84;
+const COMPACT_CLOCK_LINE_HEIGHT = 79;
 const EXCHANGE_SLOT_HEIGHT = 235;
+const EXCHANGE_SLOT_HEIGHT_COMPACT = 213;
 
 const styles = StyleSheet.create({
   plate: {
@@ -689,6 +731,9 @@ const styles = StyleSheet.create({
   },
   exchangeSlot: {
     height: EXCHANGE_SLOT_HEIGHT,
+  },
+  exchangeSlotCompact: {
+    height: EXCHANGE_SLOT_HEIGHT_COMPACT,
   },
   armedBody: {
     flex: 1,
@@ -743,6 +788,10 @@ const styles = StyleSheet.create({
   },
   figureArmed: {
     ...theme.typography.mobileCounter,
+  },
+  figureArmedCompact: {
+    fontSize: COMPACT_COUNTER_SIZE,
+    lineHeight: COMPACT_COUNTER_LINE_HEIGHT,
   },
   figureUnarmed: {
     ...theme.typography.mobileHero,
@@ -815,8 +864,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     height: 101,
   },
+  bandClockTapCompact: {
+    height: COMPACT_CLOCK_LINE_HEIGHT,
+  },
   clockFigure: {
     ...theme.typography.mobileCounter,
+  },
+  clockFigureCompact: {
+    fontSize: COMPACT_CLOCK_SIZE,
+    lineHeight: COMPACT_CLOCK_LINE_HEIGHT,
   },
   bandControls: {
     flexDirection: 'row',
@@ -866,6 +922,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     marginTop: 8,
   },
+  stepperCompact: {
+    height: 48,
+  },
   stepperCell: {
     width: 64,
     height: '100%',
@@ -873,6 +932,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: theme.shapes.control,
     backgroundColor: 'transparent',
+  },
+  stepperCellCompact: {
+    width: 56,
   },
   stepperValueCell: {
     flex: 1,

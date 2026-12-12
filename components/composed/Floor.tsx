@@ -30,18 +30,18 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type ImageStyle,
   type TextStyle,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft, ChevronRight } from '@tamagui/lucide-icons-2';
+import { ChevronLeft, ChevronRight, Plus } from '@tamagui/lucide-icons-2';
 import {
   MobilePrimaryButton,
   MobileInput,
   MobileDialog,
-  Figure,
 } from '../MobilePremium';
 import { useToast, useAppTheme } from '../../context';
 import {
@@ -57,14 +57,15 @@ import {
   resolveLiveSlots,
   programWindows,
   derivePlan,
-  derivePlanWithCurrentBlock,
   applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
   buildStationCopy,
   boardRowLabel,
   COPY_MIDDOT,
+  COPY_RANGE_DASH,
   convertLoadForBasis,
+  rangeLabel,
   setupKey,
   totalLoadKg,
   currentStationIndex,
@@ -93,6 +94,8 @@ import {
 } from '../../shared/exercises/cardio';
 import { RegisterLine } from './RegisterLine';
 import { StationLines } from './StationLines';
+import { StationSets } from './StationSets';
+import { VerdictRow } from './VerdictRow';
 import { SetupSheet } from './SetupSheet';
 import { InkRail, SwapGlyph } from './InkRail';
 import { NextStation } from './NextStation';
@@ -143,9 +146,15 @@ function injectPlateKeyframes() {
   document.head.appendChild(style);
 }
 
+const COMPACT_HEIGHT_BREAKPOINT = 667;
+const COMPACT_TITLE_SIZE = 26;
+const COMPACT_TITLE_LINE_HEIGHT = 28;
+
 export function Floor() {
   const { colors, colorScheme } = useAppTheme();
   const { showToast } = useToast();
+  const { height: windowHeight } = useWindowDimensions();
+  const compact = windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
 
   // THE WEIGHT UNIT — the display conversion (storage stays kg; the
   // armed values live in DISPLAY units and cross the store boundary
@@ -387,6 +396,8 @@ export function Floor() {
   // scroller opens AT the station (scrolled past the board); the MAP
   // chip and the board's rows are the two ways to move.
   const scrollRef = useRef<ScrollView>(null);
+  const formBlockRef = useRef<View>(null);
+  const formBlockYRef = useRef(0);
   const mapHeightRef = useRef(0);
   const userScrolledRef = useRef(false);
   // The opening phase ends for good after the hydration settle (or
@@ -489,6 +500,26 @@ export function Floor() {
     }
     startPlateLoop();
   }, [formOpen, platePaired, platePaused, startPlateLoop, stopPlateLoop]);
+
+  // Opening the form check brings its block to the top of the scroll view;
+  // closing it leaves the scroll position untouched.
+  useEffect(() => {
+    if (!formOpen) return;
+    userScrolledRef.current = true;
+    if (Platform.OS === 'web') {
+      const node = formBlockRef.current as unknown as {
+        scrollIntoView?: (opts: { block: 'start' }) => void;
+      } | null;
+      if (typeof node?.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'start' });
+        return;
+      }
+    }
+    scrollRef.current?.scrollTo({
+      y: mapHeightRef.current + formBlockYRef.current,
+      animated: true,
+    });
+  }, [formOpen]);
 
   // The program's own ask for this station: the SET count and the LOW
   // end of the rep range ("4×8-10" -> 4 sets, 8 reps) — the pips
@@ -685,64 +716,39 @@ export function Floor() {
     return 'weight';
   }, [exercise]);
 
-  // NEXT PREVIEW (D3) — buildStationCopy run on history plus the current
-  // station block as its newest instance after a verdict is selected.
-  const nextCopy = useMemo(() => {
-    if (!exercise || !exercise.rating || exercise.sets.length === 0) return null;
-    const afterPlan = derivePlanWithCurrentBlock({
-      sessions: history,
-      currentBlock: {
-        exerciseName: exercise.exerciseName,
-        setupLabel: exercise.setupLabel,
-        loadBasis: exercise.loadBasis,
-        rating: exercise.rating,
-        sets: exercise.sets,
-      },
-      exerciseName: exercise.exerciseName,
-      setupLabel: exercise.setupLabel,
-      loadBasis: exercise.loadBasis,
-      originRange,
-      stepKg,
-      deload: false,
+  const isBodyweight =
+    plateEntry?.modality === 'floor' &&
+    (exercise?.sets.every((s) => (s.weight ?? 0) <= 0) ?? true);
+
+  const targetRangeText = useMemo(() => {
+    if (plan) {
+      return plan.today.reason === 'deload'
+        ? String(plan.today.range[0])
+        : rangeLabel(plan.today.range);
+    }
+    if (targetRepsLow != null) {
+      return targetRepsHigh != null && targetRepsHigh !== targetRepsLow
+        ? `${targetRepsLow}${COPY_RANGE_DASH}${targetRepsHigh}`
+        : String(targetRepsLow);
+    }
+    return '';
+  }, [plan, targetRepsLow, targetRepsHigh]);
+
+  const stationSetItems = useMemo(() => {
+    if (!exercise) return [];
+    return exercise.sets.map((s) => {
+      const setTotalKg = totalLoadKg(s.weight ?? 0, exercise.loadBasis);
+      const isRecord =
+        recordTotalKg != null && setTotalKg > recordTotalKg && setTotalKg > 0;
+      return {
+        localId: s.localId,
+        position: s.position,
+        displayWeight: String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))),
+        reps: s.reps ?? 0,
+        isRecord,
+      };
     });
-    return buildStationCopy({
-      setupLabel: exercise.setupLabel,
-      last: afterPlan.last
-        ? {
-            weightDisplay: formatDisplayWeight(afterPlan.last.weightKg) ?? '-',
-            reps: afterPlan.last.reps,
-            range: afterPlan.last.range,
-            rating: afterPlan.last.rating,
-            at: afterPlan.last.at,
-          }
-        : null,
-      today: {
-        weightDisplay: formatDisplayWeight(afterPlan.today.weightKg),
-        range: afterPlan.today.range,
-        reason: afterPlan.today.reason,
-        prevRange: afterPlan.today.prevRange,
-      },
-      stepDisplay: String(weightStep(unit)),
-      unit,
-      targetSets: targetSets > 0 ? targetSets : null,
-      loadBasis: exercise.loadBasis,
-      nowMs: Date.now(),
-      planPrefix: 'NEXT TIME',
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    exercise?.exerciseName,
-    exercise?.setupLabel,
-    exercise?.loadBasis,
-    exercise?.rating,
-    exercise?.sets,
-    history,
-    originRange[0],
-    originRange[1],
-    stepKg,
-    unit,
-    targetSets,
-  ]);
+  }, [exercise, recordTotalKg, unit]);
 
   // The rest line — the clock's read side; runs the default interval
   // and accepts ±15 s adjustments from the rest band.
@@ -935,7 +941,10 @@ export function Floor() {
         <ScrollView
           ref={scrollRef}
           style={styles.stationScroll}
-          contentContainerStyle={styles.stationContent}
+          contentContainerStyle={[
+            styles.stationContent,
+            compact ? styles.stationContentCompact : null,
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           onScrollBeginDrag={() => {
@@ -955,7 +964,12 @@ export function Floor() {
               STATE (the sight amendment): the current row is the only
               full-ink row, done rows carry their figure in muted. */}
           <View
-            style={[styles.boardPanel, { borderTopColor: colors.mobilePremium.hairlineBorder }]}
+            style={[
+              mapCollapsed ? styles.boardPanelCollapsed : styles.boardPanel,
+              !mapCollapsed
+                ? { borderTopColor: colors.mobilePremium.hairlineBorder }
+                : null,
+            ]}
             onLayout={(e) => {
               const h = Math.ceil(e.nativeEvent.layout.height);
               mapHeightRef.current = h;
@@ -1075,10 +1089,16 @@ export function Floor() {
           <View style={{ minHeight: scrollerH }}>
           {exercise ? (
             <>
-              <View style={styles.stationHead}>
+              <View
+                style={[
+                  styles.stationHead,
+                  compact ? styles.stationHeadCompact : null,
+                ]}
+              >
                 <Text
                   style={[
                     styles.stationName,
+                    compact ? styles.stationNameCompact : null,
                     Platform.OS === 'web' ? styles.stationNameWeb : null,
                     { color: colors.text },
                   ]}
@@ -1139,13 +1159,20 @@ export function Floor() {
                 const entry = plateEntry;
                 if (!entry?.image && !entry?.instructions) return null;
                 return (
-                  <View testID={`form-check-${exercise.localId}`}>
+                  <View
+                    ref={formBlockRef}
+                    onLayout={(e) => {
+                      formBlockYRef.current = e.nativeEvent.layout.y;
+                    }}
+                    testID={`form-check-${exercise.localId}`}
+                  >
                     <Pressable
                       onPress={() => setFormOpen((o) => !o)}
                       accessibilityRole="button"
                       accessibilityLabel={formOpen ? 'Hide form check' : 'Show form check — plate and cues'}
                       style={({ pressed }) => [
                         styles.formToggle,
+                        compact ? styles.formToggleCompact : null,
                         { borderTopColor: colors.border },
                         pressed ? { opacity: PRESS_DIP } : null,
                       ]}
@@ -1259,134 +1286,31 @@ export function Floor() {
                 );
               })()}
 
-              {/* THE LEDGER — every logged set a ruled row: ordinal
-                  left, `weight × reps` right, remove riding the far
-                  edge. A set that beats the all-time top (settled
-                  history only — this draft hasn't saved) wears the
-                  RECORD mark on its figure: the number to beat,
-                  beaten, printed the moment it happens (the top-set
-                  rule — max weight — is the same derivation that
-                  prefillls the bar and ranks the bests). */}
-              {exercise.sets.length > 0 ? (
-                <View style={styles.ledger}>
-                  {exercise.sets.map((s) => {
-                    const setTotalKg = totalLoadKg(s.weight ?? 0, exercise.loadBasis);
-                    const isRecord =
-                      recordTotalKg != null && setTotalKg > recordTotalKg && setTotalKg > 0;
-                    return (
-                    <View
-                      key={s.localId}
-                      style={styles.ledgerLine}
-                      testID={`stage-set-row-${s.position}`}
-                    >
-                      <View style={styles.ledgerLineFlex}>
-                        <RegisterLine
-                          monoLabel
-                          label={String(s.position)}
-                          figure={`${roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))} × ${s.reps ?? 0}`}
-                          figureTone={isRecord ? 'record' : 'ink'}
-                          accessibilityLabel={
-                            isRecord
-                              ? `Set ${s.position}, ${roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))} ${unit} × ${s.reps ?? 0} — personal record`
-                              : `Set ${s.position}, ${roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))} ${unit} × ${s.reps ?? 0}`
-                          }
-                          testID={`stage-set-figure-${s.position}`}
-                        />
-                      </View>
-                      <Pressable
-                        onPress={() => removeSetFromDraft(exercise.localId, s.localId)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove set ${s.position}`}
-                        style={({ pressed }) => [
-                          styles.ledgerRemove,
-                          pressed ? { opacity: PRESS_DIP } : null,
-                        ]}
-                        testID={`stage-set-remove-${s.position}`}
-                      >
-                        <Text style={[styles.ledgerRemoveGlyph, { color: colors.textMuted }]}>×</Text>
-                      </Pressable>
-                    </View>
-                    );
-                  })}
-                </View>
-              ) : null}
+              {/* THE SET ROW — horizontal timetable strip: one done cell per
+                  logged set (PR stamp top-left on records, remove top-right),
+                  one red-outlined live cell for the next set ("Set n · add"
+                  once the plan is reached), and muted planned cells. */}
+              <StationSets
+                sets={stationSetItems}
+                plannedSets={targetSets}
+                targetRange={targetRangeText}
+                unit={unit}
+                bodyweight={isBodyweight}
+                onRemove={(setLocalId) => removeSetFromDraft(exercise.localId, setLocalId)}
+                testIDPrefix="stage-set"
+              />
 
-              {/* THE WEIGHT — the notebook's verdict row. Present from
-                  the FIRST logged set — gassed on set two, gym closing
-                  at two of three: the rating is still yours to make —
-                  but it arrives quiet (dimmed, · SO FAR) and takes its
-                  full voice when the station's sets reach their target.
-                  Rate the weight FOR THIS RANGE: − too heavy · ✓ just
-                  right · + too light. The rating rides the logged
-                  exercise (not a tag); the NEXT line shows what the
-                  engine will serve next time — reps up, weight up, or
-                  holding. */}
+              {/* THE VERDICT — renders once the station has a logged set:
+                  question over three 60px cells (glyph + word); chosen cell
+                  fills red and the plain-word consequence replaces the
+                  question in place. */}
               {exercise.sets.length > 0 ? (
-                <View
-                  style={[
-                    styles.ratingBlock,
-                    targetSets > 0 && exercise.sets.length < targetSets
-                      ? styles.ratingBlockEarly
-                      : null,
-                  ]}
+                <VerdictRow
+                  rating={exercise.rating}
+                  bodyweight={isBodyweight}
+                  onRate={(r) => setDraftExerciseRating(exercise.localId, r)}
                   testID={`stage-rating-${exercise.localId}`}
-                >
-                  <View style={styles.ratingRow}>
-                    <Text style={[styles.ratingWhisper, { color: colors.textMuted }]}>
-                      {targetSets > 0 && exercise.sets.length < targetSets
-                        ? 'THE WEIGHT · SO FAR'
-                        : 'THE WEIGHT'}
-                    </Text>
-                    {([
-                      { r: 'heavy' as const, glyph: '\u2212', label: 'Too heavy — drop it' },
-                      { r: 'right' as const, glyph: '\u2713', label: 'Just right — hold' },
-                      { r: 'light' as const, glyph: '+', label: 'Too light — go up' },
-                    ]).map(({ r, glyph, label }) => (
-                      <Pressable
-                        key={r}
-                        onPress={() => setDraftExerciseRating(exercise.localId, r)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Rate the weight: ${label}${exercise.rating === r ? ' (set)' : ''}`}
-                        hitSlop={6}
-                        style={({ pressed }) => [
-                          styles.ratingTap,
-                          pressed ? { opacity: PRESS_DIP } : null,
-                        ]}
-                        testID={`stage-rating-${r}`}
-                      >
-                        <Text
-                          style={[
-                            styles.ratingGlyph,
-                            {
-                              color: exercise.rating === r ? colors.text : colors.textMuted,
-                              fontWeight: exercise.rating === r ? '700' : '400',
-                            },
-                          ]}
-                        >
-                          {glyph}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                  {nextCopy ? (
-                    <Text
-                      style={[
-                        styles.ratingNext,
-                        {
-                          color:
-                            nextCopy.tone === 'ink'
-                              ? colors.text
-                              : nextCopy.tone === 'secondary'
-                                ? colors.textSecondary
-                                : colors.textMuted,
-                        },
-                      ]}
-                      testID="stage-rating-next"
-                    >
-                      {nextCopy.planLine}
-                    </Text>
-                  ) : null}
-                </View>
+                />
               ) : null}
 
               {index < exercises.length - 1 ?(
@@ -1467,10 +1391,7 @@ export function Floor() {
                 );
               })}
 
-              {/* The adder — a FOOTNOTE, deliberately quiet: the way
-                  forward is the NEXT panel above; adding mid-session
-                  is the exception, not the path. Isolated by air so a
-                  mid-set thumb cannot land on it by accident. */}
+              {/* The adder — 44 tall, plus glyph and "Add exercise" in sentence case. */}
               <Pressable
                 onPress={navigateToExerciseDatabase}
                 accessibilityRole="button"
@@ -1478,8 +1399,9 @@ export function Floor() {
                 style={({ pressed }) => [styles.addExerciseCta, pressed ? { opacity: PRESS_DIP } : null]}
                 testID="stage-add-exercise"
               >
+                <Plus size={16} color={colors.textMuted} strokeWidth={2} />
                 <Text style={[styles.addExerciseWord, { color: colors.textMuted }]}>
-                  + ADD EXERCISE
+                  Add exercise
                 </Text>
               </Pressable>
 
@@ -1501,8 +1423,9 @@ export function Floor() {
                 style={({ pressed }) => [styles.addExerciseCta, pressed ? { opacity: PRESS_DIP } : null]}
                 testID="stage-add-exercise"
               >
+                <Plus size={16} color={colors.textMuted} strokeWidth={2} />
                 <Text style={[styles.addExerciseWord, { color: colors.textMuted }]}>
-                  + ADD EXERCISE
+                  Add exercise
                 </Text>
               </Pressable>
             </View>
@@ -1558,27 +1481,35 @@ export function Floor() {
           title="Finish session"
           testID="stage-finish-dialog"
         >
-          <View style={styles.finishStats}>
-            <Figure value={elapsed} label="elapsed" tone="ink" size="sm" style={styles.finishStat} />
-            <Figure value={sessionSets} label={sessionSets === 1 ? 'set' : 'sets'} tone="ink" size="sm" style={styles.finishStat} />
-            {cardioRowsTotal > 0 ? (
-              <Figure
-                value={formatCardioDuration(cardioSecTotal)}
-                label="cardio"
-                tone="ink"
-                size="sm"
-                style={styles.finishStat}
-              />
-            ) : null}
-            <Figure
-              value={formatVolumeWeight(sessionKg, unit)}
-              unit={weightUnitLabel(unit)}
-              label="moved"
-              tone="ink"
-              size="sm"
-              align="right"
-              style={styles.finishStat}
-            />
+          <View style={styles.finishSummary}>
+            {([
+              { label: 'Sets', value: String(sessionSets) },
+              { label: 'Time', value: elapsed },
+              {
+                label: 'Moved',
+                value: `${formatVolumeWeight(sessionKg, unit)} ${weightUnitLabel(unit)}`,
+              },
+              ...(cardioRowsTotal > 0
+                ? [{ label: 'Cardio', value: formatCardioDuration(cardioSecTotal) }]
+                : []),
+            ]).map((row, rowIdx) => (
+              <View
+                key={row.label}
+                style={[
+                  styles.finishRow,
+                  rowIdx > 0
+                    ? [styles.finishRowRule, { borderTopColor: colors.border }]
+                    : null,
+                ]}
+              >
+                <Text style={[styles.finishRowLabel, { color: colors.textMuted }]}>
+                  {row.label}
+                </Text>
+                <Text style={[styles.finishRowValue, { color: colors.text }]}>
+                  {row.value}
+                </Text>
+              </View>
+            ))}
           </View>
           <MobileInput
             label="Notes"
@@ -1594,15 +1525,16 @@ export function Floor() {
             testID="stage-save"
           >
             {sessionSets > 0 || cardioRowsTotal > 0
-              ? `SAVE SESSION · ${sessionSets > 0 ? `${sessionSets} SET${sessionSets === 1 ? '' : 'S'}` : `${Math.round(cardioSecTotal / 60)} MIN`}`
-              : 'LOG A SET FIRST'}
+              ? joinFacts([
+                  'Save session',
+                  sessionSets > 0
+                    ? `${sessionSets} ${sessionSets === 1 ? 'set' : 'sets'}`
+                    : `${Math.round(cardioSecTotal / 60)} min`,
+                ])
+              : 'Log a set first'}
           </MobilePrimaryButton>
           <View style={{ height: 8 }} />
-          {/* The destructive tail arms by ink, never by a second red:
-              unarmed is the quiet ghost whisper; the tap-again step is
-              the armed state and reads the full ink plate. */}
-          <MobilePrimaryButton
-            variant={confirmDiscard ? 'primary' : 'ghost'}
+          <Pressable
             onPress={() => {
               if (!confirmDiscard) {
                 setConfirmDiscard(true);
@@ -1613,10 +1545,18 @@ export function Floor() {
               // the one navigation.
               resetSession();
             }}
+            accessibilityRole="button"
+            accessibilityLabel={confirmDiscard ? 'Tap again to discard session' : 'Discard session'}
+            style={({ pressed }) => [
+              styles.discardButton,
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
             testID="stage-discard"
           >
-            {confirmDiscard ? 'TAP AGAIN TO DISCARD' : 'DISCARD SESSION'}
-          </MobilePrimaryButton>
+            <Text style={[styles.discardLabel, { color: colors.brandText }]}>
+              {confirmDiscard ? 'Tap again to discard' : 'Discard session'}
+            </Text>
+          </Pressable>
         </MobileDialog>
 
         {/* Mid-workout swap — the swap bench over the floor. Catalog
@@ -1665,41 +1605,6 @@ export function Floor() {
 }
 
 const styles = StyleSheet.create({
-  // ── THE WEIGHT — the notebook verdict row (station-local, after
-  // the ledger; the dock stays the one-field instrument).
-  ratingBlock: {
-    marginTop: 6,
-  },
-  // BEFORE THE QUOTA — present from the first set but quiet: the
-  // verdict is provisional (· SO FAR) and takes its full ink when the
-  // target's sets are in. Taps are unchanged — early is allowed.
-  ratingBlockEarly: {
-    opacity: 0.55,
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 36,
-  },
-  ratingWhisper: {
-    ...theme.typography.mobileEyebrow,
-    flex: 1,
-  },
-  ratingTap: {
-    minHeight: 36,
-    minWidth: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ratingGlyph: {
-    ...theme.typography.mobileFigure,
-  },
-  ratingNext: {
-    ...theme.typography.mobileLedger,
-    fontVariant: ['tabular-nums'],
-    marginTop: 2,
-  },
   // The other window's whisper row — furniture caps on the board's
   // ground, hairline above, quiet by design (it edits the day).
   addWindowRow: {
@@ -1775,19 +1680,34 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 24,
   },
+  stationContentCompact: {
+    paddingTop: 0,
+  },
   // THE SESSION BOARD — ruled register lines under a hairline: the
   // day at a glance, no panel.
   boardPanel: {
     borderTopWidth: 1,
     paddingVertical: 6,
   },
+  boardPanelCollapsed: {
+    borderTopWidth: 0,
+    paddingVertical: 0,
+  },
   stationHead: {
     gap: 4,
     marginBottom: 0,
     marginTop: BLOCK_GAP,
   },
+  stationHeadCompact: {
+    marginTop: 0,
+    gap: 0,
+  },
   stationName: {
     ...theme.typography.mobileTitle,
+  },
+  stationNameCompact: {
+    fontSize: COMPACT_TITLE_SIZE,
+    lineHeight: COMPACT_TITLE_LINE_HEIGHT,
   },
   stationNameWeb: {
     textWrap: 'balance',
@@ -1813,10 +1733,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  ledger: {
-    marginTop: 6,
-  },
-  // One ledger line: the register + the remove affordance at the
+  // One cardio sitting line: the register + the remove affordance at the
   // right edge (a mis-log needs its undo).
   ledgerLine: {
     flexDirection: 'row',
@@ -1844,6 +1761,10 @@ const styles = StyleSheet.create({
     gap: 12,
     borderTopWidth: 1,
     marginTop: 12,
+  },
+  formToggleCompact: {
+    minHeight: 44,
+    marginTop: 2,
   },
   formToggleWord: {
     ...theme.typography.mobileBody,
@@ -1893,22 +1814,46 @@ const styles = StyleSheet.create({
   },
   addExerciseCta: {
     height: 44,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
+    gap: 6,
     marginTop: 28,
   },
-  // The footnote adder — whisper scale, sentence case: content-quiet,
-  // never competing with the NEXT panel.
   addExerciseWord: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileMeta,
   },
   errorText: { ...theme.typography.mobileMeta, marginTop: 12 },
-  finishStats: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    marginBottom: 16,
+  finishSummary: {
+    marginBottom: 12,
   },
-  finishStat: { flex: 1 },
+  finishRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  finishRowRule: {
+    borderTopWidth: 1,
+  },
+  finishRowLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  finishRowValue: {
+    ...theme.typography.mobileItemTitle,
+    fontVariant: ['tabular-nums'],
+  },
+  discardButton: {
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discardLabel: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+  },
   // ── THE CARDIO SECTION (pass C2) ─────────────────────────────────
   cardioStation: {
     marginTop: BLOCK_GAP,

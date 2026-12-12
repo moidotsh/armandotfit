@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
+import * as RN from 'react-native';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
 import { TheLogger } from '../../components/composed/TheLogger';
@@ -264,5 +265,70 @@ describe('TheLogger — one live figure, one stepper, and the red rest band', ()
     fireEvent.click(clearBtn);
     expect(onDismiss).toHaveBeenCalledTimes(1);
     settledRender.unmount();
+  });
+
+  it('steps down counter (96/86), rest clock (84/79), and stepper (48 tall, 56 cells) when window height <= 667', () => {
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const armedRender = render(
+        <Wrap>
+          <TheLogger {...base} testID="se" />
+        </Wrap>,
+      );
+
+      const weightStyle = flattenedStyle(
+        armedRender.container.querySelector('[testid="se-weight-tap"] text'),
+      );
+      expect(weightStyle.fontSize).toBe(96);
+      expect(weightStyle.lineHeight).toBe(86);
+
+      const stepperStyle = flattenedStyle(
+        armedRender.container.querySelector('[testid="se-stepper"]'),
+      );
+      expect(stepperStyle.height).toBe(48);
+
+      const decStyle = flattenedStyle(
+        armedRender.container.querySelector('[testid="se-weight-dec"]'),
+      );
+      const incStyle = flattenedStyle(
+        armedRender.container.querySelector('[testid="se-weight-inc"]'),
+      );
+      expect(decStyle.width).toBe(56);
+      expect(incStyle.width).toBe(56);
+
+      const armedSlotHeight = flattenedStyle(
+        armedRender.container.querySelector('[testid="se-exchange-slot"]'),
+      ).height;
+      armedRender.unmount();
+
+      const restRender = render(
+        <Wrap>
+          <TheLogger
+            {...base}
+            rest={{ readout: '1:15', settled: false, onDismiss: () => {} }}
+            testID="se-rest"
+          />
+        </Wrap>,
+      );
+
+      const clockStyle = flattenedStyle(
+        restRender.container.querySelector('[testid="se-rest-rest-readout"] text'),
+      );
+      expect(clockStyle.fontSize).toBe(84);
+      expect(clockStyle.lineHeight).toBe(79);
+
+      const restSlotHeight = flattenedStyle(
+        restRender.container.querySelector('[testid="se-rest-exchange-slot"]'),
+      ).height;
+      expect(restSlotHeight).toBe(armedSlotHeight);
+      restRender.unmount();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

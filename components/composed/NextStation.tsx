@@ -9,19 +9,17 @@
 // (footnote adder), never the reverse.
 
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { ChevronRight } from '@tamagui/lucide-icons-2';
 import { useAppTheme } from '../../context';
-import { theme,
-  PRESS_DIP
-} from '../../constants';
+import { theme, PRESS_DIP } from '../../constants';
 
 export interface NextStationProps {
   /** The next station's exercise name. */
   name: string;
   onPress: () => void;
   /**
-   * The way-forward furniture word (caps, ≤3 words) — 'NEXT' on the
+   * The way-forward furniture word (≤3 words) — 'Next' on the
    * Floor; other exits spend their own ('THE LEDGER' off the records).
    */
   label?: string;
@@ -34,8 +32,9 @@ export interface NextStationProps {
   bright?: boolean;
   /**
    * GATED — the row reads as the ask, not the way: muted throughout,
-   * no press. The Floor gates the way forward behind the station's
-   * verdict (rate the weight to continue); the map stays the escape.
+   * no press, no chevron. The Floor gates the way forward behind the
+   * station's verdict (rate the weight to continue); the map stays
+   * the escape.
    */
   gated?: boolean;
   testID?: string;
@@ -44,7 +43,7 @@ export interface NextStationProps {
 export function NextStation({
   name,
   onPress,
-  label = 'NEXT',
+  label = 'Next',
   accessibilityLabel,
   bright = false,
   gated = false,
@@ -57,11 +56,16 @@ export function NextStation({
       disabled={gated}
       accessibilityRole="button"
       accessibilityLabel={
-        gated ? 'Rate the weight to continue' : accessibilityLabel ?? `Next station: ${name}`
+        gated
+          ? 'Rate the weight to continue'
+          : accessibilityLabel ?? `Next station: ${name}`
       }
       style={({ pressed }) => [
         styles.row,
-        { borderTopColor: colors.mobilePremium.hairlineBorder },
+        {
+          borderTopColor: colors.border,
+          borderBottomColor: colors.border,
+        },
         !gated && pressed ? { opacity: PRESS_DIP } : null,
       ]}
       testID={testID}
@@ -75,17 +79,16 @@ export function NextStation({
         ]}
         numberOfLines={1}
       >
-        {name}
+        {gated ? 'Rate the weight to continue' : name}
       </Text>
-      <ChevronRight size={20} color={gated ? colors.textMuted : colors.text} />
+      {gated ? null : <ChevronRight size={20} color={colors.textMuted} />}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  // THE WAY FORWARD — a hairline-ruled row, isolated by air above so
-  // nothing competes beside it. Full-width ≥56px target; it IS the
-  // session's direction.
+  // THE WAY FORWARD — 56px hairline-ruled row (above and below), isolated
+  // by air above so nothing competes beside it.
   row: {
     minHeight: 56,
     flexDirection: 'row',
@@ -93,10 +96,12 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 24,
     borderTopWidth: 1,
+    borderBottomWidth: 1,
     paddingHorizontal: 2,
   },
   nextWord: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
   nextName: {
     ...theme.typography.mobileItemTitle,

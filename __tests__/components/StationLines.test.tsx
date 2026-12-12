@@ -4,6 +4,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
+import * as RN from 'react-native';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
 import { StationLines } from '../../components/composed';
@@ -253,6 +254,75 @@ describe('StationLines', () => {
     expect(flattenedStyle(getByText('Deload')).color).toBe(
       theme.colors.light.brandText,
     );
+  });
+
+  it('keeps both columns side by side at every width, with 10px gap under 390 wide', () => {
+    const copy = buildStationCopy({
+      setupLabel: 'dual pulley',
+      last: {
+        weightDisplay: '215',
+        reps: 15,
+        range: [12, 15],
+        rating: 'light',
+        at: TWO_DAYS_AGO,
+      },
+      today: {
+        weightDisplay: '215',
+        range: [15, 20],
+        reason: 'reps_climbed',
+        prevRange: [12, 15],
+      },
+      stepDisplay: '5',
+      unit: 'lb',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: NOW_MS,
+    });
+
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const { container, rerender } = render(
+        <Wrap>
+          <StationLines
+            copy={copy}
+            setupLabel="dual pulley"
+            onPressSetup={() => {}}
+            testID="narrow"
+          />
+        </Wrap>,
+      );
+
+      const narrowCols = flattenedStyle(
+        container.querySelector('[testid="narrow-columns"]'),
+      );
+      expect(narrowCols.flexDirection).toBe('row');
+      expect(narrowCols.gap).toBe(10);
+
+      spy.mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+      rerender(
+        <Wrap>
+          <StationLines
+            copy={copy}
+            setupLabel="dual pulley"
+            onPressSetup={() => {}}
+            testID="narrow"
+          />
+        </Wrap>,
+      );
+
+      const regularCols = flattenedStyle(
+        container.querySelector('[testid="narrow-columns"]'),
+      );
+      expect(regularCols.flexDirection).toBe('row');
+      expect(regularCols.gap).toBe(14);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
