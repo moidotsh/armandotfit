@@ -931,7 +931,7 @@ describe('setupPlan - copy builder and character scan', () => {
         setupLine: 'dual pulley',
         lastLine: `LAST 300${X}8 (6${R}8), ${RATING_GLYPH.light} LIGHT, 2D AGO`,
         planLine: `PLAN 300${X}8${R}10, REPS UP (WAS 6${R}8)`,
-        kickerTarget: `TGT 8${R}10 (UP)`,
+        kickerTarget: `TGT 8${R}10 (REPS UP)`,
         basisCaption: 'lb',
         tone: 'ink',
       },
@@ -963,7 +963,7 @@ describe('setupPlan - copy builder and character scan', () => {
         setupLine: 'incline bench',
         lastLine: `LAST 30${X}12 (10${R}12), ${RATING_GLYPH.light} LIGHT, TODAY`,
         planLine: `PLAN 35${X}6${R}8, WEIGHT UP (+5 LB)`,
-        kickerTarget: `TGT 6${R}8 (+5 LB)`,
+        kickerTarget: `TGT 6${R}8 (WEIGHT +5 LB)`,
         basisCaption: 'lb per side',
         tone: 'ink',
       },
@@ -995,7 +995,7 @@ describe('setupPlan - copy builder and character scan', () => {
         setupLine: null,
         lastLine: `LAST 15${X}7 (8${R}10), ${RATING_GLYPH.heavy} HEAVY, 1D AGO`,
         planLine: `PLAN 15${X}6${R}8, REPS DOWN (WAS 8${R}10)`,
-        kickerTarget: `TGT 6${R}8 (DOWN)`,
+        kickerTarget: `TGT 6${R}8 (REPS DOWN)`,
         basisCaption: 'kg per side',
         tone: 'secondary',
       },
@@ -1027,7 +1027,7 @@ describe('setupPlan - copy builder and character scan', () => {
         setupLine: 'single pulley',
         lastLine: `LAST 120${X}5 (6${R}8), ${RATING_GLYPH.heavy} HEAVY, 14D AGO`,
         planLine: `PLAN 115${X}6${R}8, WEIGHT DOWN (-5 LB)`,
-        kickerTarget: `TGT 6${R}8 (-5 LB)`,
+        kickerTarget: `TGT 6${R}8 (WEIGHT -5 LB)`,
         basisCaption: 'lb',
         tone: 'secondary',
       },
@@ -1175,7 +1175,7 @@ describe('setupPlan - copy builder and character scan', () => {
         setupLine: 'dual pulley',
         lastLine: `LAST 300${X}12 (10${R}12), ${RATING_GLYPH.light} LIGHT, 2D AGO`,
         planLine: `PLAN 300${X}6, DELOAD`,
-        kickerTarget: 'TGT 6',
+        kickerTarget: 'TGT 6, DELOAD',
         basisCaption: 'lb',
         tone: 'muted',
       },
@@ -1215,6 +1215,10 @@ describe('setupPlan - copy builder and character scan', () => {
     const ALLOWED_NON_ASCII = new Set([0x00d7, 0x2013, 0x2713, 0x2212]);
     for (const str of allStrings) {
       expect(str.includes('\u2014')).toBe(false);
+      // Owner's copy law: no EARNED in any letter case, no bare (UP) or (DOWN).
+      expect(/\bearned\b/i.test(str), `Retired word EARNED in "${str}"`).toBe(false);
+      expect(str.endsWith('(UP)'), `Bare (UP) suffix in "${str}"`).toBe(false);
+      expect(str.endsWith('(DOWN)'), `Bare (DOWN) suffix in "${str}"`).toBe(false);
       for (const ch of str) {
         const cp = ch.codePointAt(0) ?? 0;
         const allowed = cp <= 0x7f || ALLOWED_NON_ASCII.has(cp);

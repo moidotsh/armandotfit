@@ -609,21 +609,21 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
       planLine = prevRangeToken
         ? `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP (WAS ${prevRangeToken})`
         : `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS UP`;
-      kickerTarget = `TGT ${rangeToken} (UP)`;
+      kickerTarget = `TGT ${rangeToken} (REPS UP)`;
       break;
     case 'weight_up':
       planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT UP (+${input.stepDisplay} ${unitUpper})`;
-      kickerTarget = `TGT ${rangeToken} (+${input.stepDisplay} ${unitUpper})`;
+      kickerTarget = `TGT ${rangeToken} (WEIGHT +${input.stepDisplay} ${unitUpper})`;
       break;
     case 'reps_dropped':
       planLine = prevRangeToken
         ? `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN (WAS ${prevRangeToken})`
         : `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, REPS DOWN`;
-      kickerTarget = `TGT ${rangeToken} (DOWN)`;
+      kickerTarget = `TGT ${rangeToken} (REPS DOWN)`;
       break;
     case 'weight_down':
       planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, WEIGHT DOWN (-${input.stepDisplay} ${unitUpper})`;
-      kickerTarget = `TGT ${rangeToken} (-${input.stepDisplay} ${unitUpper})`;
+      kickerTarget = `TGT ${rangeToken} (WEIGHT -${input.stepDisplay} ${unitUpper})`;
       break;
     case 'holding':
       planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${rangeToken}, HOLDING`;
@@ -637,7 +637,7 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
     }
     case 'deload':
       planLine = `PLAN ${weightToken}${COPY_MULTIPLY}${input.today.range[0]}, DELOAD`;
-      kickerTarget = `TGT ${input.today.range[0]}`;
+      kickerTarget = `TGT ${input.today.range[0]}, DELOAD`;
       break;
   }
 
