@@ -36,7 +36,7 @@ import {
 import { BoardShell, BoardHead, RegisterLine } from '../components/composed';
 import { useAppTheme } from '../context';
 import { navigateToWorkoutDetail, replaceWithRegister, replaceWithWorkoutDetail, safeGoBack } from '../navigation';
-import { useProfile, useRecentWorkouts, useSessionHistory, useWeightUnit } from '../hooks';
+import { useProfile, useRecentWorkouts, useSessionHistory, useWeightUnit, useHydrated } from '../hooks';
 import { joinFacts } from '../utils';
 import {
   useWorkoutStore,
@@ -142,21 +142,26 @@ export default function SplitSelectionScreen() {
   // THE PROGRAM'S OWN ROTATION — the rail walks the live program's
   // cycle (editions 4; PPL 6; bro split 5; a board whatever it built),
   // never the hardcoded four.
+  const hydrated = useHydrated();
+  // Read the local clock once after hydration so the 7-day rolling rail
+  // never diverges from static pre-rendered HTML at export time.
+  const now = useMemo(() => (hydrated ? new Date() : null), [hydrated]);
+
   const rotation = liveRotationLength(pickProgram);
   const suggestedDay = useMemo(
-    () => suggestNextSplitDay(recent, rotation),
-    [recent, rotation],
+    () => (recent.length > 0 && now ? suggestNextSplitDay(recent, rotation, now) : MIN_SPLIT_DAY),
+    [recent, rotation, now],
   );
   const walkStartDay = suggestedDay === MIN_SPLIT_DAY
     ? rotation
     : suggestedDay - 1;
 
   const slots = useMemo(
-    () => getUpcomingWorkoutSlots(7, restDays, walkStartDay, rotation),
-    [restDays, walkStartDay, rotation],
+    () => (now ? getUpcomingWorkoutSlots(7, restDays, walkStartDay, rotation, now) : []),
+    [restDays, walkStartDay, rotation, now],
   );
   // Today's ISO date — the rail's living position.
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = now ? now.toISOString().slice(0, 10) : null;
 
   // The board rows' prefills — the shared top-set derivation.
 

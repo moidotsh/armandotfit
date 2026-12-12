@@ -18,12 +18,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LoadingSpinner } from '../components/primitives';
 import { Floor, Receipt } from '../components/composed';
 import { useAppTheme } from '../context';
+import { useHydrated } from '../hooks';
 import { replaceWithSplitSelection } from '../navigation';
 import { useWorkoutStore } from '../stores';
 import { SCREEN_BODY_STYLE } from '../constants';
 
 export default function WorkoutDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const hydrated = useHydrated();
+  const { id: rawId } = useLocalSearchParams<{ id: string }>();
+  // Defer URL search params until after hydration so cold-loading
+  // /workout-detail?id=x matches dist/workout-detail.html on frame 0
+  // before swapping to <Receipt /> under the ink boot plate.
+  const id = hydrated ? rawId : undefined;
   const { colors } = useAppTheme();
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   // Wait for Zustand's async persist middleware to finish rehydrating
@@ -56,11 +62,11 @@ export default function WorkoutDetailScreen() {
   // curtain) popped the redirect after it landed and left this screen
   // stranded on the spinner (the race that broke finish/discard).
   useEffect(() => {
-    if (!storeHydrated) return;
-    if (!id && !isSessionActive && !useWorkoutStore.getState().isSessionActive) {
+    if (!hydrated || !storeHydrated) return;
+    if (!rawId && !isSessionActive && !useWorkoutStore.getState().isSessionActive) {
       replaceWithSplitSelection();
     }
-  }, [id, isSessionActive, storeHydrated]);
+  }, [hydrated, storeHydrated, rawId, isSessionActive]);
 
   if (id) {
     return <Receipt id={id} />;

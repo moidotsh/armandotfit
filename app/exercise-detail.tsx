@@ -24,7 +24,7 @@ import { FilterChip, FilterChipGroup } from '../components/MobilePremium';
 import { useAppTheme, useToast } from '../context';
 import { safeGoBack } from '../navigation';
 import { plateOffsetFor } from '../shared/exercises/plateOffsets';
-import { useExerciseDetail, useWeightUnit, useSessionHistory } from '../hooks';
+import { useExerciseDetail, useHydrated, useWeightUnit, useSessionHistory } from '../hooks';
 import { deriveTrajectory, deriveExerciseVolumeByWeek, fromTotalLoadKg } from '../services';
 import { useWorkoutStore } from '../stores';
 import {
@@ -58,7 +58,9 @@ function injectPlateKeyframes() {
 }
 
 export default function ExerciseDetailScreen() {
-  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const hydrated = useHydrated();
+  const { slug: rawSlug } = useLocalSearchParams<{ slug: string }>();
+  const slug = hydrated ? rawSlug : undefined;
   const { colors } = useAppTheme();
   const { showToast } = useToast();
   const query = useExerciseDetail(slug ?? null);

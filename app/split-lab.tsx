@@ -56,7 +56,7 @@ import {
 } from '../components/composed';
 import { navigateToExerciseDetail, navigateToSplitLab, safeGoBack } from '../navigation';
 import { useAppTheme, useToast } from '../context';
-import { useSessionHistory } from '../hooks';
+import { useHydrated, useSessionHistory } from '../hooks';
 import { useSplitPreferenceStore, useProgramOverrideStore } from '../stores';
 import {
   generateProgram,
@@ -117,10 +117,13 @@ export default function SplitLabScreen() {
   const { colors } = useAppTheme();
   const { showToast } = useToast();
   const [seed, setSeed] = useState<number>(4271);
-  const { program, seed: seedParam } = useLocalSearchParams<{
+  const hydrated = useHydrated();
+  const rawParams = useLocalSearchParams<{
     program?: string;
     seed?: string;
   }>();
+  const program = hydrated ? rawParams.program : undefined;
+  const seedParam = hydrated ? rawParams.seed : undefined;
   const preferredShape = useSplitPreferenceStore((s) => s.splitType);
   const liveProgram = useSplitPreferenceStore((s) => s.liveProgram);
   const setLiveProgram = useSplitPreferenceStore((s) => s.setLiveProgram);

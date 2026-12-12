@@ -12,6 +12,7 @@ export type { UseControlledShakeOptions, UseControlledShakeReturn } from './useC
 export { useAndroidChromeBlurFix } from './useAndroidChromeBlurFix';
 export type { UseAndroidChromeBlurFixReturn } from './useAndroidChromeBlurFix';
 export { useMounted } from './useMounted';
+export { useHydrated } from './useHydrated';
 export { usePrevious } from './usePrevious';
 export { usePwaPrompt } from './usePwaPrompt';
 export { useNowTick } from './useNowTick';

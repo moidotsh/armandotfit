@@ -39,7 +39,8 @@ import {
   INTERVAL,
   ROW_GAP,
   PAGE_GUTTER,
-  PRESS_DIP
+  PRESS_DIP,
+  type SessionMode,
 } from '../constants';
 import {
   navigateToSettings,
@@ -70,6 +71,7 @@ import {
   useSessionHistory,
   useWeightUnit,
   useActivityLog,
+  useHydrated,
 } from '../hooks';
 import { joinFacts } from '../utils';
 
@@ -88,6 +90,12 @@ export default function HomeScreen() {
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   const unit = useWeightUnit();
 
+  const hydrated = useHydrated();
+  // Read the local clock once after hydration so SSR and the first client
+  // render always agree; the real weekday + AM/PM window swap in under the
+  // ink boot plate with zero React error #418.
+  const now = useMemo(() => (hydrated ? new Date() : null), [hydrated]);
+
   const streak = summaryQuery.data?.streak;
   const recent = recentQuery.data ?? [];
   const deload = useDeloadStore((s) => s.active);
@@ -95,19 +103,19 @@ export default function HomeScreen() {
   // suggestion itself is unchanged; it now says its why). A long gap
   // earns one honest line: open lighter.
   const daysSinceLast = useMemo(() => {
-    if (recent.length === 0) return null;
+    if (recent.length === 0 || !now) return null;
     const last = new Date(recent[0].startedAt).getTime();
-    return Math.max(0, Math.floor((Date.now() - last) / 86_400_000));
-  }, [recent]);
+    return Math.max(0, Math.floor((now.getTime() - last) / 86_400_000));
+  }, [recent, now]);
   const longGap = daysSinceLast != null && daysSinceLast >= 10;
   // THE FUNNEL ENTRY: day suggestion sticks to today's logged day (AM
   // then PM share it) within the live program's own rotation, the
   // window follows the clock, the program is the live one (edition,
   // starter, or a seeded Split Lab board).
-  const suggestedDay = recent.length > 0
-    ? suggestNextSplitDay(recent, liveRotationLength(liveProgram))
+  const suggestedDay = recent.length > 0 && now
+    ? suggestNextSplitDay(recent, liveRotationLength(liveProgram), now)
     : 1;
-  const suggestedWindow = suggestSessionWindow();
+  const suggestedWindow: SessionMode = now ? suggestSessionWindow(now) : 'am';
   const suggestedSlots = useMemo(
     () => resolveLiveSlots(liveProgram, suggestedDay, suggestedWindow, programOverrides, edition),
     [liveProgram, suggestedDay, suggestedWindow, programOverrides, edition],
@@ -248,7 +256,7 @@ export default function HomeScreen() {
         statement={dayTitle}
         statementTestID="home-day-title"
         whisper={joinFacts([
-          new Date().toLocaleDateString(undefined, { weekday: 'long' }).toUpperCase(),
+          now ? now.toLocaleDateString(undefined, { weekday: 'long' }).toUpperCase() : null,
           suggestedWindow === 'am' ? 'MORNING' : 'EVENING',
           `DAY ${suggestedDay}`,
           daysSinceLast != null && daysSinceLast > 0 ? `${daysSinceLast}D BACK` : null,

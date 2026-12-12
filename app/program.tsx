@@ -53,7 +53,7 @@ import {
 } from '../components/composed';
 import { navigateToExerciseDetail, navigateToOtherSplits, navigateToProgram, navigateToStarterProgram, navigateToSplitLab, safeGoBack } from '../navigation';
 import { useAppTheme, useToast } from '../context';
-import { useSessionHistory } from '../hooks';
+import { useHydrated, useSessionHistory } from '../hooks';
 import { useSplitPreferenceStore, useProgramOverrideStore } from '../stores';
 import {
   resolveLiveSlots,
@@ -121,11 +121,15 @@ export default function ProgramScreen() {
   const liveProgram = useSplitPreferenceStore((s) => s.liveProgram);
   const programEdition = useSplitPreferenceStore((s) => s.edition);
   const setLiveProgram = useSplitPreferenceStore((s) => s.setLiveProgram);
-  const { edition, program: programParam, view } = useLocalSearchParams<{
+  const hydrated = useHydrated();
+  const rawParams = useLocalSearchParams<{
     edition?: string;
     program?: string;
     view?: string;
   }>();
+  const edition = hydrated ? rawParams.edition : undefined;
+  const programParam = hydrated ? rawParams.program : undefined;
+  const view = hydrated ? rawParams.view : undefined;
 
   const overrides = useProgramOverrideStore((s) => s.overrides);
   const setOverride = useProgramOverrideStore((s) => s.setOverride);

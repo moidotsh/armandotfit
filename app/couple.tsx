@@ -6,11 +6,12 @@
 // Toggles between the two-a-day (AM/PM) and one-a-day editions
 // with the same two-tile grammar as the split selector.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { BoardShell } from '../components/composed';
 import { useAppTheme } from '../context';
+import { useHydrated } from '../hooks';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
 import { getPartner, getPartnerRecentSessions } from '../utils/supabase/repositories';
@@ -67,8 +68,16 @@ const countShared = (
 
 export default function CoupleScreen() {
   const { colors } = useAppTheme();
+  const hydrated = useHydrated();
   const params = useLocalSearchParams<{ mode?: string }>();
-  const [mode, setMode] = useState<Mode>(isMode(params.mode) ? params.mode : 'twoADay');
+  const [mode, setMode] = useState<Mode>(() =>
+    hydrated && isMode(params.mode) ? params.mode : 'twoADay',
+  );
+  useEffect(() => {
+    if (hydrated && isMode(params.mode)) {
+      setMode(params.mode);
+    }
+  }, [hydrated, params.mode]);
   const [sortBy, setSortBy] = useState<'male' | 'female'>('male');
 
   // THE LIVE SECTION — partner data (only when connected + signed in).
