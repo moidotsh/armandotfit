@@ -113,6 +113,7 @@ export {
 export {
   SIDES_TAGS,
   SINGLE_IMPLEMENT_DUMBBELL_SLUGS,
+  MAX_SETUP_LABEL_LENGTH,
   normalizeLoadBasis,
   normalizeSetupLabel,
   setupKey,

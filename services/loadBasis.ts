@@ -3,8 +3,10 @@
 // No React, no storage, no I/O, no runtime imports.
 
 import type { LoadBasis } from '../shared/types';
+import { MAX_SETUP_LABEL_LENGTH, normalizeSetupLabel } from '../shared/utils';
 
 export type { LoadBasis };
+export { MAX_SETUP_LABEL_LENGTH, normalizeSetupLabel };
 
 export const SIDES_TAGS: readonly string[] = ['per-side', 'per-arm', 'per-leg'];
 
@@ -13,8 +15,6 @@ export const SINGLE_IMPLEMENT_DUMBBELL_SLUGS: readonly string[] = [
   'dumbbell-pullover',
   'plie-dumbbell-squat',
 ];
-
-const MAX_SETUP_LABEL_LENGTH = 48;
 
 // Copied from shared/exercises/splits.ts (TAG_AXES, lines 337-345) in the
 // canonical legacy backfill axis order: stance, grip, attachment, implement,
@@ -60,14 +60,6 @@ function roundToTwoDecimals(value: number): number {
 
 export function normalizeLoadBasis(value: unknown): LoadBasis {
   return value === 'per-side' ? 'per-side' : 'total';
-}
-
-export function normalizeSetupLabel(raw: string | null | undefined): string | null {
-  if (typeof raw !== 'string') return null;
-  const collapsed = raw.trim().replace(/\s+/g, ' ');
-  if (collapsed.length === 0) return null;
-  const capped = collapsed.slice(0, MAX_SETUP_LABEL_LENGTH).trim();
-  return capped.length > 0 ? capped : null;
 }
 
 export function setupKey(

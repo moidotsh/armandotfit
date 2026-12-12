@@ -5,6 +5,7 @@
 export {
   workoutRepository,
   WorkoutRepository,
+  normalizeSetupLabel,
   toLoggedExercise,
   toLoggedExerciseInsert,
   selectRelabelRowIds,

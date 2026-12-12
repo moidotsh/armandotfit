@@ -5,3 +5,4 @@
 
 export * from './formatters';
 export * from './user-agent';
+export { MAX_SETUP_LABEL_LENGTH, normalizeSetupLabel } from './setupLabel';

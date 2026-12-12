@@ -32,6 +32,9 @@ import type {
   TrainingSession,
 } from '../../../shared/types';
 import type { CardioStationKey } from '../../../shared/exercises/cardio';
+import { normalizeSetupLabel } from '../../../shared/utils';
+
+export { normalizeSetupLabel };
 
 // ──────────────────────────────────────────────────────────────────────
 // Row shapes
@@ -596,7 +599,7 @@ export class WorkoutRepository
     exerciseName: string,
     oldLabel: string | null,
     newLabel: string | null,
-    resolveLabel?: RelabelLabelResolver,
+    resolveLabel: RelabelLabelResolver,
   ): Promise<RepositoryResult<number>> {
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -655,16 +658,6 @@ export class WorkoutRepository
 // Mappers
 // ──────────────────────────────────────────────────────────────────────
 
-const MAX_SETUP_LABEL_LENGTH = 48;
-
-function normalizeSetupLabelValue(raw: string | null | undefined): string | null {
-  if (typeof raw !== 'string') return null;
-  const collapsed = raw.trim().replace(/\s+/g, ' ');
-  if (collapsed.length === 0) return null;
-  const capped = collapsed.slice(0, MAX_SETUP_LABEL_LENGTH).trim();
-  return capped.length > 0 ? capped : null;
-}
-
 function toLoadBasis(raw: string | null | undefined): LoadBasis | null {
   if (raw === 'total' || raw === 'per-side') return raw;
   return null;
@@ -674,17 +667,19 @@ function toLoadBasis(raw: string | null | undefined): LoadBasis | null {
  * Pure row-selection helper for `relabelSetup` (unit-tested without a DB).
  * Compares each row's resolved setup label against normalized `oldLabel`
  * case-insensitively after whitespace collapse. `oldLabel` normalizing to
- * null targets plain setups.
+ * null targets plain setups. `resolveLabel` is required so legacy rows
+ * with `setup_label = null` and non-empty `tags` are never silently read
+ * as plain.
  */
 export function selectRelabelRowIds(
   rows: ReadonlyArray<RelabelCandidateRow>,
   oldLabel: string | null,
-  resolveLabel: RelabelLabelResolver = (row) => normalizeSetupLabelValue(row.setup_label),
+  resolveLabel: RelabelLabelResolver,
 ): string[] {
-  const target = normalizeSetupLabelValue(oldLabel)?.toLowerCase() ?? null;
+  const target = normalizeSetupLabel(oldLabel)?.toLowerCase() ?? null;
   const matched: string[] = [];
   for (const row of rows) {
-    const current = normalizeSetupLabelValue(resolveLabel(row))?.toLowerCase() ?? null;
+    const current = normalizeSetupLabel(resolveLabel(row))?.toLowerCase() ?? null;
     if (current === target) {
       matched.push(row.id);
     }
@@ -698,7 +693,7 @@ export function selectRelabelRowIds(
  * because NULL means "derive from tags" and legacy rows would spring back).
  */
 export function formatRelabelTarget(newLabel: string | null): string {
-  return normalizeSetupLabelValue(newLabel) ?? '';
+  return normalizeSetupLabel(newLabel) ?? '';
 }
 
 function toSession(row: SessionRow): TrainingSession {
@@ -751,7 +746,7 @@ export function toLoggedExerciseInsert(
     exercise_id: exerciseId,
     position: input.position,
     tags: isLegacyDto ? (input.tags ?? []) : [],
-    setup_label: isLegacyDto ? null : normalizeSetupLabelValue(input.setupLabel),
+    setup_label: isLegacyDto ? null : normalizeSetupLabel(input.setupLabel),
     load_basis: isLegacyDto ? null : (toLoadBasis(input.loadBasis) ?? 'total'),
     note: input.note ?? null,
     // Spread-omitted when unrated: the column rides the

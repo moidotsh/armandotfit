@@ -3,16 +3,29 @@
 // mapping (D4 + D5), and relabel row selection / target formatting (D7).
 // Pure helpers only — no database or module mocks.
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  WorkoutRepository,
   formatRelabelTarget,
+  normalizeSetupLabel as repoNormalizeSetupLabel,
   selectRelabelRowIds,
   toLoggedExercise,
   toLoggedExerciseInsert,
+  workoutRepository,
   type LoggedExerciseRow,
   type RelabelCandidateRow,
 } from '../../utils/supabase/repositories';
+import { supabase } from '../../utils/supabase/client';
+import {
+  MAX_SETUP_LABEL_LENGTH as loadBasisMaxLen,
+  normalizeSetupLabel as loadBasisNormalizeSetupLabel,
+} from '../../services/loadBasis';
+import { WorkoutService } from '../../services/workoutService';
 import { rowLoadBasis, rowSetupLabel } from '../../services/setupPlan';
+import {
+  MAX_SETUP_LABEL_LENGTH as sharedMaxLen,
+  normalizeSetupLabel as sharedNormalizeSetupLabel,
+} from '../../shared/utils';
 import type { LoggedExerciseInputDTO } from '../../shared/types';
 
 function makeRow(overrides: Partial<LoggedExerciseRow> = {}): LoggedExerciseRow {
@@ -233,5 +246,202 @@ describe('selectRelabelRowIds & formatRelabelTarget — relabel selection (D7)',
     expect(formatRelabelTarget('')).toBe('');
     expect(formatRelabelTarget('   ')).toBe('');
     expect(formatRelabelTarget('x'.repeat(60))).toBe('x'.repeat(48));
+  });
+});
+
+// Compile-time assertions (D7): resolveLabel is a REQUIRED argument on both
+// WorkoutRepository.relabelSetup and selectRelabelRowIds so a caller can
+// never silently default legacy tagged rows to plain.
+type RelabelSetupParams = Parameters<WorkoutRepository['relabelSetup']>;
+type SelectRelabelParams = Parameters<typeof selectRelabelRowIds>;
+const _assertRequiredResolverArity = (
+  _relabelArity: RelabelSetupParams['length'] extends 4 ? true : never,
+  _selectArity: SelectRelabelParams['length'] extends 3 ? true : never,
+) => [_relabelArity, _selectArity];
+void _assertRequiredResolverArity;
+
+const _assertResolverRequiredAtTypeLevel = (repo: WorkoutRepository) => {
+  // @ts-expect-error resolveLabel is required on WorkoutRepository.relabelSetup
+  void repo.relabelSetup('Lat Pulldown', 'dual pulley', 'wide pulley');
+  // @ts-expect-error resolveLabel cannot be undefined on WorkoutRepository.relabelSetup
+  void repo.relabelSetup('Lat Pulldown', 'dual pulley', 'wide pulley', undefined);
+  // @ts-expect-error resolveLabel is required on selectRelabelRowIds
+  selectRelabelRowIds([], 'dual pulley');
+  // @ts-expect-error resolveLabel cannot be undefined on selectRelabelRowIds
+  selectRelabelRowIds([], 'dual pulley', undefined);
+};
+void _assertResolverRequiredAtTypeLevel;
+
+describe('single canonical setup-label normalizer (D6)', () => {
+  it('repository and services/loadBasis hand out the exact same normalizer from shared/utils', () => {
+    expect(repoNormalizeSetupLabel).toBe(loadBasisNormalizeSetupLabel);
+    expect(repoNormalizeSetupLabel).toBe(sharedNormalizeSetupLabel);
+    expect(loadBasisMaxLen).toBe(48);
+    expect(sharedMaxLen).toBe(48);
+    expect(repoNormalizeSetupLabel('  Station   2  ')).toBe('Station 2');
+    expect(repoNormalizeSetupLabel('x'.repeat(60))).toBe('x'.repeat(48));
+    expect(repoNormalizeSetupLabel('   ')).toBeNull();
+  });
+});
+
+describe('WorkoutRepository.relabelSetup — rename, merge, plain target, legacy rows (D7)', () => {
+  const resolveWithPureLayer = (row: RelabelCandidateRow) =>
+    rowSetupLabel({
+      exerciseName: 'Lat Pulldown',
+      setupLabel: row.setup_label,
+      tags: row.tags,
+      sets: [],
+    });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function stubRelabelSupabase(candidateRows: RelabelCandidateRow[]) {
+    const updates: Array<{ payload: { setup_label: string }; ids: string[] }> = [];
+
+    vi.spyOn(supabase.auth, 'getUser').mockResolvedValue({
+      data: { user: { id: 'user-1' } as never },
+      error: null,
+    });
+
+    vi.spyOn(supabase, 'from').mockImplementation((table: string) => {
+      if (table === 'exercises') {
+        return {
+          select: vi.fn(() => ({
+            or: vi.fn(() =>
+              Promise.resolve({
+                data: [
+                  { id: 'ex-lat', name: 'Lat Pulldown' },
+                  { id: 'ex-row', name: 'Cable Row' },
+                ],
+                error: null,
+              }),
+            ),
+          })),
+        } as never;
+      }
+
+      if (table === 'logged_exercises') {
+        return {
+          select: vi.fn(() => ({
+            in: vi.fn(() => ({
+              eq: vi.fn(() =>
+                Promise.resolve({
+                  data: candidateRows,
+                  error: null,
+                }),
+              ),
+            })),
+          })),
+          update: vi.fn((payload: { setup_label: string }) => ({
+            in: vi.fn((_col: string, ids: string[]) => {
+              updates.push({ payload, ids });
+              return Promise.resolve({ data: null, error: null });
+            }),
+          })),
+        } as never;
+      }
+
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    return { updates };
+  }
+
+  const mixedRows: RelabelCandidateRow[] = [
+    { id: 'stored-st2', setup_label: 'station 2', tags: [] },
+    { id: 'legacy-st2', setup_label: null, tags: ['station-2', 'per-arm'] },
+    { id: 'other-dual', setup_label: 'dual pulley', tags: [] },
+    { id: 'explicit-plain', setup_label: '', tags: ['station-2'] },
+  ];
+
+  it('renames matching stored and legacy tagged rows without touching other setups or explicit plain rows', async () => {
+    const { updates } = stubRelabelSupabase(mixedRows);
+
+    const res = await workoutRepository.relabelSetup(
+      'Lat Pulldown',
+      'station 2',
+      '  far   column  ',
+      resolveWithPureLayer,
+    );
+
+    expect(res).toEqual({ success: true, data: 2 });
+    expect(updates).toEqual([
+      {
+        payload: { setup_label: 'far column' },
+        ids: ['stored-st2', 'legacy-st2'],
+      },
+    ]);
+  });
+
+  it('merges one setup (including legacy tagged rows) into another existing setup', async () => {
+    const { updates } = stubRelabelSupabase(mixedRows);
+
+    const res = await workoutRepository.relabelSetup(
+      'Lat Pulldown',
+      'station 2',
+      'dual pulley',
+      resolveWithPureLayer,
+    );
+
+    expect(res).toEqual({ success: true, data: 2 });
+    expect(updates).toEqual([
+      {
+        payload: { setup_label: 'dual pulley' },
+        ids: ['stored-st2', 'legacy-st2'],
+      },
+    ]);
+  });
+
+  it('writes empty string (never null) when targeting the plain setup so legacy tags cannot spring back', async () => {
+    const { updates } = stubRelabelSupabase(mixedRows);
+
+    const res = await workoutRepository.relabelSetup(
+      'Lat Pulldown',
+      'station 2',
+      null,
+      resolveWithPureLayer,
+    );
+
+    expect(res).toEqual({ success: true, data: 2 });
+    expect(updates).toEqual([
+      {
+        payload: { setup_label: '' },
+        ids: ['stored-st2', 'legacy-st2'],
+      },
+    ]);
+  });
+
+  it('returns 0 and performs no update when no rows match', async () => {
+    const { updates } = stubRelabelSupabase(mixedRows);
+
+    const res = await workoutRepository.relabelSetup(
+      'Lat Pulldown',
+      'missing setup',
+      'far column',
+      resolveWithPureLayer,
+    );
+
+    expect(res).toEqual({ success: true, data: 0 });
+    expect(updates).toEqual([]);
+  });
+
+  it('WorkoutService.relabelSetup passes the pure rowSetupLabel resolver so legacy tagged rows are found', async () => {
+    const { updates } = stubRelabelSupabase(mixedRows);
+
+    const res = await WorkoutService.relabelSetup(
+      'Lat Pulldown',
+      'station 2',
+      'far column',
+    );
+
+    expect(res).toEqual({ success: true, data: 2 });
+    expect(updates).toEqual([
+      {
+        payload: { setup_label: 'far column' },
+        ids: ['stored-st2', 'legacy-st2'],
+      },
+    ]);
   });
 });
