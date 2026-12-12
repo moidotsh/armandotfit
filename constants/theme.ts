@@ -1,32 +1,26 @@
 // constants/theme.ts
-// armandotfit theme — "THE INTERVAL" (see
-// docs/architecture/interval-thesis.md).
+// armandotfit theme — "THE TIMETABLE" (owner-sanctioned 2026-12-12).
 //
-// The live figure owns the counter: the biggest mark on a screen is
-// the figure answering its current question (the rest clock while
-// rest runs, the armed expression otherwise), exchanged by REPAINT
-// at the two moments the question changes. Ink is state — armed and
-// live carry the full ink, settled and unarmed read muted; one
-// ground per mode with rules and air for structure (no panels,
-// radius 0, zero shadows); one RED INK for records/links/the live
-// pulse (furniture never wears it); and THE STILL SYSTEM (content
-// never animates). On the shell's `ink` dialect (flat atmosphere,
-// chit toasts, curtain transitions — see DIALECT below).
+// The logbook as a Swiss timetable: one face (Archivo, variable —
+// condensed to 88% width on the two 12px label tokens), two inks
+// (primary ink + secondary/muted ink on paper), and one red for what
+// is live (selection, rest, record, change, error). Flat paper and
+// rules only: radius 0, zero shadows, no gradients, no textures.
 //
-//   • COLOR HAS TWO JOBS — the `meter` ramp encodes the GYM'S
-//     GEOGRAPHY (the zone ramp: barbell oxide / dumbbell brass /
-//     cable blue / machine green / bodyweight violet + steel), and
-//     the red ink (the `brand` slot) marks records, links, and the
-//     live pulse. Everything else is ink; the verb is the heaviest
-//     ink on the page.
-//   • THE WIRE (colors.focus.*) — the mode-independent interrupt
+//   • TYPE RAMP — nine sizes {112, 40, 28, 22, 17, 15, 14, 12, 11},
+//     exact per-token lineHeight and letterSpacing, tabular numerals
+//     on every figure token (mobileCounter, mobileFigure,
+//     mobileLedger, mobileMeta).
+//   • PALETTE — Light default (paper #F6F5F2, ink #0A0A0A, red
+//     #D42319) and Dark opt-in (paper #0C0C0C, ink #F2F1EC, red
+//     #FF3B2A). The primary verb is ink (`buttonBackground` = text).
+//   • THE WIRE (colors.focus.*) — mode-independent near-black
 //     register for the chit toast and the route curtain only.
 //
 // Structure + axes (dialect/shapes/fonts/typography/atmosphere/drawer/
-// toast/transition + the TypeFaces width axis + the focus register +
-// the meter ramp + instrumentShadow) are the shell's, synced from
-// arqavellum. Only the palette values, the DIALECT pick, and the
-// retuned type ramp are armandotfit's own.
+// toast/transition + TypeFaces + focus + meter) stay shell-compatible
+// with arqavellum; only the palette values, the DIALECT pick, and the
+// timetable type ramp are armandotfit's own.
 
 import type { TextStyle } from 'react-native';
 
@@ -62,58 +56,32 @@ type TypographyToken = Pick<
 // exported route. Native extension: load the same files through
 // expo-font instead of the <style> block.
 export interface TypeFaces {
-  /** Display face — poster titles, display figures, totals. */
+  /** Primary face — Archivo across all display and body ranks. */
   display?: string;
-  /**
-   * THE STATEMENT'S VOICE (the editorial pass): the serif that speaks
-   * the statements, the day titles, and the verb labels. One weight
-   * (400) — display sizes carry it; rows and figures never do.
-   */
+  /** Kept for shell key parity; resolves to Archivo under THE TIMETABLE. */
   serif?: string;
-  /**
-   * Condensed position of the display face — for consumers whose
-   * display face carries a width axis. Declared as a second
-   * @font-face over the SAME variable file with `font-stretch` pinned
-   * (see index.html): one download, two families, and RN code never
-   * touches fontStretch (which RN's TextStyle does not carry).
-   * THE SCOREBOARD runs no condensed family (the width-axis trick
-   * retired with THE GAUGE); the slot stays for shell parity and
-   * resolves to the display face itself.
-   */
+  /** Kept for shell key parity; resolves to Archivo under THE TIMETABLE. */
   displayCondensed?: string;
-  /** Mono face — ledger figures: prices, stock, dates, metrics, eyebrows. */
+  /** Kept for shell key parity; resolves to Archivo (tabular numerals). */
   mono?: string;
-  /**
-   * Condensed cut of the SAME mono variable file — the counter rank's
-   * width instance (see `mono`): one download, two families, RN code
-   * never touches fontStretch. THE SIGHT AMENDMENT (interval-thesis
-   * §3.2, revision 2027-02): Martian's regular cut at 72 overruns the
-   * column and truncated the armed expression; the counter rank alone
-   * rides the condensed cut. Figures stay tabular — a monospace's
-   * advance is uniform at any width.
-   */
+  /** Kept for shell key parity; resolves to Archivo under THE TIMETABLE. */
   monoCondensed?: string;
 }
 
+// Condensed width cut (88%) of the same Archivo variable file, registered
+// as its own @font-face in index.html / app/_layout.tsx because RN's
+// TextStyle does not expose fontStretch. Used by the two 12px label tokens.
+const LABEL_FONT = 'Archivo Condensed';
+
 const FONTS = {
-  // THE EDITORIAL PASS: Instrument Serif speaks the statement (one
-  // TTF, one weight — the editorial-minimal voice); Space Grotesk
-  // keeps the rows; Martian keeps every figure. Three faces, three
-  // jobs, 130 KB.
-  serif: 'Instrument Serif',
-  // THE SCOREBOARD pair (docs/architecture/scoreboard-thesis.md §3.1)
-  // — Space Grotesk (one variable file, wght 300–700) speaks the
-  // scoreboard's words: the statement (one per screen), subheads,
-  // row names, verb labels. Martian Mono (one variable file, wght
-  // 100–800) keeps EVERY figure at every scale; mono is tabular by
-  // construction, and its hardware register reads like a machine
-  // readout. Files in public/fonts/, @font-face + preloads in
-  // index.html (id'd style), runtime restore in app/_layout.tsx —
-  // the injector carries both into every exported route.
-  display: 'Space Grotesk',
-  displayCondensed: 'Space Grotesk',
-  mono: 'Martian Mono',
-  monoCondensed: 'Martian Mono Condensed',
+  // THE TIMETABLE: one typeface, Archivo (self-hosted variable woff2,
+  // wght 100–900, wdth 62%–125%). Every TypeFaces key stays present
+  // for shell parity and resolves to Archivo.
+  serif: 'Archivo',
+  display: 'Archivo',
+  displayCondensed: 'Archivo',
+  mono: 'Archivo',
+  monoCondensed: 'Archivo',
 } as TypeFaces;
 
 // ── Design dialect ──────────────────────────────────────────────────────
@@ -143,16 +111,16 @@ const DIALECT_PRESETS = {
 // surface family (like `glass` / `mobilePremium`), not a third color
 // scheme — `useAppTheme()` still resolves exactly two.
 const WIRE = {
-  background: '#0B0D0F',
-  surface: '#131518',
-  surfaceAlt: '#1A1D20',
-  border: '#232629',
-  text: '#ECF0F2',
-  muted: '#9AA0A6',
-  signal: '#FF6B5E',
-  onSignal: '#0B0D0F',
-  track: '#1E2124',
-  signalSoft: 'rgba(255, 107, 94, 0.16)',
+  background: '#0A0A0A',
+  surface: '#111110',
+  surfaceAlt: '#191918',
+  border: '#2A2A28',
+  text: '#F2F1EC',
+  muted: '#8E8E88',
+  signal: '#FF3B2A',
+  onSignal: '#0C0C0C',
+  track: '#262625',
+  signalSoft: 'rgba(255, 59, 42, 0.16)',
 } as const;
 
 // The categorical meter ramp — six steps + the rim that guarantees
@@ -184,155 +152,135 @@ const METER_DARK = {
 
 export const theme = {
   colors: {
-    // ── The printed card (light default) ────────────────────────────
-    // ONE warm off-white ground: a "card" is the ground plus a rule,
-    // not a surface tier (thesis §5). Warm-neutral by design — the
-    // printed card, not the concrete wall. Every MobilePremium
-    // primitive defaults to this palette unless the consumer flips
-    // `colorScheme` to 'dark'. Measured ladder (thesis §4.3): text
-    // ~15.7 on ground → secondary ~8.1 → muted ≥4.7 on the darkest
-    // surface it rides.
+    // ── Light (default) ─────────────────────────────────────────────
+    // Paper #F6F5F2, ink #0A0A0A, secondary #4A4A48, muted #666660,
+    // tint #ECEBE6, red #D42319 (small-text companion #C02015).
+    // Every informative pair clears WCAG AA (4.5:1) on ground and
+    // cardAlt; primary ink clears 18.16:1 on paper.
     light: {
       // UI element colors
-      background: '#F5F1E9',
-      backgroundAlt: '#F0EBE0',
-      card: '#F5F1E9',
-      cardAlt: '#EDE7D9',
-      border: '#DAD2C1',
+      background: '#F6F5F2',
+      backgroundAlt: '#ECEBE6',
+      card: '#F6F5F2',
+      cardAlt: '#ECEBE6',
+      border: '#D8D7D2',
 
       // Panel edge colors — a 1px rule is the only edge a card has.
-      cardBorder: 'rgba(37, 31, 24, 0.22)',
-      cardBorderHover: 'rgba(37, 31, 24, 0.34)',
+      cardBorder: 'rgba(10, 10, 10, 0.13)',
+      cardBorderHover: 'rgba(10, 10, 10, 0.34)',
 
       // Text colors. Every informative slot clears WCAG AA (4.5:1) on
-      // every surface it rides (matrix in thesis §4.3).
-      text: '#251F18',
-      textMuted: '#6E6656',
-      textSecondary: '#544C3F',
+      // both background and cardAlt.
+      text: '#0A0A0A',
+      textMuted: '#666660',
+      textSecondary: '#4A4A48',
 
-      // Interactive element colors — the `brand` slot: RED INK.
-      // Marks records, links, and the live pulse; appears as a fill
-      // only in toasts/tints (measured 5.29 with its on-fill text).
-      brand: '#B42B1E',
-      brandHover: '#A5261B',
-      brandPress: '#962218',
-      brandMuted: 'rgba(180, 43, 30, 0.08)',
-      brandSoft: 'rgba(180, 43, 30, 0.12)',
-      // THE VERB IS INK (thesis pillar 3): the heaviest mark on the
-      // page is the ground's own ink, not a hue. 15.7:1 with its label.
-      buttonBackground: '#251F18',
-      buttonBackgroundDisabled: 'rgba(37, 31, 24, 0.4)',
+      // Interactive element colors — the `brand` slot: live red.
+      brand: '#D42319',
+      brandHover: '#C42017',
+      brandPress: '#B31D14',
+      brandMuted: 'rgba(212, 35, 25, 0.08)',
+      brandSoft: 'rgba(212, 35, 25, 0.12)',
+      // THE VERB IS INK: the primary action plate is primary ink with
+      // paper text (18.16:1).
+      buttonBackground: '#0A0A0A',
+      buttonBackgroundDisabled: 'rgba(10, 10, 10, 0.4)',
 
-      // The brand slot's TEXT companion — the same red deepened until
-      // it clears WCAG AA (4.5:1) as small text (labels, kickers,
-      // links) on the ground and cardAlt.
-      brandText: '#9A2318',
+      // Small-text companion of `brand` (5.57:1 on background, 5.09:1
+      // on cardAlt).
+      brandText: '#C02015',
 
-      // Brand-hue accent for wire plates (the chit, the curtain) —
-      // a brightened red reads on the near-black wire.
-      brandOnInk: '#FF6B5E',
+      // Brand-hue accent for wire plates (the chit, the curtain).
+      brandOnInk: '#FF3B2A',
 
-      // Semantic status colors. Measured AA as TEXT on ground AND
-      // cardAlt (matrix in thesis §4.3).
+      // Semantic status colors. Two inks and one red: a state that is
+      // not an error is secondary ink.
       status: {
-        success: '#1E6B44',
-        warning: '#8A5600',
-        error: '#B3261E',
-        info: '#1D5FCC',
+        success: '#4A4A48',
+        warning: '#4A4A48',
+        error: '#D42319',
+        info: '#4A4A48',
       },
 
-      // Re-export aliases for call sites that read `success` and `alert`
-      // at the top level (alternative to `status.success` / `status.error`).
-      success: '#1E6B44',
-      alert: '#B3261E',
+      // Re-export aliases matching `status.success` / `brand`.
+      success: '#4A4A48',
+      alert: '#D42319',
 
-      // Text color for content rendered on top of the ink verb (button
-      // labels, the selected check). One paint per plate: ground on ink.
-      textOnBrand: '#F5F1E9',
+      // Text color on ink fills (primary button) and red fills.
+      textOnBrand: '#F6F5F2',
+      textOnBrandMuted: '#F6F5F2',
 
-      // Secondary text on ink fills. One paint per plate: hierarchy on
-      // an ink fill comes from size/face, not alpha.
-      textOnBrandMuted: '#F5F1E9',
+      // Deeper background for full-bleed screens — tint well.
+      backgroundDeep: '#ECEBE6',
 
-      // Deeper background for full-bleed screens — the card's edge tone.
-      backgroundDeep: '#E9E2D2',
-
-      // Text color variants. `textColors.muted` and `textMuted` are
-      // unified (same value, both names). `tertiary` is DECORATIVE ONLY
-      // (fails AA on cardAlt): placeholders, disabled states, watermarks
-      // — it never carries information; informative quiet text reads
-      // `textMuted`.
+      // Text color variants. `tertiary` stays decorative by convention
+      // and equals `textMuted` so it also passes as text.
       textColors: {
-        muted: '#6E6656',
-        secondary: '#544C3F',
-        tertiary: '#9D947F',
+        muted: '#666660',
+        secondary: '#4A4A48',
+        tertiary: '#666660',
       },
 
-      // Icon background tints (semantic — darker hue on pale tint).
+      // Icon background tints — neutral ink wash across all five keys.
       iconBackground: {
-        blue: 'rgba(37, 89, 183, 0.10)',
-        green: 'rgba(37, 107, 74, 0.10)',
-        purple: 'rgba(109, 68, 181, 0.10)',
-        orange: 'rgba(190, 43, 32, 0.10)',
-        white: 'rgba(27, 25, 22, 0.06)',
+        blue: 'rgba(10, 10, 10, 0.06)',
+        green: 'rgba(10, 10, 10, 0.06)',
+        purple: 'rgba(10, 10, 10, 0.06)',
+        orange: 'rgba(10, 10, 10, 0.06)',
+        white: 'rgba(10, 10, 10, 0.06)',
       },
 
-      // Glass tokens (kept for the shell's glass-dialect primitives).
-      // On the one-ground system these read as neutral tints.
+      // Glass tokens (kept for shell parity — neutral paper/ink tints).
       glass: {
-        background: 'rgba(245, 241, 233, 0.72)',
-        backgroundLight: 'rgba(245, 241, 233, 0.55)',
-        border: 'rgba(37, 31, 24, 0.22)',
-        borderHighlight: 'rgba(37, 31, 24, 0.30)',
-        borderHover: 'rgba(37, 31, 24, 0.26)',
-        emptyInputBorder: 'rgba(37, 31, 24, 0.34)',
-        panelBackground: 'rgba(233, 226, 210, 0.6)',
-        inputBackground: 'rgba(37, 31, 24, 0.04)',
-        inputFocusBackground: 'rgba(37, 31, 24, 0.07)',
+        background: 'rgba(246, 245, 242, 0.72)',
+        backgroundLight: 'rgba(246, 245, 242, 0.55)',
+        border: 'rgba(10, 10, 10, 0.13)',
+        borderHighlight: 'rgba(10, 10, 10, 0.22)',
+        borderHover: 'rgba(10, 10, 10, 0.17)',
+        emptyInputBorder: 'rgba(10, 10, 10, 0.22)',
+        panelBackground: 'rgba(236, 235, 230, 0.6)',
+        inputBackground: 'rgba(10, 10, 10, 0.04)',
+        inputFocusBackground: 'rgba(10, 10, 10, 0.07)',
       },
 
       // Alert background tint for error containers.
-      alertBackground: 'rgba(179, 38, 30, 0.08)',
+      alertBackground: 'rgba(212, 35, 25, 0.08)',
 
       // ── Mobile premium primitive kit tokens ───────────────────────────
-      // THE ROOM HAS NO OBJECTS: one ground, 1px rules, radius 0,
-      // ZERO shadows (thesis §5). instrumentShadow is retired to
-      // 'none' — the logger docks under a 2px rule, not a lift.
+      // Flat paper and rules: radius 0, zero shadows, no gradients, no
+      // vignette.
       mobilePremium: {
         // Hairline border (inner) — ink at low opacity.
-        hairlineBorder: 'rgba(37, 31, 24, 0.22)',
-        hairlineBorderStrong: 'rgba(37, 31, 24, 0.34)',
+        hairlineBorder: 'rgba(10, 10, 10, 0.13)',
+        hairlineBorderStrong: 'rgba(10, 10, 10, 0.34)',
 
-        // Surface gradient stops — flat; kept for primitives that
-        // composite the axis (both stops zero).
-        surfaceGradientTop: 'rgba(37, 31, 24, 0.0)',
-        surfaceGradientBottom: 'rgba(37, 31, 24, 0.0)',
+        // Surface gradient stops — flat (both stops zero).
+        surfaceGradientTop: 'rgba(10, 10, 10, 0.0)',
+        surfaceGradientBottom: 'rgba(10, 10, 10, 0.0)',
 
         // Contact shadow — none. Nothing is lifted.
         surfaceGlow: 'none',
 
-        // THE INSTRUMENT LIFT — retired with THE GAUGE (the one
-        // physical object). Nothing uses it; it stays 'none'.
+        // Retired lift — stays 'none'.
         instrumentShadow: 'none',
 
-        // Backdrop blur for web (saturate is safe on the grounds).
+        // Backdrop blur for web.
         surfaceBackdropBlur: 'blur(24px) saturate(160%)',
 
         // Android Chrome fallback — near-solid surface + milder blur.
-        androidChromeSurfaceBackground: 'rgba(245, 241, 233, 0.88)',
+        androidChromeSurfaceBackground: 'rgba(246, 245, 242, 0.88)',
         androidChromeSurfaceBlur: 'blur(12px)',
 
-        // Nav drawer (shell parity; the drawer stays synced but unwired
-        // — THE SCOREBOARD has no tab bar and no drawer chrome).
+        // Nav drawer (shell parity; unwired).
         navScrimBackdropBlur: 'blur(8px)',
         navScrimAlpha: 'dd',
         navPanelShadow: 'none',
 
-        // Faint vignette to settle the card into its edges (web).
-        atmosphereVignette: 'inset 0 0 210px 80px rgba(37, 31, 24, 0.06)',
+        // Flat paper: no vignette, no gradient, no texture.
+        atmosphereVignette: 'none',
 
         // Rail (progress) — fill travels across a 2px track.
-        railTrack: 'rgba(37, 31, 24, 0.14)',
+        railTrack: 'rgba(10, 10, 10, 0.10)',
         railFillShadow: 'none',
       },
 
@@ -343,110 +291,104 @@ export const theme = {
       focus: WIRE,
     },
 
-    // ── The unlit board (dark, opt-in) ──────────────────────────────
-    // Mirror of `light` with every key retuned for dark surfaces: one
-    // warm near-black ground, chalk text, brightened zones. The
-    // structural shape MUST match `light` so
-    // `theme.colors[colorScheme].*` is type-safe.
+    // ── Dark (opt-in) ───────────────────────────────────────────────
+    // Mirror of `light` with identical keys: paper #0C0C0C, ink
+    // #F2F1EC, secondary #B9B8B2, muted #8E8E88, tint #191918, red
+    // #FF3B2A. Primary ink clears 17.30:1 on paper.
     dark: {
-      background: '#141110',
-      backgroundAlt: '#191613',
-      card: '#141110',
-      cardAlt: '#1E1A15',
-      border: '#2C261E',
+      background: '#0C0C0C',
+      backgroundAlt: '#191918',
+      card: '#0C0C0C',
+      cardAlt: '#191918',
+      border: '#2A2A28',
 
-      // Panel edge colors — chalk rules on the unlit board.
-      cardBorder: 'rgba(240, 233, 221, 0.20)',
-      cardBorderHover: 'rgba(240, 233, 221, 0.30)',
+      // Panel edge colors — ink rules on dark paper.
+      cardBorder: 'rgba(242, 241, 236, 0.14)',
+      cardBorderHover: 'rgba(242, 241, 236, 0.34)',
 
-      // Text colors — measured (thesis §4.3): text ~15.3 on ground,
-      // secondary ~10.3, muted ≥5.4 on cardAlt.
-      text: '#F0E9DD',
-      textMuted: '#9C907E',
-      textSecondary: '#CDC4B2',
+      // Text colors — text 17.30, secondary 9.84, muted 5.94 on paper
+      // (5.34 on cardAlt).
+      text: '#F2F1EC',
+      textMuted: '#8E8E88',
+      textSecondary: '#B9B8B2',
 
-      // The `brand` slot at night: bright red ink — high contrast on
-      // the board as fill/large type; `brandText` carries small text.
-      brand: '#FF7161',
-      brandHover: '#FF8071',
-      brandPress: '#ED6555',
-      brandMuted: 'rgba(255, 113, 97, 0.14)',
-      brandSoft: 'rgba(255, 113, 97, 0.18)',
-      // THE VERB IS INK: at night the ink is chalk — the heaviest mark
-      // inverts with the room. 15.3:1 with its label.
-      buttonBackground: '#F0E9DD',
-      buttonBackgroundDisabled: 'rgba(240, 233, 221, 0.4)',
+      // The `brand` slot in dark mode: live red (#FF3B2A, 5.51:1 on
+      // background, 4.95:1 on cardAlt).
+      brand: '#FF3B2A',
+      brandHover: '#FF4D3D',
+      brandPress: '#E9352A',
+      brandMuted: 'rgba(255, 59, 42, 0.14)',
+      brandSoft: 'rgba(255, 59, 42, 0.18)',
+      // THE VERB IS INK: inverted plate in dark mode (17.30:1).
+      buttonBackground: '#F2F1EC',
+      buttonBackgroundDisabled: 'rgba(242, 241, 236, 0.4)',
 
-      // Text companion of `brand` (see `light.brandText`).
-      brandText: '#FF8D7E',
+      // Text companion of `brand` (same red in dark mode; clears AA on
+      // background and cardAlt).
+      brandText: '#FF3B2A',
 
-      // Brand-hue accent for wire plates (identical register both
-      // modes — see light.brandOnInk).
-      brandOnInk: '#FF6B5E',
+      // Brand-hue accent for wire plates (identical in both modes).
+      brandOnInk: '#FF3B2A',
 
-      // Semantic status colors — brightened for dark contrast (all AA
-      // as text on ground and cardAlt; matrix in thesis §4.3).
+      // Semantic status colors — two inks and one red.
       status: {
-        success: '#40C98E',
-        warning: '#E5B54B',
-        error: '#F27F72',
-        info: '#74ABFF',
+        success: '#B9B8B2',
+        warning: '#B9B8B2',
+        error: '#FF3B2A',
+        info: '#B9B8B2',
       },
 
-      // Aliases matching `light` (kept in sync across both palettes).
-      success: '#40C98E',
-      alert: '#F27F72',
+      // Aliases matching `light`.
+      success: '#B9B8B2',
+      alert: '#FF3B2A',
 
-      // Night ink on the chalk verb — one paint per plate.
-      textOnBrand: '#141110',
+      // Paper on ink/red fills.
+      textOnBrand: '#0C0C0C',
+      textOnBrandMuted: '#0C0C0C',
 
-      // One paint per plate (see light.textOnBrandMuted).
-      textOnBrandMuted: '#141110',
+      // Page tone for full-bleed screens.
+      backgroundDeep: '#0C0C0C',
 
-      // Page tone for full-bleed screens — the board's edge.
-      backgroundDeep: '#0E0C0A',
-
-      // Text color variants. `tertiary` is DECORATIVE ONLY — never
-      // carries information.
+      // Text color variants. `tertiary` stays decorative by convention
+      // and equals `textMuted` so it also passes as text.
       textColors: {
-        muted: '#9C907E',
-        secondary: '#CDC4B2',
-        tertiary: '#716555',
+        muted: '#8E8E88',
+        secondary: '#B9B8B2',
+        tertiary: '#8E8E88',
       },
 
-      // Icon background tints — bright hue on dark tint.
+      // Icon background tints — neutral ink wash across all five keys.
       iconBackground: {
-        blue: 'rgba(108, 158, 242, 0.16)',
-        green: 'rgba(77, 184, 126, 0.16)',
-        purple: 'rgba(177, 140, 242, 0.16)',
-        orange: 'rgba(255, 107, 94, 0.16)',
-        white: 'rgba(237, 234, 228, 0.08)',
+        blue: 'rgba(242, 241, 236, 0.08)',
+        green: 'rgba(242, 241, 236, 0.08)',
+        purple: 'rgba(242, 241, 236, 0.08)',
+        orange: 'rgba(242, 241, 236, 0.08)',
+        white: 'rgba(242, 241, 236, 0.08)',
       },
 
-      // Glassmorphism (dark) — smoked ground tints.
+      // Glass tokens (dark) — smoked ground tints.
       glass: {
-        background: 'rgba(20, 17, 16, 0.72)',
-        backgroundLight: 'rgba(20, 17, 16, 0.55)',
-        border: 'rgba(240, 233, 221, 0.20)',
-        borderHighlight: 'rgba(240, 233, 221, 0.28)',
-        borderHover: 'rgba(240, 233, 221, 0.24)',
-        emptyInputBorder: 'rgba(240, 233, 221, 0.32)',
-        panelBackground: 'rgba(14, 12, 10, 0.6)',
-        inputBackground: 'rgba(240, 233, 221, 0.05)',
-        inputFocusBackground: 'rgba(240, 233, 221, 0.09)',
+        background: 'rgba(12, 12, 12, 0.72)',
+        backgroundLight: 'rgba(12, 12, 12, 0.55)',
+        border: 'rgba(242, 241, 236, 0.14)',
+        borderHighlight: 'rgba(242, 241, 236, 0.22)',
+        borderHover: 'rgba(242, 241, 236, 0.18)',
+        emptyInputBorder: 'rgba(242, 241, 236, 0.22)',
+        panelBackground: 'rgba(25, 25, 24, 0.6)',
+        inputBackground: 'rgba(242, 241, 236, 0.05)',
+        inputFocusBackground: 'rgba(242, 241, 236, 0.09)',
       },
 
-      // Alert background tint for error containers (dark red wash).
-      alertBackground: 'rgba(242, 127, 114, 0.12)',
+      // Alert background tint for error containers.
+      alertBackground: 'rgba(255, 59, 42, 0.12)',
 
       // ── Mobile premium primitive kit tokens (dark) ───────────────────
-      // Still at night: rules up, no lifts.
       mobilePremium: {
-        hairlineBorder: 'rgba(240, 233, 221, 0.20)',
-        hairlineBorderStrong: 'rgba(240, 233, 221, 0.32)',
+        hairlineBorder: 'rgba(242, 241, 236, 0.14)',
+        hairlineBorderStrong: 'rgba(242, 241, 236, 0.32)',
 
-        surfaceGradientTop: 'rgba(240, 233, 221, 0.0)',
-        surfaceGradientBottom: 'rgba(240, 233, 221, 0.0)',
+        surfaceGradientTop: 'rgba(242, 241, 236, 0.0)',
+        surfaceGradientBottom: 'rgba(242, 241, 236, 0.0)',
 
         surfaceGlow: 'none',
 
@@ -454,16 +396,16 @@ export const theme = {
 
         surfaceBackdropBlur: 'blur(24px) saturate(140%)',
 
-        androidChromeSurfaceBackground: 'rgba(20, 17, 16, 0.88)',
+        androidChromeSurfaceBackground: 'rgba(12, 12, 12, 0.88)',
         androidChromeSurfaceBlur: 'blur(12px)',
 
         navScrimBackdropBlur: 'blur(8px)',
         navScrimAlpha: 'cc',
         navPanelShadow: 'none',
 
-        atmosphereVignette: 'inset 0 0 210px 80px rgba(0, 0, 0, 0.38)',
+        atmosphereVignette: 'none',
 
-        railTrack: 'rgba(240, 233, 221, 0.16)',
+        railTrack: 'rgba(242, 241, 236, 0.12)',
         railFillShadow: 'none',
       },
 
@@ -590,160 +532,123 @@ export const theme = {
   fonts: FONTS,
 
   // ── Named type styles ─────────────────────────────────────────────────
-  // THE HARMONIC RAMP (docs/architecture/interval-thesis.md §3.2):
-  // FOUR sizes — {72, 36, 18, 12}, every size an exact divisor of the
-  // counter (72 × {1, ½, ¼, ⅙}), every lineHeight = size + 6, at most
-  // three on any screen (+ THE LIVE FIGURE where the thesis assigns
-  // the counter — on the Floor it is state-dependent: the rest clock
-  // while rest runs, the armed expression otherwise). One statement
-  // per screen at 36 (the content itself, sentence case — never a
-  // page nameplate), second voice ≥1.4× quieter (36/18 = 2.0 ✓).
-  // FURNITURE IS PRINTED CAPS (caps, Martian, tracked), CONTENT
-  // SPEAKS (sentence case, Space Grotesk). TRACKING IS AUTHORED PER
-  // RANK AND EXACT: counter −1.5 · statement −0.5 · row 0 · caps
-  // furniture +0.8 · lowercase mono whispers 0. Retired ranks
-  // collapse onto the ramp rather than deleting keys (the token
-  // structure is the shell's). Consumers import the named style and
-  // spread it; they do NOT pick ad-hoc fontSize/fontWeight.
+  // THE TIMETABLE ramp (owner-sanctioned 2026-12-12):
+  // Nine sizes — {112, 40, 28, 22, 17, 15, 14, 12, 11}. One family
+  // (Archivo), with Archivo Condensed (wdth 88%) on the two 12px label
+  // tokens. Weights are hundreds only (RN TextStyle). Tabular numerals
+  // on every figure token (mobileCounter, mobileFigure, mobileLedger,
+  // mobileMeta). Tracking and lineHeight are exact per token and gated
+  // by scripts/verify-design.ts.
   typography: {
     mobileTitle: {
-      fontSize: 18,
-      fontWeight: '600',
-      lineHeight: 24,
-      letterSpacing: 0,
+      fontSize: 28,
+      fontWeight: '700',
+      lineHeight: 30,
+      letterSpacing: -0.85,
       fontFamily: FONTS.display,
     } satisfies TypographyToken,
     mobileSubtitle: {
-      fontSize: 18,
-      fontWeight: '600',
-      lineHeight: 24,
-      letterSpacing: 0,
+      fontSize: 22,
+      fontWeight: '700',
+      lineHeight: 25,
+      letterSpacing: -0.45,
       fontFamily: FONTS.display,
     } satisfies TypographyToken,
     mobileBody: {
-      fontSize: 18,
-      fontWeight: '400',
+      fontSize: 17,
+      fontWeight: '500',
       lineHeight: 24,
-      letterSpacing: 0,
-      fontFamily: undefined,
+      letterSpacing: -0.2,
+      fontFamily: FONTS.display,
     } satisfies TypographyToken,
     mobileAction: {
-      // THE VERB'S TITLE (the editorial pass): caps in the serif —
-      // the ink plate reads like a book's title page.
-      fontSize: 18,
-      fontWeight: '400',
-      lineHeight: 24,
-      letterSpacing: 0.8,
-      fontFamily: FONTS.serif,
+      fontSize: 15,
+      fontWeight: '600',
+      lineHeight: 20,
+      letterSpacing: 1.8,
+      fontFamily: FONTS.display,
     } satisfies TypographyToken,
     mobileEyebrow: {
       fontSize: 12,
-      fontWeight: '500',
+      fontWeight: '600',
       lineHeight: 18,
-      letterSpacing: 0.8,
-      fontFamily: FONTS.mono,
+      letterSpacing: 1.1,
+      fontFamily: LABEL_FONT,
     } satisfies TypographyToken,
     mobileFieldLabel: {
       fontSize: 12,
       fontWeight: '600',
       lineHeight: 18,
-      letterSpacing: 0,
-      fontFamily: undefined,
+      letterSpacing: 1.1,
+      fontFamily: LABEL_FONT,
     } satisfies TypographyToken,
-    // ── Figure language ────────────────────────────────────────────────
-    // Martian keeps EVERY working figure (anything that changes,
-    // aligns, or ledger-reads — at any size; mono is tabular by
-    // construction). The counter is the logger's armed expression —
-    // `62.5 × 8` at figure scale, the app's most confident mark.
+    // ── Display & figure language ──────────────────────────────────────
     mobileHero: {
-      fontSize: 36,
-      // The editorial pass: the statement speaks the serif at its one
-      // true weight — 400 is the face's whole voice, and display
-      // sizes carry it without bold.
-      fontWeight: '400',
-      lineHeight: 42,
-      letterSpacing: -0.5,
-      fontFamily: FONTS.serif,
+      fontSize: 40,
+      fontWeight: '700',
+      lineHeight: 40,
+      letterSpacing: -1.4,
+      fontFamily: FONTS.display,
     } satisfies TypographyToken,
     mobileDisplay: {
-      fontSize: 36,
-      // The editorial pass: the statement speaks the serif at its one
-      // true weight — 400 is the face's whole voice, and display
-      // sizes carry it without bold.
-      fontWeight: '400',
-      lineHeight: 42,
-      letterSpacing: -0.5,
-      fontFamily: FONTS.serif,
+      fontSize: 40,
+      fontWeight: '700',
+      lineHeight: 40,
+      letterSpacing: -1.4,
+      fontFamily: FONTS.display,
     } satisfies TypographyToken,
     mobileFigure: {
-      fontSize: 18,
-      fontWeight: '500',
+      fontSize: 17,
+      fontWeight: '600',
       lineHeight: 24,
-      letterSpacing: 0,
+      letterSpacing: -0.2,
       fontVariant: ['tabular-nums'],
       fontFamily: FONTS.mono,
     } satisfies TypographyToken,
     mobileItemTitle: {
-      fontSize: 18,
+      fontSize: 17,
       fontWeight: '600',
       lineHeight: 24,
-      letterSpacing: 0,
+      letterSpacing: -0.2,
       fontFamily: FONTS.display,
     } satisfies TypographyToken,
-    // THE STATEMENT — one per screen: the display face at full voice.
-    // (No condensed second family under THE SCOREBOARD; the key
-    // resolves to the display face itself.)
     mobileTitleCondensed: {
-      fontSize: 36,
-      // The editorial pass: the statement speaks the serif at its one
-      // true weight — 400 is the face's whole voice, and display
-      // sizes carry it without bold.
-      fontWeight: '400',
-      lineHeight: 42,
-      letterSpacing: -0.5,
-      fontFamily: FONTS.serif,
-    } satisfies TypographyToken,
-    // THE ARMED EXPRESSION — the logger's `weight × reps` line and
-    // the streak: mono 72, the biggest mark in the system. Under
-    // THE INTERVAL the counter rank is STATE-DEPENDENT on the Floor
-    // (interval-thesis §7): while rest runs the rest clock owns it
-    // and the armed expression demotes to the statement rank —
-    // values swap, nothing moves. THE SIGHT AMENDMENT (§3.2): the
-    // counter rides the mono face's CONDENSED cut — the regular cut
-    // at 72 truncated the expression inside its own boxes; the rank
-    // keeps its size, the face gives back its width. Demotions
-    // inherit the same family, so the re-weight stays a pure repaint
-    // (same glyphs, new rank).
-    mobileCounter: {
-      fontSize: 72,
+      fontSize: 40,
       fontWeight: '700',
-      lineHeight: 78,
-      letterSpacing: -1.5,
+      lineHeight: 40,
+      letterSpacing: -1.4,
+      fontFamily: FONTS.display,
+    } satisfies TypographyToken,
+    mobileCounter: {
+      fontSize: 112,
+      fontWeight: '700',
+      lineHeight: 101,
+      letterSpacing: -5,
       fontVariant: ['tabular-nums'],
-      fontFamily: FONTS.monoCondensed,
+      fontFamily: FONTS.mono,
     } satisfies TypographyToken,
     mobileLedger: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: '500',
-      lineHeight: 18,
-      letterSpacing: 0,
+      lineHeight: 19,
+      letterSpacing: -0.1,
       fontVariant: ['tabular-nums'],
       fontFamily: FONTS.mono,
     } satisfies TypographyToken,
     mobileMeta: {
-      fontSize: 12,
-      fontWeight: '400',
-      lineHeight: 18,
-      letterSpacing: 0,
+      fontSize: 14,
+      fontWeight: '500',
+      lineHeight: 19,
+      letterSpacing: -0.1,
       fontVariant: ['tabular-nums'],
-      fontFamily: undefined,
+      fontFamily: FONTS.mono,
     } satisfies TypographyToken,
     mobileTag: {
-      fontSize: 12,
-      fontWeight: '500',
-      lineHeight: 18,
-      letterSpacing: 0,
-      fontFamily: FONTS.mono,
+      fontSize: 11,
+      fontWeight: '700',
+      lineHeight: 11,
+      letterSpacing: 0.9,
+      fontFamily: FONTS.display,
     } satisfies TypographyToken,
   },
 };

@@ -156,19 +156,16 @@ function RootShell() {
       ].join(''),
     );
 
-    // THE INTERVAL faces — runtime restore of index.html's id'd
+    // THE TIMETABLE typeface — runtime restore of index.html's id'd
     // @font-face block (static export strips <head> styles; the
     // build-time injector covers exported routes, this covers dev and
-    // anything the strip still misses). Space Grotesk (words) +
-    // Martian Mono (every figure), plus the mono face's CONDENSED cut
-    // — the counter rank's width instance (interval-thesis §3.2, the
-    // sight amendment). Mirror trio: index.html,
+    // anything the strip still misses). Archivo (wght 100–900, wdth
+    // 62%–125%) + Archivo Condensed (88% width for the two label
+    // tokens), each with latin-ext ahead of latin so standard text
+    // fetches only archivo-var-latin.woff2. Mirror trio: index.html,
     // scripts/inject-critical-web.ts, this block.
     const ensureFontLinks = () => {
-      const fontFiles = [
-        '/fonts/space-grotesk-var.woff2',
-        '/fonts/martian-mono-var.woff2',
-      ];
+      const fontFiles = ['/fonts/archivo-var-latin.woff2'];
       for (const href of fontFiles) {
         if (document.querySelector(`link[rel="preload"][href="${href}"]`)) continue;
         const l = document.createElement('link');
@@ -181,12 +178,17 @@ function RootShell() {
       }
     };
     ensureFontLinks();
+    const ARCHIVO_LATIN_EXT =
+      'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF';
+    const ARCHIVO_LATIN =
+      'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD';
     ensureStyle(
       'arq-font-faces',
       [
-        "@font-face{font-family:'Space Grotesk';font-style:normal;font-weight:300 700;font-display:swap;src:url('/fonts/space-grotesk-var.woff2') format('woff2')}",
-        "@font-face{font-family:'Martian Mono';font-style:normal;font-weight:100 800;font-stretch:75% 112.5%;font-display:swap;src:url('/fonts/martian-mono-var.woff2') format('woff2')}",
-        "@font-face{font-family:'Martian Mono Condensed';font-style:normal;font-weight:100 800;font-stretch:75%;font-display:swap;src:url('/fonts/martian-mono-var.woff2') format('woff2')}",
+        `@font-face{font-family:'Archivo';font-style:normal;font-weight:100 900;font-stretch:62% 125%;font-display:swap;src:url('/fonts/archivo-var-latin-ext.woff2') format('woff2');unicode-range:${ARCHIVO_LATIN_EXT}}`,
+        `@font-face{font-family:'Archivo';font-style:normal;font-weight:100 900;font-stretch:62% 125%;font-display:swap;src:url('/fonts/archivo-var-latin.woff2') format('woff2');unicode-range:${ARCHIVO_LATIN}}`,
+        `@font-face{font-family:'Archivo Condensed';font-style:normal;font-weight:100 900;font-stretch:88%;font-display:swap;src:url('/fonts/archivo-var-latin-ext.woff2') format('woff2');unicode-range:${ARCHIVO_LATIN_EXT}}`,
+        `@font-face{font-family:'Archivo Condensed';font-style:normal;font-weight:100 900;font-stretch:88%;font-display:swap;src:url('/fonts/archivo-var-latin.woff2') format('woff2');unicode-range:${ARCHIVO_LATIN}}`,
       ].join(''),
     );
 

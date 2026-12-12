@@ -30,8 +30,8 @@
       injection agree.
       Full design + debugging checklist: docs/architecture/pwa-installability.md.
     -->
-    <meta name="theme-color" content="#E9E2D2" media="(min-width: 701px)" />
-    <meta name="theme-color" content="#E9E2D2" media="(max-width: 700px)" />
+    <meta name="theme-color" content="#F6F5F2" media="(min-width: 701px)" />
+    <meta name="theme-color" content="#F6F5F2" media="(max-width: 700px)" />
 
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icons/192.png" />
@@ -44,76 +44,69 @@
     <title>armandotfit</title>
 
     <!--
-      THE INTERVAL faces — self-hosted, OFL (docs/architecture/
-      interval-thesis.md §3.1). Space Grotesk (one variable file,
-      wght 300–700) speaks the app's words — the statement,
-      subheads, row names, verb labels. Martian Mono (one variable
-      file, wght 100–800) keeps EVERY figure at every scale; mono is
-      tabular by construction and reads like a machine readout. No
-      condensed second family, no width tricks — one file, one
-      family, one job each. Mirror trio discipline: this id'd style
-      block, the runtime restore in app/_layout.tsx, and the
-      injector carry them together — plus the preload lines so the
-      first statement and the first figure render in their faces,
-      not fallbacks.
+      THE TIMETABLE typeface — Archivo (self-hosted, OFL, variable
+      wght 100–900, wdth 62%–125%). One family across every rank, plus
+      Archivo Condensed (same file, font-stretch: 88%) for the two
+      12px label tokens. Each family declares latin-ext ahead of latin
+      so standard text loads only archivo-var-latin.woff2. Mirror trio
+      discipline: this id'd style block, the runtime restore in
+      app/_layout.tsx, and scripts/inject-critical-web.ts carry them
+      together.
     -->
-    <link rel="preload" href="/fonts/space-grotesk-var.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/martian-mono-var.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/instrument-serif.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/fonts/archivo-var-latin.woff2" as="font" type="font/woff2" crossorigin />
     <style id="arq-font-faces">
-      /* THE STATEMENT'S VOICE (the editorial pass): Instrument Serif —
-         the statement, the day titles, and the verb labels speak it;
-         one weight (400), display sizes, the editorial minimal read. */
       @font-face {
-        font-family: 'Instrument Serif';
+        font-family: 'Archivo';
         font-style: normal;
-        font-weight: 400;
+        font-weight: 100 900;
+        font-stretch: 62% 125%;
         font-display: swap;
-        src: url('/fonts/instrument-serif.ttf') format('truetype');
+        src: url('/fonts/archivo-var-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
       }
       @font-face {
-        font-family: 'Space Grotesk';
+        font-family: 'Archivo';
         font-style: normal;
-        font-weight: 300 700;
+        font-weight: 100 900;
+        font-stretch: 62% 125%;
         font-display: swap;
-        src: url('/fonts/space-grotesk-var.woff2') format('woff2');
+        src: url('/fonts/archivo-var-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      /* Label cut — the same variable file re-registered at 88% width
+         for the two 12px label tokens (RN TextStyle has no fontStretch). */
+      @font-face {
+        font-family: 'Archivo Condensed';
+        font-style: normal;
+        font-weight: 100 900;
+        font-stretch: 88%;
+        font-display: swap;
+        src: url('/fonts/archivo-var-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
       }
       @font-face {
-        font-family: 'Martian Mono';
+        font-family: 'Archivo Condensed';
         font-style: normal;
-        font-weight: 100 800;
-        font-stretch: 75% 112.5%;
+        font-weight: 100 900;
+        font-stretch: 88%;
         font-display: swap;
-        src: url('/fonts/martian-mono-var.woff2') format('woff2');
-      }
-      /* THE COUNTER'S CUT — the same variable file re-registered at
-         the pinned condensed instance; the counter rank alone rides
-         it (interval-thesis §3.2, the sight amendment). One
-         download: the regular face above already fetches the file. */
-      @font-face {
-        font-family: 'Martian Mono Condensed';
-        font-style: normal;
-        font-weight: 100 800;
-        font-stretch: 75%;
-        font-display: swap;
-        src: url('/fonts/martian-mono-var.woff2') format('woff2');
+        src: url('/fonts/archivo-var-latin.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
       }
     </style>
 
     <!--
-      THE INTERVAL boot plate — the pre-JS cover. armandotfit's
-      design language opens as the printed card: the card's edge tone
-      (#E9E2D2 — the editorial pass's card edge) with the name stamped in ink
-      2px red-ink rule beneath it — not a white flash, not a colored
-      plate. The root layout lifts it via markBootReady() →
-      html[data-boot-ready] as soon as React mounts (see
-      utils/routeTransition.ts); reduced-motion users keep it as a
+      THE TIMETABLE boot plate — the pre-JS cover. Paper ground
+      (#F6F5F2), primary ink (#0A0A0A) in Archivo, and a 2px live-red
+      (#D42319) rule beneath it. The root layout lifts it via
+      markBootReady() → html[data-boot-ready] as soon as React mounts
+      (see utils/routeTransition.ts); reduced-motion users keep it as a
       static cover that simply disappears on lift. Pure CSS + one
       attribute — no script needed.
     -->
     <style id="ink-boot-plate">
       html:not([data-boot-ready]) body {
-        background: #e9e2d2;
+        background: #F6F5F2;
       }
       html:not([data-boot-ready]) #root::before {
         content: 'ARMANDOTFIT';
@@ -122,11 +115,11 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #e9e2d2;
-        color: #251f18;
-        font-family: 'Martian Mono', -apple-system, sans-serif;
+        background: #F6F5F2;
+        color: #0A0A0A;
+        font-family: 'Archivo', -apple-system, sans-serif;
         font-size: 16px;
-        font-weight: 500;
+        font-weight: 600;
         letter-spacing: 0.12em;
         text-transform: uppercase;
         z-index: 9999;
@@ -139,7 +132,7 @@
         width: 84px;
         height: 2px;
         margin-left: -42px;
-        background: #be2b20;
+        background: #D42319;
         z-index: 9999;
       }
       html[data-boot-ready] #root::before,
@@ -183,7 +176,7 @@
         height: 100%;
         margin: 0;
         padding: 0;
-        background: #e9e2d2;
+        background: #F6F5F2;
       }
       #root {
         display: flex;

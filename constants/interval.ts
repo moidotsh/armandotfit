@@ -32,19 +32,16 @@ export const HALO = 24;
 export const PRESS_DIP = 0.6;
 export const PRESS_DIP_PLATE = 0.85;
 
-// The style carriers every screen spreads (docs/architecture/
-// interval-thesis.md §3.2): one statement per screen (36 Space
-// Grotesk, sentence case, the content itself — never a page
-// nameplate), the fact whisper beneath it, and the block rhythm's
-// baseline. `liveFigure` is THE LIVE FIGURE — the counter rank the
-// screen's current question owns; `demotedFigure` is the figure
-// that yields it (the armed expression while the rest clock runs).
-// `blockFirst` leads the page (no gap above the first word);
-// `statement` carries the halo below.
+// The style carriers every screen spreads: statement at the 40 rank,
+// row at the 17 rank (mobileItemTitle), whisper at the 12 label rank,
+// fact/whisperLine at the 14 ledger rank, figure at the 17 tabular
+// rank, `liveFigure` at the 112 counter rank, and `demotedFigure` at
+// the 40 rank (tabular). `blockFirst` leads the page (no gap above
+// the first word).
 export const INTERVAL = {
   // Web prints textWrap where it knows it (statements and facts break
-  // where a typographer would break them — the atelier pass); the
-  // property is a cast because RN's TextStyle does not declare it.
+  // where a typographer would break them); the property is a cast
+  // because RN's TextStyle does not declare it.
   statement: {
     ...theme.typography.mobileTitleCondensed,
     textWrap: 'balance',
@@ -66,7 +63,7 @@ export const INTERVAL = {
   figure: {
     ...theme.typography.mobileFigure,
   } as TextStyle,
-  /** THE LIVE FIGURE — the counter rank (Martian 72/700/−1.5),
+  /** THE LIVE FIGURE — the counter rank (Archivo 112/700/−5, tabular),
    * carried by the figure answering the screen's current question
    * (the armed expression in work, the rest clock while it runs,
    * the streak, the count, the tonnage). One per screen, at most. */
@@ -74,8 +71,7 @@ export const INTERVAL = {
     ...theme.typography.mobileCounter,
   } as TextStyle,
   /** The figure that yields the counter — the armed expression
-   * while the rest clock runs: the statement rank, muted (ink is
-   * state; the armed field keeps its 2px rule). */
+   * while the rest clock runs: the 40 headline rank, tabular, muted. */
   demotedFigure: {
     ...theme.typography.mobileHero,
     fontFamily: theme.typography.mobileCounter.fontFamily,

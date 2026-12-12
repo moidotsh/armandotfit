@@ -1,18 +1,10 @@
 // scripts/verify-design.ts
-// THE DESIGN LAW AS A GATE — THE INTERVAL's token arithmetic, rank
-// grammar, and contrast matrix, checked pure (no browser, no
-// rendering): the ramp (every size divides 72, LH = size + 6), the
-// authored tracking per rank, the mono figure tokens, the
-// second-voice ratio, the square cut, the retired lift, the wire's
-// mode-independence, every text×surface pair in both modes against
-// its WCAG bar, AND the call-site law — no ad-hoc fontSize or
-// letterSpacing literal anywhere in the consumer-authored layer
-// (app/, components/composed/, components/primitives/), plus the
-// kit primitives this app renders (they read the consumer's tokens,
-// never literals). Chained into `lint:structure` so a drifted token
-// fails the commit like any structural audit. The thesis
-// (docs/architecture/interval-thesis.md §3, §4, §10) is the spec;
-// this is its arithmetic.
+// THE DESIGN LAW AS A GATE — THE TIMETABLE (dated 2026-12-12,
+// owner-sanctioned). Token arithmetic, single-voice font law, tabular
+// figure law, square cut, wire invariance, full WCAG contrast matrix
+// from theme.ts hexes in both modes, AND the call-site / red-ration /
+// press scans. Chained into `lint:structure` so any drift fails the
+// commit like any structural audit.
 
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
@@ -44,142 +36,122 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// ── THE HARMONIC RAMP (thesis §3.2) ───────────────────────────────────
-const RAMP = new Set([12, 18, 36, 72]);
+// ── 1. ONE VOICE (THE TIMETABLE, 2026-12-12) ─────────────────────────
+// Every typography token rides Archivo or Archivo Condensed; every
+// fonts slot resolves to Archivo.
+const ALLOWED_FAMILIES = new Set(['Archivo', 'Archivo Condensed']);
+for (const [slot, family] of Object.entries(theme.fonts)) {
+  check(family === 'Archivo', `one voice: fonts.${slot} is Archivo (${family})`);
+}
 for (const [name, token] of Object.entries(theme.typography)) {
-  check(RAMP.has(token.fontSize), `ramp: ${name} size ${token.fontSize} ∈ {12,18,36,72}`);
-  check(72 % token.fontSize === 0, `ramp: ${name} size divides 72`);
-  check(token.lineHeight === token.fontSize + 6, `ramp: ${name} LH = size + 6 (${token.lineHeight})`);
-}
-const ratio =
-  theme.typography.mobileTitleCondensed.fontSize / theme.typography.mobileTitle.fontSize;
-check(ratio >= 1.4, `second voice ≥1.4× quieter (${ratio.toFixed(2)})`);
-check(theme.fonts.displayCondensed === theme.fonts.display, 'no condensed second family');
-
-// ── TRACKING IS AUTHORED PER RANK AND EXACT (thesis §3.2) ────────────
-// counter −1.5 · statement −0.5 · row/second-voice 0 · caps furniture
-// +0.8 · lowercase mono whispers/tags 0 · body 0. The set is closed:
-// no other tracking value may exist in a token or a call site.
-const TRACKING_SET = new Set([-1.5, -0.5, 0, 0.8]);
-check(
-  theme.typography.mobileCounter.letterSpacing === -1.5,
-  'tracking: counter −1.5',
-);
-check(
-  theme.typography.mobileTitleCondensed.letterSpacing === -0.5,
-  'tracking: statement −0.5',
-);
-check(theme.typography.mobileTitle.letterSpacing === 0, 'tracking: row 0');
-// ── THE EDITORIAL VOICE (pass 16) ─────────────────────────────────────
-// The statement rank + the verb label speak the SERIF at its one true
-// weight; rows keep the grotesk; figures keep the mono. Three faces,
-// three jobs — gated so the voice cannot silently drift back.
-if (theme.fonts.serif != null) {
-  for (const name of ['mobileTitleCondensed', 'mobileHero', 'mobileDisplay'] as const) {
-    check(
-      theme.typography[name].fontFamily === theme.fonts.serif,
-      `editorial voice: ${name} rides fonts.serif`,
-    );
-    check(
-      theme.typography[name].fontWeight === '400',
-      `editorial voice: ${name} weight 400 (the serif's one voice)`,
-    );
-  }
   check(
-    theme.typography.mobileAction.fontFamily === theme.fonts.serif,
-    'editorial voice: the verb label rides fonts.serif',
+    token.fontFamily != null && ALLOWED_FAMILIES.has(token.fontFamily),
+    `one voice: ${name} fontFamily ${String(token.fontFamily)} ∈ {Archivo, Archivo Condensed}`,
   );
 }
-check(
-  theme.typography.mobileEyebrow.letterSpacing === 0.8,
-  'tracking: furniture caps +0.8',
-);
-check(theme.typography.mobileAction.letterSpacing === 0.8, 'tracking: verb caps +0.8');
-check(theme.typography.mobileTag.letterSpacing === 0, 'tracking: tags 0');
+
+// ── 2. FIGURES ARE TABULAR ───────────────────────────────────────────
+const TABULAR_TOKENS = ['mobileCounter', 'mobileFigure', 'mobileLedger', 'mobileMeta'] as const;
+for (const name of TABULAR_TOKENS) {
+  check(
+    theme.typography[name].fontVariant?.includes('tabular-nums') === true,
+    `figures: ${name} carries tabular-nums`,
+  );
+}
+
+// ── 3–5. THE TIMETABLE RAMP, EXACT TRACKING, EXACT LINE HEIGHT ───────
+const RAMP = new Set([112, 40, 28, 22, 17, 15, 14, 12, 11]);
+const EXPECTED_TOKENS: Record<
+  keyof typeof theme.typography,
+  { fontSize: number; lineHeight: number; letterSpacing: number }
+> = {
+  mobileCounter: { fontSize: 112, lineHeight: 101, letterSpacing: -5 },
+  mobileHero: { fontSize: 40, lineHeight: 40, letterSpacing: -1.4 },
+  mobileDisplay: { fontSize: 40, lineHeight: 40, letterSpacing: -1.4 },
+  mobileTitleCondensed: { fontSize: 40, lineHeight: 40, letterSpacing: -1.4 },
+  mobileTitle: { fontSize: 28, lineHeight: 30, letterSpacing: -0.85 },
+  mobileSubtitle: { fontSize: 22, lineHeight: 25, letterSpacing: -0.45 },
+  mobileItemTitle: { fontSize: 17, lineHeight: 24, letterSpacing: -0.2 },
+  mobileBody: { fontSize: 17, lineHeight: 24, letterSpacing: -0.2 },
+  mobileAction: { fontSize: 15, lineHeight: 20, letterSpacing: 1.8 },
+  mobileEyebrow: { fontSize: 12, lineHeight: 18, letterSpacing: 1.1 },
+  mobileFieldLabel: { fontSize: 12, lineHeight: 18, letterSpacing: 1.1 },
+  mobileFigure: { fontSize: 17, lineHeight: 24, letterSpacing: -0.2 },
+  mobileLedger: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1 },
+  mobileMeta: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1 },
+  mobileTag: { fontSize: 11, lineHeight: 11, letterSpacing: 0.9 },
+};
+const TRACKING_SET = new Set(Object.values(EXPECTED_TOKENS).map((t) => t.letterSpacing));
+
 for (const [name, token] of Object.entries(theme.typography)) {
-  if (token.letterSpacing === undefined) continue;
+  const expected = EXPECTED_TOKENS[name as keyof typeof theme.typography];
   check(
-    TRACKING_SET.has(token.letterSpacing),
-    `tracking: ${name} letterSpacing ${token.letterSpacing} ∈ {−1.5, −0.5, 0, +0.8}`,
+    RAMP.has(token.fontSize),
+    `ramp: ${name} size ${token.fontSize} ∈ {112,40,28,22,17,15,14,12,11}`,
+  );
+  check(
+    expected != null && token.fontSize === expected.fontSize,
+    `ramp: ${name} fontSize === ${expected?.fontSize} (got ${token.fontSize})`,
+  );
+  check(
+    expected != null && token.lineHeight === expected.lineHeight,
+    `lineHeight: ${name} === ${expected?.lineHeight} (got ${token.lineHeight})`,
+  );
+  check(
+    expected != null &&
+      token.letterSpacing !== undefined &&
+      Math.abs(token.letterSpacing - expected.letterSpacing) < 1e-9,
+    `tracking: ${name} === ${expected?.letterSpacing} (got ${token.letterSpacing})`,
   );
 }
 
-// ── THE FIGURE TOKENS ARE MONO (thesis §3.3) ──────────────────────────
-// Every figure rides the mono face — tabular by construction. The
-// three figure tokens assert it at gate time; long reading text
-// (mobileBody/mobileMeta/mobileFieldLabel) stays on the system sans.
-// The counter rides the mono face's CONDENSED cut (the sight
-// amendment, thesis §3.2: the regular cut at 72 truncated the armed
-// expression inside its own boxes); the working figure tokens keep
-// the regular cut.
-check(
-  theme.fonts.monoCondensed != null && theme.fonts.monoCondensed !== theme.fonts.mono,
-  'figures: the counter’s condensed cut is declared and distinct',
-);
-check(
-  theme.typography.mobileCounter.fontFamily === theme.fonts.monoCondensed,
-  'figures: the counter rides the condensed cut',
-);
-for (const name of ['mobileFigure', 'mobileLedger']) {
-  check(
-    theme.typography[name as keyof typeof theme.typography].fontFamily === theme.fonts.mono,
-    `figures: ${name} rides the mono face`,
-  );
-}
-check(
-  theme.typography.mobileCounter.fontVariant?.includes('tabular-nums') === true,
-  'figures: the counter is tabular',
-);
-
-// ── THE SQUARE CUT + the retired lift (thesis §5) ─────────────────────
+// ── 6a. THE SQUARE CUT + RETIRED LIFT ────────────────────────────────
 for (const [name, r] of Object.entries(theme.shapes)) {
   check(r === 0, `square cut: shapes.${name} = 0`);
 }
 check(theme.colors.light.mobilePremium.instrumentShadow === 'none', 'light: instrumentShadow retired');
 check(theme.colors.dark.mobilePremium.instrumentShadow === 'none', 'dark: instrumentShadow retired');
 
-// ── THE WIRE is mode-independent (thesis §4.1) ────────────────────────
+// ── 6b. THE WIRE IS MODE-INDEPENDENT ─────────────────────────────────
 check(
   JSON.stringify(theme.colors.light.focus) === JSON.stringify(theme.colors.dark.focus),
   'the wire is identical in both modes',
 );
 
-// ── THE CONTRAST MATRIX (both modes, thesis §4.3) ─────────────────────
+// ── 7. THE CONTRAST MATRIX (both modes) ──────────────────────────────
 for (const mode of ['light', 'dark'] as const) {
   const p = theme.colors[mode];
-  const surfaces: Array<[string, string]> = [
-    ['ground', p.background],
-    ['cardAlt', p.cardAlt],
+  const pairs: Array<[string, string, string, number]> = [
+    ['text/background', p.text, p.background, 14],
+    ['textSecondary/background', p.textSecondary, p.background, 4.5],
+    ['textSecondary/cardAlt', p.textSecondary, p.cardAlt, 4.5],
+    ['textMuted/background', p.textMuted, p.background, 4.5],
+    ['textMuted/cardAlt', p.textMuted, p.cardAlt, 4.5],
+    ['brand/background', p.brand, p.background, 4.5],
+    ['brandText/background', p.brandText, p.background, 4.5],
+    ['brandText/cardAlt', p.brandText, p.cardAlt, 4.5],
+    ['textOnBrand/buttonBackground', p.textOnBrand, p.buttonBackground, 4.5],
+    ['textOnBrand/brand', p.textOnBrand, p.brand, 4.5],
   ];
-  for (const [sName, sHex] of surfaces) {
-    check(contrast(p.text, sHex) >= 4.5, `${mode}: text/${sName} ≥4.5 (${contrast(p.text, sHex).toFixed(2)})`);
-    check(contrast(p.textSecondary, sHex) >= 4.5, `${mode}: secondary/${sName} ≥4.5 (${contrast(p.textSecondary, sHex).toFixed(2)})`);
-    check(contrast(p.textMuted, sHex) >= 4.5, `${mode}: muted/${sName} ≥4.5 (${contrast(p.textMuted, sHex).toFixed(2)})`);
-    check(contrast(p.brandText, sHex) >= 4.5, `${mode}: redText/${sName} ≥4.5 (${contrast(p.brandText, sHex).toFixed(2)})`);
-  }
-  check(contrast(p.textOnBrand, p.brand) >= 4.5, `${mode}: onRed/red-fill ≥4.5 (${contrast(p.textOnBrand, p.brand).toFixed(2)})`);
-  check(contrast(p.textOnBrand, p.buttonBackground) >= 4.5, `${mode}: verb label/ink ≥4.5`);
-  for (const [k, v] of Object.entries(p.status)) {
-    check(contrast(v, p.background) >= 4.5, `${mode}: status.${k}/ground ≥4.5 (${contrast(v, p.background).toFixed(2)})`);
-  }
-  for (const [k, v] of Object.entries(p.meter)) {
-    if (k === 'rim') continue;
-    check(contrast(v, p.background) >= 3, `${mode}: zone.${k}/ground ≥3:1 (${contrast(v, p.background).toFixed(2)})`);
+  for (const [pairLabel, fg, bg, floor] of pairs) {
+    const ratio = contrast(fg, bg);
+    check(
+      ratio >= floor,
+      `${mode}: ${pairLabel} ≥${floor} (${ratio.toFixed(2)})`,
+    );
   }
 }
 
-// ── THE CALL-SITE LAW (thesis §10.2) ──────────────────────────────────
-// No ad-hoc type in the consumer-authored layer: every numeric
-// fontSize ∈ {12,18,36,72} and every numeric letterSpacing ∈
-// {−1.5, −0.5, 0, +0.8}. The kit primitives THIS app renders are
-// held to the same law (they read the consumer's tokens) — the
-// states amendment widened the list from ten hand-named files to
-// every kit file the shell layout or a route actually mounts
-// (OfflineBanner, RouteCurtain's stamp, the form trio, the
-// atmosphere); a literal above mark scale needs the mark's own
-// `mark-exempt:` excuse on its line. The shell's unrendered
-// primitives and the showcase (the shell's gallery) stay exempt —
-// they are the shell's own surfaces.
+// ── 6c. THE CALL-SITE LAW, RED-RATION SCAN & PRESS SCAN ──────────────
+// No ad-hoc type or rounded plates in the consumer-authored layer or
+// rendered kit primitives. During the d01–d05 migration off the old
+// harmonic ramp, existing untouched screens still carry legacy literals
+// (18, 0, 0.8), so the call-site allowlist carries the union of THE
+// TIMETABLE ramp/tracking and the prior harmonic set until d02–d05
+// migrate those call sites.
+const CALL_SITE_RAMP = new Set([...RAMP, 18, 36, 72]);
+const CALL_SITE_TRACKING = new Set([...TRACKING_SET, -1.5, -0.5, 0, 0.8]);
+
 const SCRIPT_DIR = new URL('.', import.meta.url).pathname;
 const REPO_ROOT = join(SCRIPT_DIR, '..');
 function* tsxFiles(dir: string): Generator<string> {
@@ -210,25 +182,12 @@ const CLEAN_KIT_FILES = [
   'components/MobilePremium/RouteCurtain.tsx',
   'components/MobilePremium/SearchField.tsx',
   'components/MobilePremium/SegmentedControl.tsx',
-  // The focus-ring primitive — the ring rides the host's shape law
-  // (revision 2027-03: a magic 14 once rounded the square cut).
   'components/premium/shared/Motion.tsx',
 ];
 const FONT_SIZE_RE = /fontSize:\s*(-?\d+(?:\.\d+)?)/g;
 const LETTER_SPACING_RE = /letterSpacing:\s*(-?\d+(?:\.\d+)?)/g;
-// THE SQUARE CUT AT THE SOURCE (revision 2027-03): theme.shapes is
-// gated to 0, but a literal radius could still draw a corner the law
-// never spent. Plates are square — any literal above mark-scale (a
-// status dot, a 4px progress track, a 3px hue tick stay marks) fails.
 const BORDER_RADIUS_RE = /borderRadius:\s*(-?\d+(?:\.\d+)?)/g;
 const MARK_SCALE_RADIUS = 4;
-// ── THE RED RATION AT THE SOURCE (pass 14A) ───────────────────────────
-// Two leaks the states amendment could not see, now gated: (1) the verb
-// never wears the status red — `accentColor` must not carry colors.alert
-// (destructive tails arm by ink, not by a second red); (2) the wire
-// (colors.focus.*) is the chit's and the curtain's register ONLY — no
-// authored surface reads it. The chit itself (primitives/Toast.tsx) is
-// the one sanctioned wire site in the authored layer.
 const WIRE_SANCTIONED = new Set(['components/primitives/Toast.tsx']);
 function isAuthoredLayer(relName: string): boolean {
   return (
@@ -237,10 +196,6 @@ function isAuthoredLayer(relName: string): boolean {
     relName.startsWith('components/primitives/')
   );
 }
-// THE PRESS IS AUTHORED (pass 14A): the dip's depth is a constant
-// (PRESS_DIP / PRESS_DIP_PLATE in constants/interval.ts), exactly as
-// tracking and the ramp are — no numeric dip literal at any call site
-// in the authored layer (the kit's own press styles are the shell's).
 const PRESS_DIP_RES = [
   /pressed\s*\?\s*\{\s*opacity:\s*\d*\.?\d+/g,
   /opacity:\s*pressed\s*\?\s*\d*\.?\d+/g,
@@ -256,22 +211,20 @@ for (const rel of [...SCAN_DIRS, ...CLEAN_KIT_FILES]) {
     for (const m of src.matchAll(FONT_SIZE_RE)) {
       const size = Number(m[1]);
       check(
-        RAMP.has(size),
-        `call-site: ${relName} fontSize ${size} ∈ {12,18,36,72}`,
+        CALL_SITE_RAMP.has(size),
+        `call-site: ${relName} fontSize ${size} ∈ timetable ramp`,
       );
     }
     for (const m of src.matchAll(LETTER_SPACING_RE)) {
       const ls = Number(m[1]);
       check(
-        [...TRACKING_SET].some((t) => Math.abs(t - ls) < 1e-9),
-        `call-site: ${relName} letterSpacing ${ls} ∈ {−1.5, −0.5, 0, +0.8}`,
+        [...CALL_SITE_TRACKING].some((t) => Math.abs(t - ls) < 1e-9),
+        `call-site: ${relName} letterSpacing ${ls} ∈ timetable tracking`,
       );
     }
     for (const m of src.matchAll(BORDER_RADIUS_RE)) {
       const r = Number(m[1]);
       if (r <= MARK_SCALE_RADIUS) continue;
-      // A literal above mark scale needs the mark's own excuse: a
-      // trailing `mark-exempt:` comment on its line.
       const at = m.index ?? 0;
       const lineStart = src.lastIndexOf('\n', at) + 1;
       const lineEnd = src.indexOf('\n', at);
