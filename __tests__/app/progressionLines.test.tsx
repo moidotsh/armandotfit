@@ -441,6 +441,7 @@ describe('Progression lines count reps (Analytics + Exercise Detail)', () => {
       formatBestsMeta({
         bestAt: pb.bestAt,
         displayWeight: '300',
+        unit: 'lb',
         bestReps: 10,
       }),
     );

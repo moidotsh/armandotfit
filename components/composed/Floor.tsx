@@ -503,9 +503,13 @@ export function Floor() {
         if (y < 40) revealScrollingRef.current = false;
         return;
       }
-      // Scrolling away folds an open board — leaving the map closes
-      // it (the board never lingers as ambient content).
-      if (y > 40) setMapCollapsed(true);
+      // Scrolling away folds an open board — but only once the
+      // scroller has LEFT the board: a drag that is still inside the
+      // board's own measured height keeps it open (scrolling down
+      // through the board must not exit the board). Leaving the map
+      // (past its height) still closes it — the board never lingers
+      // as ambient content.
+      if (y > Math.max(40, mapHeightRef.current)) setMapCollapsed(true);
     },
     [],
   );

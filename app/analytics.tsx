@@ -1,26 +1,44 @@
 // app/analytics.tsx
-// THE LEDGER (docs/architecture/interval-thesis.md §8): "How
-// regular?" The COUNT is THE LIVE FIGURE (mono 72 — the screen's
-// question is a quantity in play; it restates with the range pick).
-// THE REGISTER GRID renders the calendar as TYPE: one mono
-// character per day — the session count (1, 2, 3…), '·' for days
-// off, TODAY in red — seven columns, tabular by construction (and
-// ON the ramp: the grid's ad-hoc 13px character died with the
-// incumbent's own drift); density reads as ink weight. The weeks
-// read as ruled rows: date left · air · the session figure right,
-// the record week red. THE BALANCE — the deleted chart's honest
-// remnant, RESTORED to the page (the incumbent computed it and
-// never rendered it): one row naming the most-neglected group and
-// its share. Daily aggregates + weekly bucketing computed at read.
+// Analytics (redesign run d12, owner 2026-12-12): "How regular, where
+// did the work go?" The head prints the session count for the selected
+// range as a poster figure at 112/700 (96 on windows 667 tall or less)
+// in primary ink with "Sessions in the last N days" in mobileBody
+// secondary ink, followed by the ruled range segment ("7 days",
+// "30 days", "90 days"). "Where the work went" replaces the donut and
+// its colour legend with 56px ruled rows and 8px ink bars proportional
+// to share ("Other" last in textMuted). "Top lifts" pairs each lift's
+// wrapping name, setup, "{from} to {to} {unit}" detail, and percent
+// change with a 1.5px ink trend line. "Weekly volume" draws vertical
+// ink bars (current week in brand red) over a 1px border scale line
+// carrying the smallest and largest weekly figures. "Training calendar"
+// renders the lifetime grid as square cells (week columns × 7 weekday
+// rows) with a weekday rail at left, three-letter month ticks over each
+// month's first column, and a 2px brand outline on today. Sessions by
+// week, Cardio, Balance, and Body weight follow the same ruled-row and
+// ink grammar; errors use the kit's EmptyState with retry. Every figure
+// is computed at read from raw sessions; nothing is stored.
 
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { SegmentedControl } from '../components/MobilePremium';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { EmptyState, SegmentedControl } from '../components/MobilePremium';
 import { LoadingSpinner } from '../components/primitives';
-import { BoardShell, BoardHead, QueryErrorNote, RegisterLine, SectionWhisper, SharePie, TrendGraph } from '../components/composed';
+import { BoardShell, RegisterLine, SectionWhisper, TrendGraph } from '../components/composed';
 import { useAppTheme } from '../context';
-import { safeGoBack } from '../navigation';
-import { useAnalyticsHistory, useSessionHistory, useActivityLog, useBodyweightHistory, useWeightUnit } from '../hooks';
+import { navigateToExerciseDetail, safeGoBack } from '../navigation';
+import {
+  useAnalyticsHistory,
+  useSessionHistory,
+  useActivityLog,
+  useBodyweightHistory,
+  useWeightUnit,
+} from '../hooks';
 import {
   AnalyticsService,
   deriveMuscleShare,
@@ -30,14 +48,54 @@ import {
   MUSCLE_GROUPS,
   PLAIN_SETUP_LABEL,
 } from '../services';
-import { addDays, joinFacts, toDisplayWeight, roundDisplayWeight } from '../utils';
-import { navigateToExerciseDetail } from '../navigation';
+import {
+  addDays,
+  formatVolumeWeight,
+  joinFacts,
+  roundDisplayWeight,
+  toDisplayWeight,
+  type WeightUnit,
+} from '../utils';
 import { SYSTEM_EXERCISES, MUSCLE_DISPLAY_NAMES } from '../shared/exercises';
-import { BLOCK_GAP, INTERVAL, theme, PAGE_GUTTER } from '../constants';
+import { BLOCK_GAP, INTERVAL, PAGE_GUTTER, PRESS_DIP, theme } from '../constants';
 import { formatCardioMinutes } from '../shared/exercises/cardio';
 import type { DayActivity } from '../shared/types';
 
 type Range = 7 | 30 | 90;
+
+const COMPACT_HEIGHT_BREAKPOINT = 667;
+const COMPACT_POSTER_SIZE = 96;
+const COMPACT_POSTER_LINE_HEIGHT = 86;
+
+const WEEKDAY_RAIL = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
+const MONTH_TICKS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+const CALENDAR_CELL_SIZE = 18;
+const CALENDAR_CELL_GAP = 3;
+const CALENDAR_COLUMN_STRIDE = CALENDAR_CELL_SIZE + CALENDAR_CELL_GAP;
+const CALENDAR_MONTH_ROW_HEIGHT = 18;
+/** Minimum horizontal space (px) reserved for one whole 3-letter uppercase month tick. */
+const CALENDAR_MONTH_TICK_MIN_SPACE = 38;
+/** Reserve width past the final column so a tick over the last column never wraps or clips. */
+const CALENDAR_MONTH_TICK_TAIL_WIDTH = 48;
+const CALENDAR_MIN_TICK_COLUMN_GAP = Math.ceil(
+  CALENDAR_MONTH_TICK_MIN_SPACE / CALENDAR_COLUMN_STRIDE,
+);
+const VOLUME_BAR_MAX_HEIGHT = 84;
+const VOLUME_BAR_MIN_HEIGHT = 4;
 
 function toISODate(d: Date): string {
   const y = d.getFullYear();
@@ -46,15 +104,404 @@ function toISODate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function sundayWeekStartISO(d: Date): string {
+  const copy = new Date(d);
+  copy.setDate(copy.getDate() - copy.getDay());
+  return toISODate(copy);
+}
+
+export interface ShareBarItem {
+  label: string;
+  value: number;
+}
+
+export interface ShareBarsProps {
+  slices: readonly ShareBarItem[];
+  testID?: string;
+}
+
+/** Ranked horizontal share bars: 56px ruled rows, 8px ink bar proportional to share, "Other" last in textMuted. */
+export function ShareBars({ slices, testID }: ShareBarsProps) {
+  const { colors } = useAppTheme();
+  const total = slices.reduce((n, s) => n + s.value, 0);
+  const maxVal = Math.max(...slices.map((s) => s.value), 0);
+
+  if (total <= 0 || maxVal <= 0) return null;
+
+  return (
+    <View testID={testID}>
+      {slices.map((s) => {
+        const pct = Math.round((s.value / total) * 100);
+        const widthPct = Math.max(2, Math.round((s.value / maxVal) * 100));
+        const isOther = s.label === 'Other';
+        return (
+          <View
+            key={s.label}
+            accessibilityLabel={`${s.label}, ${pct}%`}
+            style={[styles.shareRow, { borderBottomColor: colors.border }]}
+          >
+            <View style={styles.shareLeft}>
+              <Text style={[styles.rowTitle, { color: colors.text }]}>
+                {s.label}
+              </Text>
+              <View
+                style={[
+                  styles.shareTrack,
+                  { backgroundColor: colors.mobilePremium.railTrack },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.shareBar,
+                    {
+                      width: `${widthPct}%`,
+                      backgroundColor: isOther ? colors.textMuted : colors.text,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+            <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+              {`${pct}%`}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export interface VolumeWeekBar {
+  weekStart: string;
+  at: number;
+  volumeKg: number;
+}
+
+export interface WeeklyVolumeBarsProps {
+  weeks: readonly VolumeWeekBar[];
+  unit: WeightUnit;
+  now?: Date;
+  testID?: string;
+}
+
+/** Weekly tonnage bars (ink, current week in brand) over a 1px border scale line with whole grouped min/max figures. */
+export function WeeklyVolumeBars({ weeks, unit, now, testID }: WeeklyVolumeBarsProps) {
+  const { colors } = useAppTheme();
+  if (weeks.length < 2) return null;
+
+  const values = weeks.map((w) => w.volumeKg);
+  const minKg = Math.min(...values);
+  const maxKg = Math.max(...values);
+  const minFormatted = formatVolumeWeight(minKg, unit);
+  const maxFormatted = formatVolumeWeight(maxKg, unit);
+  const currentWeekStart = sundayWeekStartISO(now ?? new Date());
+
+  return (
+    <View
+      testID={testID}
+      accessibilityRole="image"
+      accessibilityLabel={`Weekly volume bar chart, ${weeks.length} weeks, ${minFormatted} to ${maxFormatted} ${unit}`}
+      style={styles.volumeGraphWrap}
+    >
+      <View style={styles.volumeBarsRow}>
+        {weeks.map((w) => {
+          const isCurrent = w.weekStart === currentWeekStart;
+          const barHeight =
+            maxKg > 0
+              ? Math.max(
+                  VOLUME_BAR_MIN_HEIGHT,
+                  Math.round((w.volumeKg / maxKg) * VOLUME_BAR_MAX_HEIGHT),
+                )
+              : VOLUME_BAR_MIN_HEIGHT;
+          return (
+            <View
+              key={w.weekStart}
+              testID={`analytics-volume-bar-${w.weekStart}`}
+              style={[
+                styles.volumeBar,
+                {
+                  height: barHeight,
+                  backgroundColor: isCurrent ? colors.brand : colors.text,
+                },
+              ]}
+            />
+          );
+        })}
+      </View>
+      <View
+        style={[styles.scaleLine, { borderTopColor: colors.border }]}
+        testID="analytics-volume-scale"
+      >
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          {`${minFormatted} ${unit}`}
+        </Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          {`${maxFormatted} ${unit}`}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** Weekly volume summary row (whole grouped from-to tonnage + percent change) paired with the weekly bar graph. */
+export function WeeklyVolumeSection({
+  weeks,
+  unit,
+  now,
+}: {
+  weeks: readonly VolumeWeekBar[];
+  unit: WeightUnit;
+  now?: Date;
+}) {
+  const { colors } = useAppTheme();
+  if (weeks.length < 2) return null;
+
+  const firstKg = weeks[0].volumeKg;
+  const lastKg = weeks[weeks.length - 1].volumeKg;
+  const firstFormatted = formatVolumeWeight(firstKg, unit);
+  const lastFormatted = formatVolumeWeight(lastKg, unit);
+  const pct = firstKg > 0 ? Math.round(((lastKg - firstKg) / firstKg) * 100) : 0;
+
+  return (
+    <View testID="analytics-volume">
+      <View
+        testID="analytics-volume-row"
+        accessibilityLabel={`Weekly volume: ${firstFormatted} to ${lastFormatted} ${unit} across ${weeks.length} weeks, ${pct >= 0 ? '+' : ''}${pct} percent`}
+        style={styles.liftRow}
+      >
+        <View style={styles.rowLeft}>
+          <Text style={[styles.rowTitle, { color: colors.text }]}>
+            Tonnage
+          </Text>
+          <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>
+            {joinFacts([
+              `${firstFormatted} to ${lastFormatted} ${unit}`,
+              `${weeks.length} weeks`,
+            ])}
+          </Text>
+        </View>
+        <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+          {`${pct >= 0 ? '+' : ''}${pct}%`}
+        </Text>
+      </View>
+      <WeeklyVolumeBars
+        weeks={weeks}
+        unit={unit}
+        now={now}
+        testID="analytics-volume-graph"
+      />
+    </View>
+  );
+}
+
+export interface CalendarCell {
+  iso: string;
+  n: number;
+  month: number;
+  dayOfMonth: number;
+}
+
+export interface CalendarColumn {
+  cells: CalendarCell[];
+  monthTick: string | null;
+}
+
+/** Build week columns (Sun=0..Sat=6) and three-letter month ticks over each month's first column, keeping the first tick and dropping any later overlapping tick. */
+export function buildCalendarColumns(
+  data: readonly DayActivity[],
+  startDate: string,
+  endDate: string,
+  minTickColumnGap: number = CALENDAR_MIN_TICK_COLUMN_GAP,
+): CalendarColumn[] {
+  const byDate = new Map<string, number>();
+  for (const d of data) byDate.set(d.date, d.sessions);
+
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T00:00:00`);
+  const rawCols: CalendarCell[][] = [[]];
+
+  // Pad the first column down to start's weekday (Sun=0).
+  for (let i = 0; i < start.getDay(); i++) {
+    rawCols[0].push({ iso: `pad-start-${i}`, n: -1, month: -1, dayOfMonth: -1 });
+  }
+
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const iso = toISODate(d);
+    const n = byDate.get(iso) ?? 0;
+    const col = rawCols[rawCols.length - 1];
+    col.push({ iso, n, month: d.getMonth(), dayOfMonth: d.getDate() });
+    if (col.length === 7 && iso !== endDate) {
+      rawCols.push([]);
+    }
+  }
+
+  // Pad the trailing column to 7 rows so every week column aligns cleanly.
+  const lastCol = rawCols[rawCols.length - 1];
+  for (let i = lastCol.length; i < 7; i++) {
+    lastCol.push({ iso: `pad-end-${i}`, n: -1, month: -1, dayOfMonth: -1 });
+  }
+
+  // Mark each column that contains the 1st of a month.
+  const ticks: Array<string | null> = rawCols.map((col) => {
+    const firstOfMonth = col.find((c) => c.n >= 0 && c.dayOfMonth === 1);
+    return firstOfMonth ? MONTH_TICKS[firstOfMonth.month] : null;
+  });
+
+  const gap = Math.max(1, minTickColumnGap);
+
+  // Label column 0 with its opening month unless a nearby column already opens the next month.
+  if (rawCols.length > 0 && ticks[0] == null) {
+    const firstReal = rawCols[0].find((c) => c.n >= 0);
+    const earlyTick = ticks.slice(1, Math.max(2, gap)).some((t) => t != null);
+    if (firstReal && !earlyTick) {
+      ticks[0] = MONTH_TICKS[firstReal.month];
+    }
+  }
+
+  // If two ticks would overlap, keep the earlier one and drop the later one.
+  let lastTickCol = -Infinity;
+  for (let i = 0; i < ticks.length; i++) {
+    if (ticks[i] == null) continue;
+    if (i - lastTickCol < gap) {
+      ticks[i] = null;
+    } else {
+      lastTickCol = i;
+    }
+  }
+
+  return rawCols.map((cells, i) => ({
+    cells,
+    monthTick: ticks[i],
+  }));
+}
+
+/** Lifetime consistency calendar: weekday rail at left, whole month ticks above each month's first column, square density cells, 2px brand outline on today. */
+export function RegisterGrid({
+  data,
+  startDate,
+  endDate,
+  todayISO: todayOverride,
+  testID,
+}: {
+  data: readonly DayActivity[];
+  startDate: string;
+  endDate: string;
+  todayISO?: string;
+  testID?: string;
+}) {
+  const { colors } = useAppTheme();
+  const todayISO = todayOverride ?? toISODate(new Date());
+  const columns = useMemo(
+    () => buildCalendarColumns(data, startDate, endDate),
+    [data, startDate, endDate],
+  );
+  const gridWidth =
+    columns.length > 0
+      ? columns.length * CALENDAR_COLUMN_STRIDE - CALENDAR_CELL_GAP
+      : 0;
+  const tickRowWidth =
+    columns.length > 0
+      ? Math.max(
+          gridWidth,
+          (columns.length - 1) * CALENDAR_COLUMN_STRIDE + CALENDAR_MONTH_TICK_TAIL_WIDTH,
+        )
+      : 0;
+
+  return (
+    <View
+      style={styles.calendarWrap}
+      testID={testID}
+      accessibilityLabel="Training consistency register"
+    >
+      {/* Weekday rail pinned at left, aligned row-for-row with the 7 weekday rows. */}
+      <View style={styles.weekdayRail}>
+        <View style={styles.monthSpacer} />
+        {WEEKDAY_RAIL.map((letter, idx) => (
+          <View key={idx} style={styles.railCell}>
+            <Text style={[styles.railLetter, { color: colors.textMuted }]}>
+              {letter}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Week columns with unclamped month ticks sitting above each month's first column. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.calendarScroll}
+        contentContainerStyle={styles.calendarScrollContent}
+      >
+        <View style={styles.calendarTrack}>
+          <View style={[styles.monthTickRow, { width: tickRowWidth }]}>
+            {columns.map((col, ci) =>
+              col.monthTick ? (
+                <Text
+                  key={`tick-${ci}`}
+                  style={[
+                    styles.monthTickLabel,
+                    {
+                      color: colors.textMuted,
+                      left: ci * CALENDAR_COLUMN_STRIDE,
+                    },
+                  ]}
+                >
+                  {col.monthTick}
+                </Text>
+              ) : null,
+            )}
+          </View>
+          <View style={styles.calendarColumns}>
+            {columns.map((col, ci) => (
+              <View key={ci} style={styles.calendarColumn}>
+                {col.cells.map((cell) => {
+                  if (cell.n === -1) {
+                    return <View key={cell.iso} style={styles.calendarCellEmpty} />;
+                  }
+                  const isToday = cell.iso === todayISO;
+                  const fill =
+                    cell.n >= 2
+                      ? colors.text
+                      : cell.n === 1
+                        ? colors.textSecondary
+                        : colors.mobilePremium.railTrack;
+                  return (
+                    <View
+                      key={cell.iso}
+                      testID={`grid-cell-${cell.iso}`}
+                      accessibilityLabel={
+                        cell.n > 0
+                          ? `${cell.iso}: ${cell.n} sessions`
+                          : `${cell.iso}: no session`
+                      }
+                      style={[
+                        styles.calendarCell,
+                        { backgroundColor: fill },
+                        isToday
+                          ? [styles.calendarCellToday, { borderColor: colors.brand }]
+                          : null,
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
 export default function AnalyticsScreen() {
   const { colors } = useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const compact = windowHeight > 0 && windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
+
   const [range, setRange] = useState<Range>(30);
   const historyQuery = useAnalyticsHistory(range);
 
-  // THE BALANCE — where the work landed over the picked range (the
-  // deleted chart's honest remnant: ONE register line naming the
-  // most-neglected group; the full per-lift story lives on each
-  // spec sheet). Computed at read; nothing stored.
+  // Balance — lowest-share muscle group over the picked range.
   const detailsQuery = useSessionHistory();
   const lowestGroup = useMemo(() => {
     const rows = deriveMuscleShare(detailsQuery.data ?? [], range);
@@ -70,23 +517,30 @@ export default function AnalyticsScreen() {
     return worst;
   }, [detailsQuery.data, range]);
 
-  // ── THE CHARTS ROUND (owner-sanctioned): the share as a pie and
-  // the historical % rows; the top lifts' trajectories as line graphs.
   const unit = useWeightUnit();
   const shareRows = useMemo(
     () => (detailsQuery.isSuccess ? deriveMuscleShare(detailsQuery.data ?? [], range) : []),
     [detailsQuery.isSuccess, detailsQuery.data, range],
   );
-  const pieSlices = useMemo(() => {
-    if (shareRows.length <= 6) return shareRows.map((r) => ({ label: MUSCLE_DISPLAY_NAMES[r.muscle as keyof typeof MUSCLE_DISPLAY_NAMES] ?? r.muscle, value: r.share }));
+  const shareSlices = useMemo(() => {
+    if (shareRows.length <= 6) {
+      return shareRows.map((r) => ({
+        label: MUSCLE_DISPLAY_NAMES[r.muscle as keyof typeof MUSCLE_DISPLAY_NAMES] ?? r.muscle,
+        value: r.share,
+      }));
+    }
     const top = shareRows.slice(0, 5);
     const rest = shareRows.slice(5).reduce((n, r) => n + r.share, 0);
     return [
-      ...top.map((r) => ({ label: MUSCLE_DISPLAY_NAMES[r.muscle as keyof typeof MUSCLE_DISPLAY_NAMES] ?? r.muscle, value: r.share })),
+      ...top.map((r) => ({
+        label: MUSCLE_DISPLAY_NAMES[r.muscle as keyof typeof MUSCLE_DISPLAY_NAMES] ?? r.muscle,
+        value: r.share,
+      })),
       { label: 'Other', value: rest },
     ];
   }, [shareRows]);
   const bodyweightQuery = useBodyweightHistory();
+
   const topLifts = useMemo(() => {
     if (!detailsQuery.isSuccess) return [];
     const trends = deriveTopLiftTrends(
@@ -137,27 +591,15 @@ export default function AnalyticsScreen() {
     return AnalyticsService.bucketWeekly(historyQuery.data);
   }, [historyQuery.data]);
 
-  // THE ENGINE, MACRO — weekly tonnage (the upending pass): the
-  // per-lift lines above are the micro; the volume line answers the
-  // macro question ("am I doing more work?"). Same tonnage convention
-  // as the receipt (routed through `setVolumeKg` with each row's own
-  // load basis and additive as-of bodyweight); bucketed Sunday-first,
-  // the register grid's column grammar.
   const volumeWeeks = useMemo(() => {
     if (!detailsQuery.isSuccess) return [];
     return deriveWeeklyTonnage(
       detailsQuery.data ?? [],
       range,
       bodyweightQuery.data ?? [],
-    ).map((w) => ({
-      at: w.at,
-      value: roundDisplayWeight(toDisplayWeight(w.volumeKg, unit)),
-    }));
-  }, [detailsQuery.isSuccess, detailsQuery.data, range, unit, bodyweightQuery.data]);
+    );
+  }, [detailsQuery.isSuccess, detailsQuery.data, range, bodyweightQuery.data]);
 
-  // THE BODY — the weigh-in trend (Settings logs the entries; the
-  // charts page draws the line). ≥2 points or nothing (the loading
-  // posture asserts nothing; one weigh-in has no trend).
   const bodyPoints = useMemo(
     () =>
       (bodyweightQuery.data ?? [])
@@ -172,9 +614,7 @@ export default function AnalyticsScreen() {
 
   const maxWorkouts = Math.max(1, ...weekly.map((w) => w.sessions));
   const sessionsInRange = weekly.reduce((sum, w) => sum + w.sessions, 0);
-  // THE ENGINE — cardio minutes in range, computed at read from the
-  // recent sessions' cardio rows (the details query — the day
-  // aggregates carry no sitting detail; pass C3, nothing stored).
+
   const cardioSecInRange = useMemo(() => {
     const cutoff = Date.now() - range * 86_400_000;
     return (detailsQuery.data ?? [])
@@ -182,12 +622,6 @@ export default function AnalyticsScreen() {
       .reduce((n, session) => n + session.cardio.reduce((m, r) => m + r.durationSec, 0), 0);
   }, [detailsQuery.data, range]);
 
-  // THE CALENDAR SPANS THE LIFETIME (the owner's correction): from
-  // the first logged day to today — never a rolling 30/90 window with
-  // dead air before it. The grid reads the shared activity log (200
-  // sessions deep, same cache key — no second fetch), unfiltered; the
-  // range pick still governs the share, the graphs, and the weekly
-  // rows below.
   const activityQuery = useActivityLog();
   const gridData = useMemo(
     () => (activityQuery.data ? AnalyticsService.dailyActivity(activityQuery.data, 4000) : []),
@@ -200,6 +634,20 @@ export default function AnalyticsScreen() {
     return { startDate: toISODate(start), endDate: toISODate(end) };
   }, [activityQuery.data, range]);
 
+  const firstSection =
+    shareRows.length > 0
+      ? 'share'
+      : topLifts.length > 0
+        ? 'lifts'
+        : volumeWeeks.length >= 2
+          ? 'volume'
+          : 'calendar';
+
+  const ruleStyleFor = (section: string) => [
+    firstSection === section ? styles.firstRule : styles.sectionRule,
+    { borderTopColor: firstSection === section ? colors.text : colors.border },
+  ];
+
   return (
     <BoardShell
       surface="analytics"
@@ -207,30 +655,32 @@ export default function AnalyticsScreen() {
       testID="form-scroll"
       contentContainerStyle={styles.bodyContent}
     >
-      {/* THE STATEMENT — the count. The page's sentence is "you
-          trained N of R days"; the number carries it. The loading
-          posture asserts nothing: the head prints when the reads
-          SUCCEED — never during the pre-hydration window (the query
-          sits disabled until the auth store hydrates, and "not
-          loading" there is not "settled"), and never a 0 impersonating
-          a settled count. */}
+      {/* Poster session count — prints only once the read succeeds. */}
       {historyQuery.isSuccess ? (
-        <BoardHead
-          statement={String(sessionsInRange)}
-          fact={`sessions · last ${range} days`}
-          variant="figure"
-        />
+        <View style={styles.headBlock}>
+          <Text
+            style={[
+              styles.posterFigure,
+              compact ? styles.posterFigureCompact : null,
+              { color: colors.text },
+            ]}
+          >
+            {String(sessionsInRange)}
+          </Text>
+          <Text style={[styles.headLine, { color: colors.textSecondary }]}>
+            {`Sessions in the last ${range} days`}
+          </Text>
+        </View>
       ) : null}
 
-      {/* The range pick. */}
-      <View style={styles.block}>
+      {/* Range segment — kit's ruled segment control. */}
+      <View style={styles.segmentBlock}>
         <SegmentedControl<Range>
           variant="selection"
-          chromeless
           segments={[
-            { value: 7, label: '7d' },
-            { value: 30, label: '30d' },
-            { value: 90, label: '90d' },
+            { value: 7, label: '7 days' },
+            { value: 30, label: '30 days' },
+            { value: 90, label: '90 days' },
           ]}
           value={range}
           onChange={setRange}
@@ -240,23 +690,22 @@ export default function AnalyticsScreen() {
       </View>
 
       {historyQuery.isError ? (
-        <QueryErrorNote onRetry={() => void historyQuery.refetch()} testID="analytics-error" />
+        <EmptyState
+          title="Couldn't load analytics."
+          message="Your training history didn't arrive — check your connection and try again."
+          action={{ label: 'Try again', onPress: () => void historyQuery.refetch() }}
+          testID="analytics-error"
+        />
       ) : (
         <>
-
-          {/* THE SHARE — the historical muscle % as a donut + its
-              legend (the upending pass: the printed bar table is
-              DELETED — the legend IS the census, square chips + caps
-              labels + mono %; the bars were the same numbers drawn
-              twice). THE CHARTS ROUND: the one drawn surface
-              (owner-sanctioned). */}
+          {/* Where the work went — ranked horizontal bars replacing the donut. */}
           {shareRows.length > 0 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {`THE SHARE · LAST ${range} DAYS`}
-              </SectionWhisper>
-              <View testID="analytics-share-pie">
-                <SharePie slices={pieSlices} />
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Where the work went
+              </Text>
+              <View style={ruleStyleFor('share')}>
+                <ShareBars slices={shareSlices} testID="analytics-share-pie" />
               </View>
             </View>
           ) : null}
@@ -276,7 +725,7 @@ export default function AnalyticsScreen() {
                 return (
                   <View
                     key={lift.key}
-                    style={styles.liftBlock}
+                    style={[styles.liftBlock, { borderBottomColor: colors.border }]}
                     testID={`analytics-lift-${liftId}`}
                   >
                     <RegisterLine
@@ -299,150 +748,177 @@ export default function AnalyticsScreen() {
             </View>
           ) : null}
 
-          {/* THE ENGINE, MACRO — weekly tonnage as one line (the
-              upending pass): the top-lifts lines are the micro; this
-              is the macro. Same block grammar: ruled row + the drawn
-              line. */}
+          {/* Weekly volume — ink bars (current week in brand) + 1px border scale line. */}
           {volumeWeeks.length >= 2 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {`THE ENGINE · WEEKLY VOLUME · ${unit}`}
-              </SectionWhisper>
-              {(() => {
-                const first = volumeWeeks[0].value;
-                const last = volumeWeeks[volumeWeeks.length - 1].value;
-                const pct = first > 0 ? Math.round(((last - first) / first) * 100) : 0;
-                return (
-                  <View testID="analytics-volume">
-                    <RegisterLine
-                      label="tonnage"
-                      sublabel={joinFacts(['per week', `${volumeWeeks.length} weeks`])}
-                      figure={`${first} → ${last} · ${pct >= 0 ? '+' : ''}${pct}%`}
-                      figureTone="muted"
-                      accessibilityLabel={`Weekly volume: ${first} to ${last} ${unit} across ${volumeWeeks.length} weeks, ${pct >= 0 ? '+' : ''}${pct} percent`}
-                      testID="analytics-volume-row"
-                    />
-                    <TrendGraph
-                      points={volumeWeeks}
-                      accessibilityLabel={`Weekly volume line graph, ${volumeWeeks.length} weeks`}
-                      testID="analytics-volume-graph"
-                    />
-                  </View>
-                );
-              })()}
+              <View style={styles.sectionHeadRow}>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Weekly volume
+                </Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  {unit}
+                </Text>
+              </View>
+              <View style={ruleStyleFor('volume')}>
+                <WeeklyVolumeSection weeks={volumeWeeks} unit={unit} />
+              </View>
             </View>
           ) : null}
 
+          {/* Training calendar — square cells, weekday rail at left, month ticks over first columns, 2px brand today outline. */}
           <View style={styles.block}>
-            {/* THE REGISTER GRID — the calendar as type: one mono
-                character per day (the session count, '·' for days
-                off, TODAY in red), seven columns, density as ink
-                weight. Tabular by construction. */}
-            <SectionWhisper>
-              CALENDAR · TRAINED DAYS
-            </SectionWhisper>
-            {!historyQuery.isSuccess ? (
-              <LoadingSpinner />
-            ) : (
-              <RegisterGrid
-                data={gridData}
-                startDate={gridRange.startDate}
-                endDate={gridRange.endDate}
-                testID="analytics-consistency-grid"
-              />
-            )}
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+              Training calendar
+            </Text>
+            <View style={[...ruleStyleFor('calendar'), styles.calendarSectionBody]}>
+              {!historyQuery.isSuccess ? (
+                <LoadingSpinner />
+              ) : (
+                <RegisterGrid
+                  data={gridData}
+                  startDate={gridRange.startDate}
+                  endDate={gridRange.endDate}
+                  testID="analytics-consistency-grid"
+                />
+              )}
+            </View>
           </View>
 
-          {/* The weeks — ruled rows: date left · air · the session
-              figure right; the record week's figure in red. */}
+          {/* Sessions by week — 56px ruled rows; record week keeps red. */}
           {!historyQuery.isSuccess ? null : weekly.length === 0 ? (
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
               No workouts in this range yet.
             </Text>
           ) : (
             <View style={styles.block}>
-              {weekly.map((w) => {
-                const isRecord = w.sessions === maxWorkouts && w.sessions > 0;
-                return (
-                  <RegisterLine
-                    key={w.weekStart}
-                    label={new Date(w.weekStart).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                    })}
-                    figure={`${w.sessions}`}
-                    muted={!isRecord}
-                    figureTone={isRecord ? 'record' : 'ink'}
-                    accessibilityLabel={`Week of ${new Date(w.weekStart).toLocaleDateString()}: ${w.sessions} sessions`}
-                    testID={`analytics-week-${w.weekStart}`}
-                  />
-                );
-              })}
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Sessions by week
+              </Text>
+              <View style={[styles.sectionRule, { borderTopColor: colors.border }]}>
+                {weekly.map((w) => {
+                  const isRecord = w.sessions === maxWorkouts && w.sessions > 0;
+                  return (
+                    <View
+                      key={w.weekStart}
+                      testID={`analytics-week-${w.weekStart}`}
+                      accessibilityLabel={`Week of ${new Date(w.weekStart).toLocaleDateString()}: ${w.sessions} sessions`}
+                      style={[styles.ruledRow, { borderBottomColor: colors.border }]}
+                    >
+                      <Text style={[styles.rowTitle, { color: colors.text }]}>
+                        {new Date(w.weekStart).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.rowFigure,
+                          { color: isRecord ? colors.brandText : colors.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {String(w.sessions)}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
             </View>
           )}
 
-          {/* THE ENGINE — cardio minutes in the picked range, one
-              ruled row (muted figure: it is a fact, not a record). */}
+          {/* Cardio — ruled row in plain words. */}
           {detailsQuery.isSuccess && cardioSecInRange > 0 ? (
             <View style={styles.block}>
-              <RegisterLine
-                label={`cardio · last ${range} days`}
-                figure={formatCardioMinutes(cardioSecInRange)}
-                figureTone="muted"
-                accessibilityLabel={`Cardio, ${formatCardioMinutes(cardioSecInRange)} in the last ${range} days`}
-                testID="analytics-cardio"
-              />
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Cardio
+              </Text>
+              <View style={[styles.sectionRule, { borderTopColor: colors.border }]}>
+                <View
+                  testID="analytics-cardio"
+                  accessibilityLabel={`Cardio, ${formatCardioMinutes(cardioSecInRange)} in the last ${range} days`}
+                  style={[styles.ruledRow, { borderBottomColor: colors.border }]}
+                >
+                  <Text style={[styles.rowTitle, { color: colors.text }]}>
+                    {`Last ${range} days`}
+                  </Text>
+                  <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+                    {formatCardioMinutes(cardioSecInRange)}
+                  </Text>
+                </View>
+              </View>
             </View>
           ) : null}
 
-          {/* THE BALANCE — one row: the most-neglected group and its
-              share (computed at read; the full per-lift story lives
-              on each spec sheet). */}
+          {/* Balance — ruled row naming the lowest-share group. */}
           {lowestGroup ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                THE BALANCE
-              </SectionWhisper>
-              <RegisterLine
-                label={`${lowestGroup.group} carries the least work`}
-                figure={`${Math.round(lowestGroup.share)}%`}
-                figureTone="muted"
-                accessibilityLabel={`Balance: ${lowestGroup.group} carries the least work, ${Math.round(lowestGroup.share)} percent of volume`}
-                testID="analytics-balance"
-              />
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Balance
+              </Text>
+              <View style={[styles.sectionRule, { borderTopColor: colors.border }]}>
+                <View
+                  testID="analytics-balance"
+                  accessibilityLabel={`Balance: ${lowestGroup.group} carries the least work, ${Math.round(lowestGroup.share)} percent of volume`}
+                  style={[styles.ruledRow, { borderBottomColor: colors.border }]}
+                >
+                  <Text style={[styles.rowTitleWrap, { color: colors.text }]}>
+                    {`${lowestGroup.group.charAt(0).toUpperCase()}${lowestGroup.group.slice(1)} carries the least work`}
+                  </Text>
+                  <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+                    {`${Math.round(lowestGroup.share)}%`}
+                  </Text>
+                </View>
+              </View>
             </View>
           ) : null}
 
-          {/* THE BODY — the weigh-in trend (the upending pass):
-              Settings logs the entries; the charts page draws the
-              line. ≥2 points or nothing — one weigh-in has no trend,
-              and the loading posture asserts nothing. */}
+          {/* Body weight — ruled row + ink trend line. */}
           {bodyweightQuery.isSuccess && bodyPoints.length >= 2 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {`THE BODY · BODYWEIGHT · ${unit}`}
-              </SectionWhisper>
-              {(() => {
-                const first = bodyPoints[0].value;
-                const last = bodyPoints[bodyPoints.length - 1].value;
-                const delta = Math.round((last - first) * 10) / 10;
-                return (
-                  <View testID="analytics-body">
-                    <RegisterLine
-                      label={`${bodyPoints.length} weigh-ins`}
-                      figure={`${first} → ${last} · ${delta >= 0 ? '+' : ''}${delta}`}
-                      figureTone="muted"
-                      accessibilityLabel={`Bodyweight: ${first} to ${last} ${unit} across ${bodyPoints.length} weigh-ins, ${delta >= 0 ? '+' : ''}${delta} ${unit}`}
-                      testID="analytics-body-row"
-                    />
-                    <TrendGraph
-                      points={bodyPoints}
-                      accessibilityLabel={`Bodyweight line graph, ${bodyPoints.length} weigh-ins`}
-                      testID="analytics-body-graph"
-                    />
-                  </View>
-                );
-              })()}
+              <View style={styles.sectionHeadRow}>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Body weight
+                </Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  {unit}
+                </Text>
+              </View>
+              <View style={[styles.sectionRule, { borderTopColor: colors.border }]}>
+                {(() => {
+                  const first = bodyPoints[0].value;
+                  const last = bodyPoints[bodyPoints.length - 1].value;
+                  const delta = Math.round((last - first) * 10) / 10;
+                  return (
+                    <View
+                      testID="analytics-body"
+                      style={[styles.bodyGraphBlock, { borderBottomColor: colors.border }]}
+                    >
+                      <View
+                        testID="analytics-body-row"
+                        accessibilityLabel={`Bodyweight: ${first} to ${last} ${unit} across ${bodyPoints.length} weigh-ins, ${delta >= 0 ? '+' : ''}${delta} ${unit}`}
+                        style={styles.liftRow}
+                      >
+                        <View style={styles.rowLeft}>
+                          <Text style={[styles.rowTitle, { color: colors.text }]}>
+                            {`${bodyPoints.length} weigh-ins`}
+                          </Text>
+                          <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>
+                            {`${first} to ${last} ${unit}`}
+                          </Text>
+                        </View>
+                        <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+                          {`${delta >= 0 ? '+' : ''}${delta} ${unit}`}
+                        </Text>
+                      </View>
+                      <TrendGraph
+                        points={bodyPoints}
+                        accessibilityLabel={`Bodyweight line graph, ${bodyPoints.length} weigh-ins`}
+                        testID="analytics-body-graph"
+                      />
+                    </View>
+                  );
+                })()}
+              </View>
             </View>
           ) : null}
         </>
@@ -451,138 +927,211 @@ export default function AnalyticsScreen() {
   );
 }
 
-/** THE REGISTER GRID — the calendar as type (interval-thesis §8):
- * one mono character per day — the session count (1, 2, 3…), '·'
- * for a day off — seven columns keyed to the range's first weekday.
- * Density is ink weight (2+ sessions bold); TODAY carries the red
- * (the living position). Nothing is drawn; the grid is a table. */
-function RegisterGrid({
-  data,
-  startDate,
-  endDate,
-  testID,
-}: {
-  data: readonly DayActivity[];
-  startDate: string;
-  endDate: string;
-  testID?: string;
-}) {
-  const { colors } = useAppTheme();
-  const byDate = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const d of data) m.set(d.date, d.sessions);
-    return m;
-  }, [data]);
-  const todayISO = new Date().toISOString().slice(0, 10);
-
-  const rows = useMemo(() => {
-    const out: Array<Array<{ iso: string; char: string; n: number }>> = [[]];
-    const start = new Date(`${startDate}T00:00:00`);
-    const end = new Date(`${endDate}T00:00:00`);
-    // Pad the first row to the range's first weekday (Sun=0).
-    for (let i = 0; i < start.getDay(); i++) {
-      out[0].push({ iso: `pad-${i}`, char: ' ', n: -1 });
-    }
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      const iso = toISODate(d);
-      const n = byDate.get(iso) ?? 0;
-      const char = n > 0 ? String(Math.min(n, 9)) : '·';
-      const row = out[out.length - 1];
-      row.push({ iso, char, n });
-      if (row.length === 7 && iso !== toISODate(end)) out.push([]);
-    }
-    return out;
-  }, [byDate, startDate, endDate]);
-
-  return (
-    <View style={styles.gridWrap} testID={testID} accessibilityLabel="Training consistency register">
-      {/* THE WEEKDAY RAIL — the calendar's column keys, printed caps
-          at the whisper rank: seven cells that align with the grid
-          below (nothing drawn; the alignment IS the key). */}
-      <View style={styles.gridRow}>
-        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
-          <Text key={i} style={[styles.gridCell, styles.gridRailChar, { color: colors.textMuted }]}>
-            {d}
-          </Text>
-        ))}
-      </View>
-      {rows.map((row, ri) => (
-        <View key={ri} style={styles.gridRow}>
-          {row.map((cell) =>
-            cell.n === -1 ? (
-              <View key={cell.iso} style={styles.gridCell} />
-            ) : (
-              <Text
-                key={cell.iso}
-                style={[
-                  styles.gridCell,
-                  styles.gridChar,
-                  {
-                    color:
-                      cell.iso === todayISO
-                        ? colors.brandText
-                        : cell.n > 0
-                          ? colors.text
-                          : colors.textMuted,
-                  },
-                  cell.n >= 2 ? styles.gridCharBold : null,
-                ]}
-                accessibilityLabel={
-                  cell.n > 0 ? `${cell.iso}: ${cell.n} sessions` : `${cell.iso}: no session`
-                }
-                testID={`grid-cell-${cell.iso}`}
-              >
-                {cell.char}
-              </Text>
-            ),
-          )}
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  // ── THE CHARTS ROUND — the lifts (and the volume/body lines) stack
-  // a ruled row + the drawn line; the share table is deleted (the
-  // pie's legend is the census — the upending pass).
-  liftBlock: {
-    marginTop: 12,
-  },
   bodyContent: {
     paddingHorizontal: PAGE_GUTTER,
     paddingTop: 4,
     paddingBottom: 80,
   },
+  headBlock: {
+    marginBottom: 16,
+  },
+  posterFigure: {
+    ...theme.typography.mobileCounter,
+  },
+  posterFigureCompact: {
+    fontSize: COMPACT_POSTER_SIZE,
+    lineHeight: COMPACT_POSTER_LINE_HEIGHT,
+  },
+  headLine: {
+    ...theme.typography.mobileBody,
+    marginTop: 6,
+  },
+  segmentBlock: {
+    marginTop: 4,
+  },
   block: {
     ...INTERVAL.block,
   },
-  emptyText: { ...theme.typography.mobileMeta, marginTop: BLOCK_GAP },
-  // THE REGISTER GRID — seven mono columns; density is ink weight.
-  gridWrap: {
-    alignSelf: 'flex-start',
-    minWidth: 240,
-  },
-  gridRow: {
+  sectionHeadRow: {
     flexDirection: 'row',
-    gap: 6,
-    minHeight: 30,
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  gridCell: {
-    width: 28,
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  firstRule: {
+    marginTop: 8,
+    borderTopWidth: 2,
+  },
+  sectionRule: {
+    marginTop: 8,
+    borderTopWidth: 1,
+  },
+  shareRow: {
+    minHeight: 56,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  shareLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  shareTrack: {
+    marginTop: 6,
+    height: 8,
+    width: '100%',
+  },
+  shareBar: {
+    height: 8,
+  },
+  liftBlock: {
+    borderBottomWidth: 1,
+    paddingBottom: 12,
+  },
+  liftRow: {
+    minHeight: 56,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  ruledRow: {
+    minHeight: 56,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  rowLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowTitle: {
+    ...theme.typography.mobileItemTitle,
+  },
+  rowTitleWrap: {
+    ...theme.typography.mobileItemTitle,
+    flex: 1,
+    minWidth: 0,
+  },
+  rowSetup: {
+    ...theme.typography.mobileMeta,
+    marginTop: 2,
+  },
+  rowMeta: {
+    ...theme.typography.mobileMeta,
+    marginTop: 2,
+  },
+  rowFigure: {
+    ...theme.typography.mobileFigure,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  volumeGraphWrap: {
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  volumeBarsRow: {
+    height: 88,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 4,
+    paddingTop: 4,
+  },
+  volumeBar: {
+    flex: 1,
+  },
+  scaleLine: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  calendarSectionBody: {
+    paddingTop: 12,
+  },
+  calendarWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  weekdayRail: {
+    gap: CALENDAR_CELL_GAP,
+    flexShrink: 0,
+  },
+  monthSpacer: {
+    height: CALENDAR_MONTH_ROW_HEIGHT,
+  },
+  railCell: {
+    height: CALENDAR_CELL_SIZE,
+    width: 14,
     justifyContent: 'center',
+    alignItems: 'flex-start',
   },
-  gridChar: {
+  railLetter: {
     ...theme.typography.mobileEyebrow,
-    letterSpacing: 0,
+    textTransform: 'uppercase',
   },
-  // The weekday rail — quieter than the data cells (furniture).
-  gridRailChar: {
+  calendarScroll: {
+    flex: 1,
+  },
+  calendarScrollContent: {
+    paddingRight: 16,
+  },
+  calendarTrack: {
+    gap: CALENDAR_CELL_GAP,
+    alignItems: 'flex-start',
+  },
+  monthTickRow: {
+    height: CALENDAR_MONTH_ROW_HEIGHT,
+    position: 'relative',
+    overflow: 'visible',
+  },
+  calendarColumns: {
+    flexDirection: 'row',
+    gap: CALENDAR_CELL_GAP,
+  },
+  calendarColumn: {
+    gap: CALENDAR_CELL_GAP,
+    width: CALENDAR_CELL_SIZE,
+  },
+  monthTickLabel: {
     ...theme.typography.mobileEyebrow,
-    letterSpacing: 0,
+    textTransform: 'uppercase',
+    position: 'absolute',
+    top: 0,
+    flexShrink: 0,
   },
-  gridCharBold: {
-    fontWeight: '700',
+  calendarCell: {
+    width: CALENDAR_CELL_SIZE,
+    height: CALENDAR_CELL_SIZE,
+  },
+  calendarCellEmpty: {
+    width: CALENDAR_CELL_SIZE,
+    height: CALENDAR_CELL_SIZE,
+  },
+  calendarCellToday: {
+    borderWidth: 2,
+  },
+  bodyGraphBlock: {
+    borderBottomWidth: 1,
+    paddingBottom: 12,
+  },
+  emptyText: {
+    ...theme.typography.mobileMeta,
+    marginTop: BLOCK_GAP,
   },
 });

@@ -1,20 +1,24 @@
 // app/progression.tsx
-// THE RECORDS (docs/architecture/interval-thesis.md §8): "How
-// strong, how consistent?" The streak NUMBER is the
-// figure-statement — Martian at counter scale (72), in RED INK (the
-// record mark IS the statement), alone in its halo; one fact line
-// carries "day streak · best"; the totals collapse to one figure
-// line; THE BESTS curates to five best lifts as ruled rows —
-// name · air · `weight × reps` in red figures: the highest
-// numbers you've printed. The e1RM column stays dead (it never
-// answered a question the owner asked). All computed at read from
-// raw sessions; nothing stored.
+// Progress (redesign run d12, owner 2026-12-12): "How strong, how
+// consistent?" The page opens with the "Progress" label in label caps,
+// followed by the streak as a poster figure at 112/700 (96 on windows
+// 667 tall or less) in primary ink (not red) and "Day streak · Best N"
+// in mobileBody secondary ink. Beneath it sit the 44px ruled "Out sick
+// today?" row and the whole-fact totals line. "Personal bests" opens
+// with a 2px ink rule and 56px ruled rows ranked by estimated max
+// (wrapping name and setup at left, estimated max and best set with
+// date at right). "Records by date" keeps brandText red on each record
+// figure with wrapping names. The page closes on a sentence-case ruled
+// Analytics row with a chevron. Empty and error states use the kit's
+// EmptyState. All figures are computed at read from raw sessions;
+// nothing is stored.
 
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ChevronRight } from '@tamagui/lucide-icons-2';
 import { EmptyState } from '../components/MobilePremium';
 import { LoadingSpinner } from '../components/primitives';
-import { BoardShell, BoardHead, NextStation, QueryErrorNote, RegisterLine , SectionWhisper } from '../components/composed';
+import { BoardShell } from '../components/composed';
 import { useAppTheme } from '../context';
 import {
   navigateToExerciseDetail,
@@ -39,11 +43,15 @@ import { bodyweightAsOf } from '../utils/bodyweight';
 import { weightUnitLabel, formatWeight, joinFacts, type WeightUnit } from '../utils';
 
 const PB_COUNT = 5;
+const COMPACT_HEIGHT_BREAKPOINT = 667;
+const COMPACT_POSTER_SIZE = 96;
+const COMPACT_POSTER_LINE_HEIGHT = 86;
 
-/** Format THE BESTS muted facts line (date · weight × reps · e1RM). */
+/** Format Personal bests right-column detail line ({weight} {unit} × {reps} · {date}). */
 export function formatBestsMeta(args: {
   bestAt: string;
   displayWeight: string;
+  unit: WeightUnit;
   bestReps: number;
 }): string {
   const date = new Date(args.bestAt).toLocaleDateString(undefined, {
@@ -51,9 +59,8 @@ export function formatBestsMeta(args: {
     day: '2-digit',
   });
   return joinFacts([
+    `${args.displayWeight} ${weightUnitLabel(args.unit)} × ${args.bestReps}`,
     date,
-    `${args.displayWeight} × ${args.bestReps}`,
-    'e1RM',
   ]);
 }
 
@@ -66,7 +73,7 @@ export interface BestsRowProps {
   onPress?: () => void;
 }
 
-/** One row in THE BESTS: movement name (up to 2 lines), non-shrinking e1RM, setup on its own wrapping line, facts on the line below. */
+/** One 56px ruled row in Personal bests: wrapping movement + setup at left; non-shrinking estimated max + best-set/date detail at right. */
 export function BestsRow({
   pb,
   unit,
@@ -81,6 +88,7 @@ export function BestsRow({
   const metaText = formatBestsMeta({
     bestAt: pb.bestAt,
     displayWeight,
+    unit,
     bestReps: pb.bestReps,
   });
 
@@ -90,21 +98,29 @@ export function BestsRow({
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${pb.exerciseName}${pb.setupLabel ? `, ${pb.setupLabel}` : ''} — e1RM ${formatWeight(adjustedE1rm, unit)} ${weightUnitLabel(unit)}, best ${displayWeight}${pb.loadBasis === 'per-side' ? ` ${weightUnitLabel(unit)} per side` : ''} for ${pb.bestReps}`}
       style={({ pressed }) => [
-        styles.bestsEntry,
+        styles.bestsRow,
+        { borderBottomColor: colors.border },
         pressed ? { opacity: PRESS_DIP } : null,
       ]}
       testID={`gauge-wall-row-${pb.key}`}
     >
-      {/* The movement IS the row (wraps up to 2 lines); e1RM never shrinks (D1). */}
-      <View style={styles.bestsHead}>
+      <View style={styles.bestsLeft}>
         <Text
           style={[styles.bestsName, { color: colors.text }]}
-          numberOfLines={2}
           testID={`gauge-wall-name-${pb.key}`}
         >
           {pb.exerciseName}
         </Text>
-        {/* e1RM — the headline number; never shrinks (D1). */}
+        {pb.setupLabel ? (
+          <Text
+            style={[styles.bestsSetup, { color: colors.textMuted }]}
+            testID={`gauge-wall-setup-${pb.key}`}
+          >
+            {pb.setupLabel}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.bestsRight}>
         <Text
           style={[styles.bestsE1rm, { color: colors.text }]}
           numberOfLines={1}
@@ -127,23 +143,14 @@ export function BestsRow({
             formatWeight(adjustedE1rm, unit)
           )}
         </Text>
-      </View>
-      {/* Setup label on its own wrapping line so the facts line never breaks inside a date. */}
-      {pb.setupLabel ? (
         <Text
           style={[styles.bestsMeta, { color: colors.textMuted }]}
-          testID={`gauge-wall-setup-${pb.key}`}
+          numberOfLines={1}
+          testID={`gauge-wall-meta-${pb.key}`}
         >
-          {pb.setupLabel}
+          {metaText}
         </Text>
-      ) : null}
-      {/* Facts line — muted, furniture rank (date · weight × reps · e1RM). */}
-      <Text
-        style={[styles.bestsMeta, { color: colors.textMuted }]}
-        testID={`gauge-wall-meta-${pb.key}`}
-      >
-        {metaText}
-      </Text>
+      </View>
     </Pressable>
   );
 }
@@ -154,18 +161,42 @@ export interface PrTimelineRowProps {
   index: number;
 }
 
-/** One row in THE PR TIMELINE: date prefix, movement name, setup sublabel, non-shrinking figure. */
+/** One 56px ruled row in Records by date: date prefix, wrapping movement name, optional wrapping setup, non-shrinking record figure in brandText. */
 export function PrTimelineRow({ pr, unit, index }: PrTimelineRowProps) {
+  const { colors } = useAppTheme();
+  const dateText = new Date(pr.at).toLocaleDateString(undefined, {
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const figureText = `${formatWeight(pr.weight, unit)} × ${pr.reps}`;
+
   return (
-    <RegisterLine
-      monoPrefix={new Date(pr.at).toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' })}
-      label={pr.exerciseName}
-      sublabel={pr.setupLabel}
-      figure={`${formatWeight(pr.weight, unit)} × ${pr.reps}`}
-      accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per side' : ''} for ${pr.reps}`}
+    <View
       testID={`pr-timeline-line-${index}`}
-      figureTestID={`pr-timeline-figure-${index}`}
-    />
+      accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per side' : ''} for ${pr.reps}`}
+      style={[styles.prRow, { borderBottomColor: colors.border }]}
+    >
+      <Text style={[styles.prDate, { color: colors.textMuted }]} numberOfLines={1}>
+        {dateText}
+      </Text>
+      <View style={styles.prMid}>
+        <Text style={[styles.prName, { color: colors.text }]}>
+          {pr.exerciseName}
+        </Text>
+        {pr.setupLabel ? (
+          <Text style={[styles.prSetup, { color: colors.textMuted }]}>
+            {pr.setupLabel}
+          </Text>
+        ) : null}
+      </View>
+      <Text
+        testID={`pr-timeline-figure-${index}`}
+        style={[styles.prFigure, { color: colors.brandText }]}
+        numberOfLines={1}
+      >
+        {figureText}
+      </Text>
+    </View>
   );
 }
 
@@ -179,15 +210,16 @@ function localTodayKey(): string {
 
 export default function ProgressionScreen() {
   const { colors } = useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const compact = windowHeight > 0 && windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
+
   const summaryQuery = useDashboardSummary();
   const pbQuery = usePersonalBests();
   const unit = useWeightUnit();
 
   // THE SICK MARK — the day off that isn't a cadence. It lives beside
-  // the streak it protects: you wonder whether the run broke, and the
-  // word that answers is right here. One tap marks today, one more
-  // returns it; the streak math reads the date as neutral (computed,
-  // never stored — this is a declared input, like a rest dow).
+  // the streak it protects: one tap marks today, one more returns it;
+  // the streak math reads the date as neutral (computed, never stored).
   const profileQuery = useProfile();
   const updateProfile = useUpdateProfile();
   const profileReady = profileQuery.isSuccess;
@@ -204,7 +236,7 @@ export default function ProgressionScreen() {
       { onError: (err) => logger.warn('mutations', 'sick-day update failed:', err.message) },
     );
   }, [profileReady, outSick, sickDays, todayKey, updateProfile]);
-  
+
   const historyQuery = useSessionHistory();
 
   // THE BODYWEIGHT — calisthenic e1RMs compute strictly in storage
@@ -223,6 +255,7 @@ export default function ProgressionScreen() {
   const summary = summaryQuery.data;
   const isEmpty = (summary?.totalSessions ?? 0) === 0;
   const pbs = (pbQuery.data ?? []).slice(0, PB_COUNT);
+  const firstSection = pbs.length > 0 ? 'bests' : prTimeline.length > 0 ? 'timeline' : null;
 
   return (
     <BoardShell
@@ -231,44 +264,46 @@ export default function ProgressionScreen() {
       testID="record-scroll"
       contentContainerStyle={styles.bodyContent}
     >
-      {/* The loading posture asserts nothing — and "not loading" is
-          not "settled": the query sits disabled until the auth store
-          hydrates, so the empty state waits for a SUCCESSFUL read
-          before it claims there is nothing to progress. */}
+      {/* The loading posture asserts nothing — the empty state waits for
+          a successful read before claiming there is nothing to rank. */}
       {summaryQuery.isError ? (
-        <QueryErrorNote onRetry={() => void summaryQuery.refetch()} testID="progression-error" />
+        <EmptyState
+          title="Couldn't load progress."
+          message="Your training history didn't arrive — check your connection and try again."
+          action={{ label: 'Try again', onPress: () => void summaryQuery.refetch() }}
+          testID="progression-error"
+        />
       ) : !summaryQuery.isSuccess ? (
         <LoadingSpinner />
       ) : isEmpty ? (
         <EmptyState
-          title="Nothing to progress yet"
-          message="Log your first session and the streak, totals, and bests start here."
-          action={{ label: 'START WORKOUT', onPress: navigateToSplitSelection }}
+          title="Nothing to rank yet."
+          message="Log your first session and your streak, personal bests, and records start here."
+          action={{ label: 'Start session', onPress: navigateToSplitSelection }}
           testID="progression-empty"
         />
       ) : (
         <>
-          {/* THE FIGURE-STATEMENT — the streak itself, in red ink at
-              counter scale, alone in its halo, under the page-identity
-              whisper. */}
-          <BoardHead
-            statement={String(summary?.streak.current ?? 0)}
-            whisper={joinFacts([
-              'THE RECORD BOOK',
-              summary?.streak.current != null &&
-              summary.streak.current > 0 &&
-              summary.streak.current >= (summary.streak.best ?? 0)
-                ? 'BEST RUN'
-                : null,
-            ])}
-            fact={`day streak · best ${summary?.streak.best ?? 0}`}
-            variant="figure"
-            tone="record"
-          />
+          {/* Poster streak figure in primary ink under the Progress label. */}
+          <View style={styles.headBlock}>
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+              Progress
+            </Text>
+            <Text
+              style={[
+                styles.posterFigure,
+                compact ? styles.posterFigureCompact : null,
+                { color: colors.text },
+              ]}
+            >
+              {String(summary?.streak.current ?? 0)}
+            </Text>
+            <Text style={[styles.headLine, { color: colors.textSecondary }]}>
+              {joinFacts(['Day streak', `Best ${summary?.streak.best ?? 0}`])}
+            </Text>
+          </View>
 
-          {/* THE SICK MARK — one furniture line under the figure it
-              shields. Unmarked, it offers; marked, it states in full
-              ink (INK IS STATE) and one tap returns. */}
+          {/* Out sick today? — 44px ruled row with a hairline below. */}
           <Pressable
             onPress={toggleSick}
             accessibilityRole="button"
@@ -279,41 +314,39 @@ export default function ProgressionScreen() {
             }
             accessibilityState={{ disabled: !profileReady }}
             style={({ pressed }) => [
-              styles.sickMark,
-              {
-                borderTopColor: colors.mobilePremium.hairlineBorder,
-                borderBottomColor: colors.mobilePremium.hairlineBorder,
-              },
+              styles.sickRow,
+              { borderBottomColor: colors.border },
               pressed ? { opacity: PRESS_DIP } : null,
             ]}
             testID="sick-mark"
           >
-            <Text
-              style={[styles.sickMarkWord, { color: outSick ? colors.text : colors.textMuted }]}
-            >
-              {outSick ? 'OUT SICK — TAP TO RETURN' : 'OUT SICK TODAY?'}
+            <Text style={[styles.sickWord, { color: colors.text }]}>
+              {outSick ? 'Out sick — tap to return' : 'Out sick today?'}
             </Text>
           </Pressable>
 
-          {/* Totals — one figure line. */}
-          <View style={styles.block}>
+          {/* Totals — one whole-fact line. */}
+          <View style={styles.totalsBlock}>
             <Text style={[styles.totals, { color: colors.text }]} numberOfLines={1}>
-              {`${summary?.thisWeekSessions ?? 0} this week · ${summary?.totalSessions ?? 0} all time`}
+              {joinFacts([
+                `${summary?.thisWeekSessions ?? 0} this week`,
+                `${summary?.totalSessions ?? 0} all time`,
+              ])}
             </Text>
           </View>
 
-          {/* THE BESTS — five best lifts as register lines: name ·
-              leader · `weight × reps` in ink. RED IS RATIONED (the
-              sight amendment): this list is a register of five equal
-              facts — red at every row stopped marking and started
-              wallpapering; the screen's record mark is the streak
-              above. */}
+          {/* Personal bests — ranked by estimated max, 56px ruled rows. */}
           {pbs.length > 0 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                THE BESTS
-              </SectionWhisper>
-              <View>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Personal bests
+              </Text>
+              <View
+                style={[
+                  firstSection === 'bests' ? styles.firstRule : styles.sectionRule,
+                  { borderTopColor: firstSection === 'bests' ? colors.text : colors.border },
+                ]}
+              >
                 {pbs.map((pb) => {
                   // Identity joins by NAME (data.ts) — resolve the
                   // slug + the bodyweight factor at read time.
@@ -345,16 +378,19 @@ export default function ProgressionScreen() {
             </View>
           ) : null}
 
-          {/* THE PR TIMELINE — when the records fell, latest first, as
-              ruled rows: date left · air · the figure right, ink (the
-              rationed red stays on the streak). It waits with the body
-              — no ruled row asserts a record before the reads settle. */}
+          {/* Records by date — wrapping names, red record figures. */}
           {prTimeline.length > 0 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                THE PR TIMELINE
-              </SectionWhisper>
-              <View testID="pr-timeline">
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Records by date
+              </Text>
+              <View
+                testID="pr-timeline"
+                style={[
+                  firstSection === 'timeline' ? styles.firstRule : styles.sectionRule,
+                  { borderTopColor: firstSection === 'timeline' ? colors.text : colors.border },
+                ]}
+              >
                 {prTimeline.map((pr, i) => (
                   <PrTimelineRow
                     key={`${pr.at}-${pr.key}-${i}`}
@@ -367,17 +403,29 @@ export default function ProgressionScreen() {
             </View>
           ) : null}
 
-          {/* THE TAIL — the analytics door as the way-forward row: one
-              grammar for every exit that points onward (the hairline
-              row, the destination's thesis name, the chevron — not a
-              stray label pretending it isn't a door). */}
-          <NextStation
-            name="Analytics"
-            label="THE LEDGER"
+          {/* Analytics link — 56px ruled row with chevron, sentence case. */}
+          <Pressable
             onPress={navigateToAnalytics}
+            accessibilityRole="button"
             accessibilityLabel="View analytics"
             testID="progression-analytics-link"
-          />
+            style={({ pressed }) => [
+              styles.analyticsRow,
+              {
+                borderTopColor: colors.border,
+                borderBottomColor: colors.border,
+              },
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
+          >
+            <Text style={[styles.analyticsLabel, { color: colors.text }]}>
+              Analytics
+            </Text>
+            <Text style={[styles.analyticsMeta, { color: colors.textSecondary }]}>
+              Volume, calendar, bodyweight
+            </Text>
+            <ChevronRight size={20} color={colors.textMuted} />
+          </Pressable>
         </>
       )}
     </BoardShell>
@@ -385,55 +433,134 @@ export default function ProgressionScreen() {
 }
 
 const styles = StyleSheet.create({
-  // THE BESTS — exercise as identity, e1RM as headline, metadata muted.
-  bestsEntry: {
-    paddingVertical: 6,
+  bodyContent: {
+    paddingHorizontal: PAGE_GUTTER,
+    paddingTop: 4,
+    paddingBottom: 80,
+  },
+  headBlock: {
+    marginBottom: 12,
+  },
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  posterFigure: {
+    ...theme.typography.mobileCounter,
+    marginTop: 4,
+  },
+  posterFigureCompact: {
+    fontSize: COMPACT_POSTER_SIZE,
+    lineHeight: COMPACT_POSTER_LINE_HEIGHT,
+  },
+  headLine: {
+    ...theme.typography.mobileBody,
+    marginTop: 6,
+  },
+  sickRow: {
     minHeight: 44,
     justifyContent: 'center',
+    borderBottomWidth: 1,
   },
-  bestsHead: {
+  sickWord: {
+    ...theme.typography.mobileMeta,
+  },
+  totalsBlock: {
+    marginTop: 16,
+  },
+  totals: {
+    ...INTERVAL.figure,
+  },
+  block: {
+    ...INTERVAL.block,
+  },
+  firstRule: {
+    marginTop: 8,
+    borderTopWidth: 2,
+  },
+  sectionRule: {
+    marginTop: 8,
+    borderTopWidth: 1,
+  },
+  bestsRow: {
+    minHeight: 56,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
   },
+  bestsLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
   bestsName: {
     ...theme.typography.mobileItemTitle,
-    fontSize: 18,
-    fontWeight: '600',
-    flexShrink: 1,
-    flexGrow: 1,
-    minWidth: 0,
+  },
+  bestsSetup: {
+    ...theme.typography.mobileMeta,
+    marginTop: 2,
+  },
+  bestsRight: {
+    alignItems: 'flex-end',
+    flexGrow: 0,
+    flexShrink: 0,
   },
   bestsE1rm: {
     ...theme.typography.mobileFigure,
-    fontSize: 18,
-    fontWeight: '600',
     flexGrow: 0,
     flexShrink: 0,
   },
   bestsMeta: {
     ...theme.typography.mobileLedger,
     marginTop: 2,
+    textAlign: 'right',
   },
-  // The sick mark — a whisper-weight furniture word, centered on a
-  // hairline pair; marked, the word itself carries the state ink.
-  sickMark: {
-    minHeight: 44,
-    justifyContent: 'center',
+  prRow: {
+    minHeight: 56,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
-  sickMarkWord: {
+  prDate: {
     ...theme.typography.mobileLedger,
-    letterSpacing: 0.8,
+    flexShrink: 0,
   },
-  bodyContent: { paddingHorizontal: PAGE_GUTTER, paddingTop: 4, paddingBottom: 80 },
-  block: {
-    ...INTERVAL.block,
+  prMid: {
+    flex: 1,
+    minWidth: 0,
   },
-  totals: {
-    ...INTERVAL.figure,
+  prName: {
+    ...theme.typography.mobileItemTitle,
+  },
+  prSetup: {
+    ...theme.typography.mobileMeta,
+    marginTop: 2,
+  },
+  prFigure: {
+    ...theme.typography.mobileFigure,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  analyticsRow: {
+    minHeight: 56,
+    marginTop: 24,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  analyticsLabel: {
+    ...theme.typography.mobileItemTitle,
+  },
+  analyticsMeta: {
+    ...theme.typography.mobileMeta,
+    flex: 1,
+    textAlign: 'right',
   },
 });
