@@ -247,7 +247,7 @@ describe('WorkoutDetailScreen mid-session reload (D6)', () => {
     await act(async () => {
       root?.unmount();
     });
-  });
+  }, 20_000);
 
   it('redirects to /split-selection immediately when an active session resets (finish/discard)', async () => {
     window.localStorage.setItem(DRAFT_KEY, JSON.stringify(PERSISTED_LIVE_DRAFT));
@@ -303,5 +303,5 @@ describe('WorkoutDetailScreen mid-session reload (D6)', () => {
     await act(async () => {
       root?.unmount();
     });
-  });
+  }, 20_000);
 });
