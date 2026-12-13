@@ -125,7 +125,7 @@ Direct-copy consumer of the public starter (sibling at `../arqavellum`, `github.
 | Exercise identity + logging governance (identity test, setup model, plan, rename/merge) | `docs/architecture/exercise-logging-governance.md` |
 | Active design system of record (THE TIMETABLE — palette, Archivo ramp, timetable grid, layout & component laws) | `docs/design/DESIGN.md` (+ `docs/design/design.json`) |
 | MobilePremium design system | `docs/architecture/mobile-premium-design-system.md` |
-| Prior design thesis (THE INTERVAL, retired — superseded by `docs/design/DESIGN.md`) | `docs/architecture/interval-thesis.md` |
+| Design thesis (THE INTERVAL: its behavioural laws still hold; its visual system is superseded by `docs/design/DESIGN.md`) | `docs/architecture/interval-thesis.md` |
 | PWA installability | `docs/architecture/pwa-installability.md` |
 | Plate hosting (TEMPORARY static project — the why + the return-to-Blob runbook, ~2026-10-24) | `docs/architecture/plate-hosting.md` |
 | Theme tokens / palette values | `constants/theme.ts` |

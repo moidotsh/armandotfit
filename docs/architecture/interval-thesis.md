@@ -1,10 +1,10 @@
-# THE INTERVAL — the live figure owns the counter (RETIRED)
+# THE INTERVAL — the live figure owns the counter
 
-> **RETIRED (2026-12-12) — superseded by `docs/design/DESIGN.md` (THE TIMETABLE).**
-> This file survives as history; `constants/theme.ts`, the MobilePremium kit, and the
-> routes now build to `docs/design/DESIGN.md` (where the Board and the receipt render
-> on one session timetable grid and the full-bleed red rest band replaces the Floor's
-> ledger of ruled rows).
+> **Superseded in part (2026-12-13) by `docs/design/DESIGN.md` (THE TIMETABLE).**
+> This thesis's visual system (its palette, its type ramp, the paper grain, the
+> ruled-row Floor) is replaced by that document. Its behavioural laws (the
+> two-state logger, ink as state, figures computed when read, budgets you can
+> count) still hold and are restated there as the design laws.
 
 > **REVISION 2026-12-12 — THE SETUP MODEL AMENDMENT (owner decision).**
 > Per-setup memory (`setup_label` ≤48 chars + `load_basis` `'total' |
