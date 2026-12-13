@@ -34,6 +34,7 @@ import {
   formatUndoSuccessText,
   type SetupRelabelOutcome,
   type SetupRelabelRestoredEvent,
+  type SetupSentencePart,
 } from '../components/composed';
 import { useAuth, useAppTheme, type ColorSchemePreference } from '../context';
 import { navigateToPremiumShowcase, replaceWithLogin, safeGoBack } from '../navigation';
@@ -250,12 +251,12 @@ export function deriveSettingsMergeTargets(
   return targets;
 }
 
-/** One plain sentence stating what a setup merge will do (D4). */
+/** Structured sentence parts stating what a setup merge will do (D4). */
 export function formatSettingsMergeSentence(
   oldLabel: string | null,
   targetLabel: string | null,
   liftsWithSets?: number | null,
-): string {
+): SetupSentencePart[] {
   return formatMergeSentence(oldLabel, targetLabel, liftsWithSets);
 }
 

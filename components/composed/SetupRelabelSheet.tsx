@@ -9,12 +9,15 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
+  type StyleProp,
+  type TextStyle,
 } from 'react-native';
 import { Check } from '@tamagui/lucide-icons-2';
 import {
@@ -230,65 +233,115 @@ export function formatMergeWeightGapLine(
   return `Last weights differ (${oldWeight} vs ${targetWeight}). Merging combines their graph and plan.`;
 }
 
+export type SetupSentencePart =
+  | { kind: 'text'; value: string }
+  | { kind: 'name'; value: string };
+
+export function joinSetupSentenceParts(
+  parts: ReadonlyArray<SetupSentencePart>,
+): string {
+  return parts.map((part) => part.value).join('');
+}
+
 export function formatRenamePreview(
   targetName: string,
   liftsWithSets: number,
-): string {
-  if (liftsWithSets === 1) {
-    return `1 logged lift will be renamed to "${targetName}".`;
-  }
-  return `${liftsWithSets} logged lifts will be renamed to "${targetName}".`;
+): SetupSentencePart[] {
+  const prefix =
+    liftsWithSets === 1
+      ? '1 logged lift will be renamed to '
+      : `${liftsWithSets} logged lifts will be renamed to `;
+  return [
+    { kind: 'text', value: prefix },
+    { kind: 'name', value: targetName },
+    { kind: 'text', value: '.' },
+  ];
 }
 
 export function formatRenameCollisionWarning(
   targetName: string,
   liftsWithSets: number | null,
-): string {
+): SetupSentencePart[] {
+  let middle: string;
   if (liftsWithSets === null) {
-    return `"${targetName}" already exists. This will merge into "${targetName}".`;
+    middle = ' already exists. This will merge into ';
+  } else if (liftsWithSets === 1) {
+    middle = ' already exists. This will merge 1 logged lift into ';
+  } else {
+    middle = ` already exists. This will merge ${liftsWithSets} logged lifts into `;
   }
-  if (liftsWithSets === 1) {
-    return `"${targetName}" already exists. This will merge 1 logged lift into "${targetName}".`;
-  }
-  return `"${targetName}" already exists. This will merge ${liftsWithSets} logged lifts into "${targetName}".`;
+  return [
+    { kind: 'name', value: targetName },
+    { kind: 'text', value: middle },
+    { kind: 'name', value: targetName },
+    { kind: 'text', value: '.' },
+  ];
 }
 
 export function formatMergeSentence(
   oldLabel: string | null,
   targetLabel: string | null,
   liftsWithSets?: number | null,
-): string {
+): SetupSentencePart[] {
   const oldName = formatRelabelSetupDisplay(oldLabel);
   const targetName = formatRelabelSetupDisplay(targetLabel);
+  let prefix: string;
   if (liftsWithSets == null) {
-    return `Every lift logged as "${oldName}" will count as "${targetName}" from now on.`;
+    prefix = 'Every lift logged as ';
+  } else if (liftsWithSets === 1) {
+    prefix = '1 lift logged as ';
+  } else {
+    prefix = `${liftsWithSets} lifts logged as `;
   }
-  if (liftsWithSets === 1) {
-    return `1 lift logged as "${oldName}" will count as "${targetName}" from now on.`;
-  }
-  return `${liftsWithSets} lifts logged as "${oldName}" will count as "${targetName}" from now on.`;
+  return [
+    { kind: 'text', value: prefix },
+    { kind: 'name', value: oldName },
+    { kind: 'text', value: ' will count as ' },
+    { kind: 'name', value: targetName },
+    { kind: 'text', value: ' from now on.' },
+  ];
+}
+
+export function formatRelabelError(displayLabel: string): SetupSentencePart[] {
+  return [
+    { kind: 'text', value: 'Could not update ' },
+    { kind: 'name', value: displayLabel },
+    { kind: 'text', value: '. Please try again.' },
+  ];
 }
 
 export function formatRelabelOutcomeText(outcome: SetupRelabelOutcome): {
-  text: string;
+  parts: SetupSentencePart[];
   isPartial: boolean;
   canUndo: boolean;
 } {
   const oldName = formatRelabelSetupDisplay(outcome.oldLabel);
   const targetName = formatRelabelSetupDisplay(outcome.targetLabel);
 
-  // D10: partial failure is a success with complete: false — report what
+  // D10: partial failure is a success with complete: false -- report what
   // landed and how many rows are left, and offer restore of what landed.
   if (!outcome.result.complete) {
     const landed = outcome.result.changed.length;
     const left = outcome.result.failed.length;
     const liftWord = landed === 1 ? 'lift' : 'lifts';
-    const text =
+    const parts: SetupSentencePart[] =
       outcome.mode === 'merge'
-        ? `Partially merged "${oldName}" into "${targetName}" (${landed} ${liftWord} updated, ${left} left).`
-        : `Partially renamed "${oldName}" to "${targetName}" (${landed} ${liftWord} updated, ${left} left).`;
+        ? [
+            { kind: 'text', value: 'Partially merged ' },
+            { kind: 'name', value: oldName },
+            { kind: 'text', value: ' into ' },
+            { kind: 'name', value: targetName },
+            { kind: 'text', value: ` (${landed} ${liftWord} updated, ${left} left).` },
+          ]
+        : [
+            { kind: 'text', value: 'Partially renamed ' },
+            { kind: 'name', value: oldName },
+            { kind: 'text', value: ' to ' },
+            { kind: 'name', value: targetName },
+            { kind: 'text', value: ` (${landed} ${liftWord} updated, ${left} left).` },
+          ];
     return {
-      text,
+      parts,
       isPartial: true,
       canUndo: landed > 0,
     };
@@ -296,7 +349,11 @@ export function formatRelabelOutcomeText(outcome: SetupRelabelOutcome): {
 
   if (outcome.result.total === 0) {
     return {
-      text: `No logged lifts matched "${oldName}". Nothing changed.`,
+      parts: [
+        { kind: 'text', value: 'No logged lifts matched ' },
+        { kind: 'name', value: oldName },
+        { kind: 'text', value: '. Nothing changed.' },
+      ],
       isPartial: false,
       canUndo: false,
     };
@@ -304,15 +361,69 @@ export function formatRelabelOutcomeText(outcome: SetupRelabelOutcome): {
 
   const count = outcome.result.liftsWithSets;
   const liftWord = count === 1 ? 'lift' : 'lifts';
-  const text =
+  const parts: SetupSentencePart[] =
     outcome.mode === 'merge'
-      ? `Merged "${oldName}" into "${targetName}" (${count} ${liftWord}).`
-      : `Renamed "${oldName}" to "${targetName}" (${count} ${liftWord}).`;
+      ? [
+          { kind: 'text', value: 'Merged ' },
+          { kind: 'name', value: oldName },
+          { kind: 'text', value: ' into ' },
+          { kind: 'name', value: targetName },
+          { kind: 'text', value: ` (${count} ${liftWord}).` },
+        ]
+      : [
+          { kind: 'text', value: 'Renamed ' },
+          { kind: 'name', value: oldName },
+          { kind: 'text', value: ' to ' },
+          { kind: 'name', value: targetName },
+          { kind: 'text', value: ` (${count} ${liftWord}).` },
+        ];
   return {
-    text,
+    parts,
     isPartial: false,
     canUndo: outcome.result.changed.length > 0,
   };
+}
+
+export interface SetupSentenceTextProps {
+  parts: ReadonlyArray<SetupSentencePart>;
+  style?: StyleProp<TextStyle>;
+  testID?: string;
+}
+
+// Joins text and setup-name parts inside one outer Text so the sentence reads
+// as a single paragraph and a tinted name can wrap across a line break.
+export function SetupSentenceText({
+  parts,
+  style,
+  testID,
+}: SetupSentenceTextProps) {
+  const { colors } = useAppTheme();
+  const plainText = joinSetupSentenceParts(parts);
+  let nameIdx = 0;
+
+  return (
+    <Text style={style} accessibilityLabel={plainText} testID={testID}>
+      {parts.map((part, idx) => {
+        if (part.kind === 'name') {
+          const currentNameIdx = nameIdx++;
+          return (
+            <Text
+              key={idx}
+              style={[
+                styles.setupNameTint,
+                { backgroundColor: colors.backgroundAlt },
+                Platform.OS === 'web' ? styles.setupNameTintWeb : null,
+              ]}
+              testID={testID ? `${testID}-name-${currentNameIdx}` : undefined}
+            >
+              {part.value}
+            </Text>
+          );
+        }
+        return <React.Fragment key={idx}>{part.value}</React.Fragment>;
+      })}
+    </Text>
+  );
 }
 
 export function formatUndoSuccessText(restoredCount: number): string {
@@ -345,7 +456,7 @@ export function SetupRelabelSheet({
   const [exactCounts, setExactCounts] = useState<RelabelCounts | null>(null);
   const [busyMode, setBusyMode] = useState<'rename' | 'merge' | null>(null);
   const [sheetError, setSheetError] = useState<{
-    text: string;
+    parts: SetupSentencePart[];
     where: 'rename' | 'merge';
   } | null>(null);
 
@@ -456,7 +567,7 @@ export function SetupRelabelSheet({
         );
         if (!res.success) {
           setSheetError({
-            text: `Could not update "${setup.displayLabel}". Please try again.`,
+            parts: formatRelabelError(setup.displayLabel),
             where,
           });
           return;
@@ -472,7 +583,7 @@ export function SetupRelabelSheet({
       } catch (e) {
         logger.warn('mutations', 'relabel setup failed:', e);
         setSheetError({
-          text: `Could not update "${setup.displayLabel}". Please try again.`,
+          parts: formatRelabelError(setup.displayLabel),
           where,
         });
       } finally {
@@ -573,15 +684,14 @@ export function SetupRelabelSheet({
               />
               {canRename && collidingSetup != null ? (
                 <View style={styles.previewStack}>
-                  <Text
-                    style={[styles.collisionNotice, { color: colors.brandText }]}
-                    testID={`${testID}-rename-collision`}
-                  >
-                    {formatRenameCollisionWarning(
+                  <SetupSentenceText
+                    parts={formatRenameCollisionWarning(
                       collidingSetup.displayLabel,
                       exactCounts ? exactCounts.liftsWithSets : null,
                     )}
-                  </Text>
+                    style={[styles.collisionNotice, { color: colors.brandText }]}
+                    testID={`${testID}-rename-collision`}
+                  />
                   {renameCollisionWeightGap != null ? (
                     <Text
                       style={[styles.meta, { color: colors.textSecondary }]}
@@ -592,20 +702,18 @@ export function SetupRelabelSheet({
                   ) : null}
                 </View>
               ) : canRename && normalizedRename !== null && exactCounts !== null ? (
-                <Text
+                <SetupSentenceText
+                  parts={formatRenamePreview(normalizedRename, exactCounts.liftsWithSets)}
                   style={[styles.meta, { color: colors.textSecondary }]}
                   testID={`${testID}-rename-preview`}
-                >
-                  {formatRenamePreview(normalizedRename, exactCounts.liftsWithSets)}
-                </Text>
+                />
               ) : null}
               {sheetError?.where === 'rename' ? (
-                <Text
+                <SetupSentenceText
+                  parts={sheetError.parts}
                   style={[styles.fieldError, { color: colors.brandText }]}
                   testID={`${testID}-error`}
-                >
-                  {sheetError.text}
-                </Text>
+                />
               ) : null}
               <MobilePrimaryButton
                 onPress={() => void handleConfirmRename()}
@@ -674,16 +782,15 @@ export function SetupRelabelSheet({
               testID={`${testID}-merge-footer`}
             >
               {exactCounts !== null ? (
-                <Text
-                  style={[styles.mergeSentence, { color: colors.text }]}
-                  testID={`${testID}-merge-sentence`}
-                >
-                  {formatMergeSentence(
+                <SetupSentenceText
+                  parts={formatMergeSentence(
                     setup.label,
                     mergeTarget.label,
                     exactCounts.liftsWithSets,
                   )}
-                </Text>
+                  style={[styles.mergeSentence, { color: colors.text }]}
+                  testID={`${testID}-merge-sentence`}
+                />
               ) : null}
               {mergeWeightGap ? (
                 <Text
@@ -694,12 +801,11 @@ export function SetupRelabelSheet({
                 </Text>
               ) : null}
               {sheetError?.where === 'merge' ? (
-                <Text
+                <SetupSentenceText
+                  parts={sheetError.parts}
                   style={[styles.fieldError, { color: colors.brandText }]}
                   testID={`${testID}-error`}
-                >
-                  {sheetError.text}
-                </Text>
+                />
               ) : null}
               <MobilePrimaryButton
                 onPress={() => void handleConfirmMerge()}
@@ -785,15 +891,14 @@ export function SetupRelabelResultLine({
   return (
     <View style={styles.resultWrap} testID={testID}>
       <View style={styles.resultRow}>
-        <Text
+        <SetupSentenceText
+          parts={formatted.parts}
           style={[
             styles.resultText,
             { color: formatted.isPartial ? colors.brandText : colors.textSecondary },
           ]}
           testID={`${testID}-text`}
-        >
-          {formatted.text}
-        </Text>
+        />
         {formatted.canUndo ? (
           <Pressable
             onPress={() => void handleUndo()}
@@ -897,6 +1002,15 @@ const styles = StyleSheet.create({
   mergeSentence: {
     ...theme.typography.mobileBody,
   },
+  setupNameTint: {
+    borderRadius: 0,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    fontWeight: '600',
+  },
+  setupNameTintWeb: {
+    boxDecorationBreak: 'clone',
+  } as unknown as TextStyle,
   mergeConfirmBlock: {
     gap: 12,
   },

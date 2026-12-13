@@ -316,10 +316,17 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('dual pulley');
     expect(sessionSaveQueue.getAll()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
 
-    // Inline result line shows exact count + UNDO button.
-    expect(container.querySelector('[testid="settings-setups-note-text"]')?.textContent).toBe(
-      'Merged "station 2" into "dual pulley" (2 lifts).',
+    // Inline result line shows exact count (no quotes, tinted name spans) + UNDO button.
+    const noteText = container.querySelector('[testid="settings-setups-note-text"]');
+    expect(noteText?.textContent).toBe('Merged station 2 into dual pulley (2 lifts).');
+    expect(noteText?.getAttribute('aria-label')).toBe(
+      'Merged station 2 into dual pulley (2 lifts).',
     );
+    expect(
+      Array.from(noteText?.querySelectorAll('[testid^="settings-setups-note-text-name-"]') ?? []).map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(['station 2', 'dual pulley']);
     const undoBtn = container.querySelector('[testid="settings-setups-note-undo"]')!;
     expect(undoBtn.textContent).toBe('UNDO');
 
@@ -567,9 +574,18 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
       fireEvent.click(container.querySelector('[testid="settings-setup-sheet-merge-confirm"]')!);
     });
 
-    expect(container.querySelector('[testid="settings-setups-note-text"]')?.textContent).toBe(
-      'Partially merged "station 2" into "dual pulley" (100 lifts updated, 50 left).',
+    const partialNoteText = container.querySelector('[testid="settings-setups-note-text"]');
+    expect(partialNoteText?.textContent).toBe(
+      'Partially merged station 2 into dual pulley (100 lifts updated, 50 left).',
     );
+    expect(partialNoteText?.getAttribute('aria-label')).toBe(
+      'Partially merged station 2 into dual pulley (100 lifts updated, 50 left).',
+    );
+    expect(
+      Array.from(
+        partialNoteText?.querySelectorAll('[testid^="settings-setups-note-text-name-"]') ?? [],
+      ).map((node) => node.textContent),
+    ).toEqual(['station 2', 'dual pulley']);
 
     await act(async () => {
       fireEvent.click(container.querySelector('[testid="settings-setups-note-undo"]')!);

@@ -12,13 +12,21 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import * as RN from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../context';
+import { theme } from '../../constants';
 import {
   SetupRelabelResultLine,
   SetupRelabelSheet,
+  formatMergeSentence,
   formatMergeWeightGapLine,
+  formatRelabelError,
+  formatRelabelOutcomeText,
+  formatRenameCollisionWarning,
+  formatRenamePreview,
   hasMergeWeightGap,
+  joinSetupSentenceParts,
   type SetupRelabelOutcome,
   type SetupRelabelRow,
+  type SetupSentencePart,
 } from '../../components/composed';
 import { WorkoutService } from '../../services';
 import { useNetworkStore } from '../../stores';
@@ -67,6 +75,41 @@ function flattenedStyle(el: Element | null): Record<string, unknown> {
   };
   visit(raw);
   return out;
+}
+
+function assertRenderedSentence(
+  el: Element | null,
+  testId: string,
+  expectedPlain: string,
+  expectedNames: string[],
+) {
+  expect(el).not.toBeNull();
+  expect(el?.textContent).toBe(expectedPlain);
+  expect(el?.getAttribute('aria-label')).toBe(expectedPlain);
+  const nameNodes = Array.from(el!.querySelectorAll(`[testid^="${testId}-name-"]`));
+  expect(nameNodes.map((node) => node.textContent)).toEqual(expectedNames);
+  for (const node of nameNodes) {
+    const style = flattenedStyle(node);
+    expect(style.backgroundColor).toBe(theme.colors.light.backgroundAlt);
+    expect(style.borderRadius).toBe(0);
+    expect(style.paddingHorizontal).toBe(5);
+    expect(style.paddingVertical).toBe(1);
+    expect(style.fontWeight).toBe('600');
+    expect(style.boxDecorationBreak).toBe('clone');
+    expect(style.color).toBeUndefined();
+  }
+}
+
+function assertSentenceParts(
+  parts: ReadonlyArray<SetupSentencePart>,
+  expectedPlain: string,
+  expectedNames: string[],
+) {
+  expect(joinSetupSentenceParts(parts)).toBe(expectedPlain);
+  expect(parts.filter((part) => part.kind === 'name').map((part) => part.value)).toEqual(
+    expectedNames,
+  );
+  expect(joinSetupSentenceParts(parts)).not.toContain('"');
 }
 
 function makeDeferred<T>() {
@@ -159,11 +202,17 @@ describe('SetupRelabelSheet — count before acting, collision, weight gap, offl
 
     const metaAfter = container.querySelector('[testid="relabel-meta"]')?.textContent ?? '';
     expect(metaAfter).toBe(joinFacts(['Plain setup', '14 lifts', PLAIN_ROW.metaLine]));
-    expect(container.querySelector('[testid="relabel-rename-preview"]')?.textContent).toBe(
-      '14 logged lifts will be renamed to "single pulley".',
+    assertRenderedSentence(
+      container.querySelector('[testid="relabel-rename-preview"]'),
+      'relabel-rename-preview',
+      '14 logged lifts will be renamed to single pulley.',
+      ['single pulley'],
     );
-    expect(container.querySelector('[testid="relabel-merge-sentence"]')?.textContent).toBe(
-      '14 lifts logged as "Plain setup" will count as "dual pulley" from now on.',
+    assertRenderedSentence(
+      container.querySelector('[testid="relabel-merge-sentence"]'),
+      'relabel-merge-sentence',
+      '14 lifts logged as Plain setup will count as dual pulley from now on.',
+      ['Plain setup', 'dual pulley'],
     );
   });
 
@@ -208,8 +257,11 @@ describe('SetupRelabelSheet — count before acting, collision, weight gap, offl
     typeIntoTextInput(input, '  Dual   Pulley ');
 
     const warning = container.querySelector('[testid="relabel-rename-collision"]');
-    expect(warning?.textContent).toBe(
-      '"dual pulley" already exists. This will merge 14 logged lifts into "dual pulley".',
+    assertRenderedSentence(
+      warning,
+      'relabel-rename-collision',
+      'dual pulley already exists. This will merge 14 logged lifts into dual pulley.',
+      ['dual pulley', 'dual pulley'],
     );
     expect(container.querySelector('[testid="relabel-rename-preview"]')).toBeNull();
 
@@ -256,8 +308,11 @@ describe('SetupRelabelSheet — count before acting, collision, weight gap, offl
 
     // Option 0: wide grip (240 lb vs 300 lb = 20% < 25%) -> NO weight-gap line.
     fireEvent.click(container.querySelector('[testid="relabel-merge-option-0"]')!);
-    expect(container.querySelector('[testid="relabel-merge-sentence"]')?.textContent).toBe(
-      '5 lifts logged as "dual pulley" will count as "wide grip" from now on.',
+    assertRenderedSentence(
+      container.querySelector('[testid="relabel-merge-sentence"]'),
+      'relabel-merge-sentence',
+      '5 lifts logged as dual pulley will count as wide grip from now on.',
+      ['dual pulley', 'wide grip'],
     );
     expect(container.querySelector('[testid="relabel-merge-weight-gap"]')).toBeNull();
 
@@ -476,8 +531,11 @@ describe('SetupRelabelResultLine — exact UNDO after merge, failed undo, partia
       </Wrap>,
     );
 
-    expect(container.querySelector('[testid="result-text"]')?.textContent).toBe(
-      'Merged "Plain setup" into "dual pulley" (2 lifts).',
+    assertRenderedSentence(
+      container.querySelector('[testid="result-text"]'),
+      'result-text',
+      'Merged Plain setup into dual pulley (2 lifts).',
+      ['Plain setup', 'dual pulley'],
     );
     expect(container.querySelector('[testid="result-undo"]')?.textContent).toBe('UNDO');
 
@@ -534,8 +592,11 @@ describe('SetupRelabelResultLine — exact UNDO after merge, failed undo, partia
     });
 
     expect(onRestored).not.toHaveBeenCalled();
-    expect(container.querySelector('[testid="result-text"]')?.textContent).toBe(
-      'Renamed "station 2" to "far column" (1 lift).',
+    assertRenderedSentence(
+      container.querySelector('[testid="result-text"]'),
+      'result-text',
+      'Renamed station 2 to far column (1 lift).',
+      ['station 2', 'far column'],
     );
     expect(container.querySelector('[testid="result-undo"]')).not.toBeNull();
     expect(container.querySelector('[testid="result-undo-error"]')?.textContent).toBe(
@@ -577,8 +638,11 @@ describe('SetupRelabelResultLine — exact UNDO after merge, failed undo, partia
       </Wrap>,
     );
 
-    expect(container.querySelector('[testid="result-text"]')?.textContent).toBe(
-      'Partially renamed "station 2" to "far column" (100 lifts updated, 250 left).',
+    assertRenderedSentence(
+      container.querySelector('[testid="result-text"]'),
+      'result-text',
+      'Partially renamed station 2 to far column (100 lifts updated, 250 left).',
+      ['station 2', 'far column'],
     );
     expect(container.querySelector('[testid="result-undo"]')?.textContent).toBe('UNDO');
 
@@ -592,5 +656,153 @@ describe('SetupRelabelResultLine — exact UNDO after merge, failed undo, partia
       restoredRows: 100,
       displayCount: 100,
     });
+  });
+});
+
+describe('SetupRelabelSheet sentence part builders (no quotes, exact name parts)', () => {
+  it('builds both rename preview variants as structured parts without quotation marks', () => {
+    assertSentenceParts(
+      formatRenamePreview('far column', 1),
+      '1 logged lift will be renamed to far column.',
+      ['far column'],
+    );
+    assertSentenceParts(
+      formatRenamePreview('far column', 14),
+      '14 logged lifts will be renamed to far column.',
+      ['far column'],
+    );
+  });
+
+  it('builds all three collision warning variants as structured parts without quotation marks', () => {
+    const target = 'underhand, lat bar, dual pulley';
+    assertSentenceParts(
+      formatRenameCollisionWarning(target, null),
+      `${target} already exists. This will merge into ${target}.`,
+      [target, target],
+    );
+    assertSentenceParts(
+      formatRenameCollisionWarning(target, 1),
+      `${target} already exists. This will merge 1 logged lift into ${target}.`,
+      [target, target],
+    );
+    assertSentenceParts(
+      formatRenameCollisionWarning(target, 3),
+      `${target} already exists. This will merge 3 logged lifts into ${target}.`,
+      [target, target],
+    );
+  });
+
+  it('builds all three merge sentence variants as structured parts without quotation marks', () => {
+    const oldName = 'underhand, lat bar, single pulley';
+    const targetName = 'underhand, lat bar, dual pulley';
+    assertSentenceParts(
+      formatMergeSentence(oldName, targetName, null),
+      `Every lift logged as ${oldName} will count as ${targetName} from now on.`,
+      [oldName, targetName],
+    );
+    assertSentenceParts(
+      formatMergeSentence(oldName, targetName, 1),
+      `1 lift logged as ${oldName} will count as ${targetName} from now on.`,
+      [oldName, targetName],
+    );
+    assertSentenceParts(
+      formatMergeSentence(oldName, targetName, 5),
+      `5 lifts logged as ${oldName} will count as ${targetName} from now on.`,
+      [oldName, targetName],
+    );
+  });
+
+  it('builds all result note variants and error copy as structured parts without quotation marks', () => {
+    const mergedOne = formatRelabelOutcomeText({
+      mode: 'merge',
+      exerciseName: 'Lat Pulldown',
+      oldLabel: 'a',
+      targetLabel: 'b',
+      result: {
+        total: 1,
+        liftsWithSets: 1,
+        changed: [{ id: 'r1', previousLabel: 'a' }],
+        complete: true,
+        failed: [],
+      },
+    });
+    assertSentenceParts(mergedOne.parts, 'Merged a into b (1 lift).', ['a', 'b']);
+
+    const renamedOne = formatRelabelOutcomeText({
+      mode: 'rename',
+      exerciseName: 'Lat Pulldown',
+      oldLabel: 'a',
+      targetLabel: 'b',
+      result: {
+        total: 1,
+        liftsWithSets: 1,
+        changed: [{ id: 'r1', previousLabel: 'a' }],
+        complete: true,
+        failed: [],
+      },
+    });
+    assertSentenceParts(renamedOne.parts, 'Renamed a to b (1 lift).', ['a', 'b']);
+
+    const partialMerge = formatRelabelOutcomeText({
+      mode: 'merge',
+      exerciseName: 'Lat Pulldown',
+      oldLabel: 'a',
+      targetLabel: 'b',
+      result: {
+        total: 3,
+        liftsWithSets: 3,
+        changed: [{ id: 'r1', previousLabel: 'a' }],
+        complete: false,
+        failed: ['r2', 'r3'],
+      },
+    });
+    assertSentenceParts(
+      partialMerge.parts,
+      'Partially merged a into b (1 lift updated, 2 left).',
+      ['a', 'b'],
+    );
+
+    const partialRename = formatRelabelOutcomeText({
+      mode: 'rename',
+      exerciseName: 'Lat Pulldown',
+      oldLabel: 'a',
+      targetLabel: 'b',
+      result: {
+        total: 3,
+        liftsWithSets: 3,
+        changed: [
+          { id: 'r1', previousLabel: 'a' },
+          { id: 'r2', previousLabel: 'a' },
+        ],
+        complete: false,
+        failed: ['r3'],
+      },
+    });
+    assertSentenceParts(
+      partialRename.parts,
+      'Partially renamed a to b (2 lifts updated, 1 left).',
+      ['a', 'b'],
+    );
+
+    const noMatch = formatRelabelOutcomeText({
+      mode: 'rename',
+      exerciseName: 'Lat Pulldown',
+      oldLabel: 'a',
+      targetLabel: 'b',
+      result: {
+        total: 0,
+        liftsWithSets: 0,
+        changed: [],
+        complete: true,
+        failed: [],
+      },
+    });
+    assertSentenceParts(noMatch.parts, 'No logged lifts matched a. Nothing changed.', ['a']);
+
+    assertSentenceParts(
+      formatRelabelError('station 2'),
+      'Could not update station 2. Please try again.',
+      ['station 2'],
+    );
   });
 });
