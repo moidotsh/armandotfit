@@ -80,7 +80,7 @@ import {
   useActivityLog,
   useHydrated,
 } from '../hooks';
-import { formatLongDate, joinFacts } from '../utils';
+import { formatLongDate, joinFacts, sessionWindowWord } from '../utils';
 
 const RECENT_COUNT = 3;
 
@@ -95,6 +95,7 @@ export default function HomeScreen() {
   const edition = useSplitPreferenceStore((s) => s.edition);
   const programOverrides = useProgramOverrideStore((s) => s.overrides);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
+  const activeDraft = useWorkoutStore((s) => s.draft);
   const unit = useWeightUnit();
 
   const hydrated = useHydrated();
@@ -128,9 +129,21 @@ export default function HomeScreen() {
     [liveProgram, suggestedDay, suggestedWindow, programOverrides, edition],
   );
   const dayTitle = liveDayTitle(liveProgram, suggestedDay, edition) || `Day ${suggestedDay}`;
-  const windowWord = suggestedWindow === 'am' ? 'Morning' : 'Evening';
+  // While a session runs, Home's day line names the day and window the
+  // session will save for (`draft.date`), matching the header and receipt.
+  const activeDraftDate = useMemo(() => {
+    if (!hydrated || !isSessionActive || !activeDraft?.date) return null;
+    const parsed = new Date(activeDraft.date);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }, [hydrated, isSessionActive, activeDraft?.date]);
+  const displayDate = activeDraftDate ?? now;
+  const windowWord = activeDraftDate
+    ? sessionWindowWord(activeDraftDate)
+    : suggestedWindow === 'am'
+      ? 'Morning'
+      : 'Evening';
   const dateLine = joinFacts([
-    now ? formatLongDate(now) : null,
+    displayDate ? formatLongDate(displayDate) : null,
     windowWord,
     deload ? 'Deload' : null,
   ]);

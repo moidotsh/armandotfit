@@ -12,6 +12,7 @@ import {
   formatDurationLong,
   formatDateGroupLabel,
   formatSessionDateLabel,
+  sessionWindowWord,
 } from '../../utils/date-helpers';
 
 describe('parseLocalDate', () => {
@@ -210,5 +211,14 @@ describe('formatDateGroupLabel / formatSessionDateLabel', () => {
 
   it('formatSessionDateLabel returns sentence-case "MMM D" for older dates', () => {
     expect(formatSessionDateLabel('2020-03-15')).toBe('Mar 15');
+  });
+});
+
+describe('sessionWindowWord', () => {
+  it('returns Morning before noon and Evening from noon onward', () => {
+    expect(sessionWindowWord(new Date(2026, 11, 16, 0, 30, 0))).toBe('Morning');
+    expect(sessionWindowWord(new Date(2026, 11, 16, 11, 59, 0))).toBe('Morning');
+    expect(sessionWindowWord(new Date(2026, 11, 16, 12, 0, 0))).toBe('Evening');
+    expect(sessionWindowWord(new Date(2026, 11, 15, 23, 59, 0))).toBe('Evening');
   });
 });

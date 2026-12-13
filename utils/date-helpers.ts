@@ -297,3 +297,8 @@ export function isAfterMidnightSessionWindow(now: Date): boolean {
 export function yesterdayEveningDate(now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 0, 0);
 }
+
+/** Session window word derived from a local instant's hour (matches EditionLine: < 12 Morning, >= 12 Evening). */
+export function sessionWindowWord(date: Date): 'Morning' | 'Evening' {
+  return date.getHours() < 12 ? 'Morning' : 'Evening';
+}

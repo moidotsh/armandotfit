@@ -51,6 +51,7 @@ import {
   formatLongDate,
   isAfterMidnightSessionWindow,
   joinFacts,
+  sessionWindowWord,
   yesterdayEveningDate,
 } from '../utils';
 import {
@@ -310,9 +311,10 @@ export default function SplitSelectionScreen({ getNow }: SplitSelectionScreenPro
     launchSession(chosenDate, startInstant);
   };
 
-  // While a session is active and filed for a different calendar day than
-  // the real clock (e.g. after-midnight "Yesterday"), the header reads the
-  // day and window from `draft.date` instead of today's calendar slot.
+  // While a session is active, the header's window word comes from `draft.date`
+  // (matching the receipt). When the draft is also filed for a different
+  // calendar day than the real clock (e.g. after-midnight "Yesterday"), the
+  // header date reads `draft.date` instead of today's calendar slot too.
   const activeDraftDate = useMemo(() => {
     if (!hydrated || !isSessionActive || !activeDraft?.date) return null;
     const parsed = new Date(activeDraft.date);
@@ -333,10 +335,8 @@ export default function SplitSelectionScreen({ getNow }: SplitSelectionScreenPro
   const headerDate = useActiveDraftDay ? activeDraftDate : (selectedSlot?.date ?? null);
   const pickedDateLabel = headerDate ? formatLongDate(headerDate) : null;
   const windowWord = isTwoWindow
-    ? useActiveDraftDay
-      ? activeDraftDate.getHours() < 12
-        ? 'Morning'
-        : 'Evening'
+    ? activeDraftDate
+      ? sessionWindowWord(activeDraftDate)
       : session === 'am'
         ? 'Morning'
         : 'Evening'
