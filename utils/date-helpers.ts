@@ -248,3 +248,52 @@ export function formatDurationLong(minutes: number): string {
   }
   return `${hours} hr ${mins} min`;
 }
+
+const LONG_DATE_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+const LONG_DATE_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/** Local weekday name: "Saturday". */
+export function formatWeekday(date: Date): string {
+  return LONG_DATE_WEEKDAYS[date.getDay()];
+}
+
+/** Local long date: "Saturday 12 December". */
+export function formatLongDate(date: Date): string {
+  return `${LONG_DATE_WEEKDAYS[date.getDay()]} ${date.getDate()} ${LONG_DATE_MONTHS[date.getMonth()]}`;
+}
+
+/** Exclusive local-hour cutoff for the after-midnight session-day dialog (00:00:00 to 04:59:59). */
+export const AFTER_MIDNIGHT_END_HOUR = 5;
+
+/** True when local time falls between 00:00:00 and 04:59:59 inclusive. */
+export function isAfterMidnightSessionWindow(now: Date): boolean {
+  const hour = now.getHours();
+  return hour >= 0 && hour < AFTER_MIDNIGHT_END_HOUR;
+}
+
+/** Previous calendar day at 23:59 local time so every reader sees that day and the Evening window. */
+export function yesterdayEveningDate(now: Date): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 0, 0);
+}

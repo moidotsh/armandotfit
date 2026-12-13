@@ -80,38 +80,9 @@ import {
   useActivityLog,
   useHydrated,
 } from '../hooks';
-import { joinFacts } from '../utils';
+import { formatLongDate, joinFacts } from '../utils';
 
 const RECENT_COUNT = 3;
-
-const WEEKDAYS = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-] as const;
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const;
-
-function formatLongDate(d: Date): string {
-  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
 
 export default function HomeScreen() {
   const { colors } = useAppTheme();

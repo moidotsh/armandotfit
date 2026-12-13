@@ -30,6 +30,7 @@ import { resolveLiveSlots, setVolumeKg, formatElapsed } from '../services';
 
 export function useFloorSession() {
   const draft = useWorkoutStore((s) => s.draft);
+  const sessionStartedAt = useWorkoutStore((s) => s.sessionStartedAt);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   const isSaving = useWorkoutStore((s) => s.isSaving);
   const sessionError = useWorkoutStore((s) => s.sessionError);
@@ -114,7 +115,8 @@ export function useFloorSession() {
         0,
       )
     : 0;
-  const elapsed = draft?.date ? formatElapsed(draft.date, nowTick) : '00:00';
+  const clockStart = sessionStartedAt ?? draft?.date ?? null;
+  const elapsed = clockStart ? formatElapsed(clockStart, nowTick) : '00:00';
 
   return {
     draft,

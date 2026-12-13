@@ -37,11 +37,22 @@ import {
   MobilePrimaryButton,
   SegmentedControl,
 } from '../components/MobilePremium';
-import { BoardShell, BoardHead, RegisterLine } from '../components/composed';
+import {
+  BoardShell,
+  BoardHead,
+  RegisterLine,
+  SessionDayDialog,
+  type SessionDayChoice,
+} from '../components/composed';
 import { useAppTheme } from '../context';
 import { navigateToWorkoutDetail, replaceWithRegister, replaceWithWorkoutDetail, safeGoBack } from '../navigation';
 import { useProfile, useRecentWorkouts, useSessionHistory, useWeightUnit, useHydrated } from '../hooks';
-import { joinFacts } from '../utils';
+import {
+  formatLongDate,
+  isAfterMidnightSessionWindow,
+  joinFacts,
+  yesterdayEveningDate,
+} from '../utils';
 import {
   useWorkoutStore,
   useSplitPreferenceStore,
@@ -86,36 +97,12 @@ const SESSION_SEGMENTS = [
   { value: 'pm', label: 'Evening' },
 ] as const;
 
-const WEEKDAYS = [
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-] as const;
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const;
-
-function formatLongDate(d: Date): string {
-  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+export interface SplitSelectionScreenProps {
+  /** Optional clock provider for deterministic tests. */
+  getNow?: () => Date;
 }
 
-export default function SplitSelectionScreen() {
+export default function SplitSelectionScreen({ getNow }: SplitSelectionScreenProps = {}) {
   const { colors } = useAppTheme();
   const startSession = useWorkoutStore((s) => s.startSession);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
@@ -157,6 +144,7 @@ export default function SplitSelectionScreen() {
   );
   const [sessionChoice, setSessionChoice] = useState<string>(preferredMode);
   const [selectedIsoDate, setSelectedIsoDate] = useState<string | null>(null);
+  const [dayDialogAt, setDayDialogAt] = useState<Date | null>(null);
 
   const session = sessionChoice as SessionMode;
   // THE PROGRAM UNDER PICK — an edition-live user still chooses the
@@ -184,7 +172,7 @@ export default function SplitSelectionScreen() {
   const hydrated = useHydrated();
   // Read the local clock once after hydration so the 7-day rolling rail
   // never diverges from static pre-rendered HTML at export time.
-  const now = useMemo(() => (hydrated ? new Date() : null), [hydrated]);
+  const now = useMemo(() => (hydrated ? (getNow ? getNow() : new Date()) : null), [hydrated, getNow]);
 
   const rotation = liveRotationLength(pickProgram);
   const suggestedDay = useMemo(
@@ -272,7 +260,7 @@ export default function SplitSelectionScreen() {
     .map((m) => MUSCLE_DISPLAY_NAMES[m]);
   const targets = [...new Set(targetGroups)];
 
-  const handleStart = () => {
+  const launchSession = (sessionDate: Date, startedAt: Date) => {
     // Remember the choices — the next launch opens pre-configured. An
     // archetype pick adopts the edition as live; a starter/board is
     // already live, so only the window's default rewrites. The window's
@@ -284,17 +272,33 @@ export default function SplitSelectionScreen() {
     } else {
       setPreference({ sessionMode: session });
     }
-    // The session starts NOW: draft.date defaults to the current instant
-    // (startSession), which is what the elapsed timer + started_at save.
-    // The picked day rides on `day` (split_day), not on the timestamp —
-    // passing the slot's midnight would log a pre-midnight start and
-    // read as hours of elapsed training.
+    // `date` is the day the session saves for (started_at); `startedAt`
+    // stays the real start instant that drives the live workout clock.
     startSession({
+      date: sessionDate.toISOString(),
+      startedAt: startedAt.toISOString(),
       program: pickProgram,
       day: draftDay,
       sessionMode: session,
     });
     navigateToWorkoutDetail();
+  };
+
+  const handleStart = () => {
+    const tapNow = getNow ? getNow() : new Date();
+    if (isAfterMidnightSessionWindow(tapNow)) {
+      setDayDialogAt(tapNow);
+      return;
+    }
+    launchSession(tapNow, tapNow);
+  };
+
+  const handleSelectSessionDay = (choice: SessionDayChoice) => {
+    const anchor = dayDialogAt ?? (getNow ? getNow() : new Date());
+    const startInstant = getNow ? getNow() : new Date();
+    setDayDialogAt(null);
+    const chosenDate = choice === 'yesterday' ? yesterdayEveningDate(anchor) : startInstant;
+    launchSession(chosenDate, startInstant);
   };
 
   // THE STATEMENT — restating with every pick: the picked day's title.
@@ -518,6 +522,17 @@ export default function SplitSelectionScreen() {
           )}
         </View>
       </View>
+
+      {dayDialogAt ? (
+        <SessionDayDialog
+          visible
+          now={dayDialogAt}
+          onSelect={handleSelectSessionDay}
+          onOpenChange={(open) => {
+            if (!open) setDayDialogAt(null);
+          }}
+        />
+      ) : null}
     </BoardShell>
   );
 }

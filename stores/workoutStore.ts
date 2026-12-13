@@ -187,6 +187,8 @@ interface WorkoutState {
   isSessionActive: boolean;
   startSession: (init: {
     date?: string;
+    /** Optional real start instant override for deterministic clock injection. */
+    startedAt?: string;
     program: LiveProgram;
     day: number | null;
     sessionMode?: SessionMode;
@@ -369,8 +371,8 @@ export const useWorkoutStore = create<WorkoutState>()(
       sessionStartedAt: null,
       isSessionActive: false,
 
-      startSession: ({ date, program, day, sessionMode = 'am', adHoc = false }) => {
-        const startedAt = new Date().toISOString();
+      startSession: ({ date, startedAt: startedAtInput, program, day, sessionMode = 'am', adHoc = false }) => {
+        const startedAt = startedAtInput ?? new Date().toISOString();
         const draft: DraftSession = {
           date: date ?? startedAt,
           program,

@@ -288,6 +288,89 @@ describe('useFloorSession — history-aware default setup hydration', () => {
   });
 });
 
+describe('useFloorSession — workout screen clock', () => {
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+      },
+    });
+    useAuthStore.setState({ userId: 'user-1', status: 'authenticated' });
+    useWorkoutStore.getState().resetSession();
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    queryClient.clear();
+    useWorkoutStore.getState().resetSession();
+    useAuthStore.setState({ userId: null, status: 'unauthenticated' });
+  });
+
+  it('reads sessionStartedAt for the elapsed clock after choosing Yesterday at 00:30 (shows 00:00, never 23 hours)', () => {
+    const startAt = new Date(2026, 11, 13, 0, 30, 0); // Sunday 00:30 local
+    const yesterdayEvening = new Date(2026, 11, 12, 23, 59, 0); // Saturday 23:59 local
+    vi.setSystemTime(startAt);
+
+    useWorkoutStore.getState().startSession({
+      date: yesterdayEvening.toISOString(),
+      startedAt: startAt.toISOString(),
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 1,
+      sessionMode: 'pm',
+    });
+
+    const { result } = renderHook(() => useFloorSession(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    // Right after start at 00:30, the clock reads 00:00 (real start), never 31:00 or 23 hours.
+    expect(result.current.elapsed).toBe('00:00');
+
+    // Advancing 95 seconds ticks from the real start.
+    act(() => {
+      vi.advanceTimersByTime(95_000);
+    });
+    expect(result.current.elapsed).toBe('01:35');
+  });
+
+  it('falls back to draft.date when a persisted draft has no sessionStartedAt', () => {
+    const legacyDraftStart = new Date(2026, 11, 12, 18, 0, 0);
+    const now = new Date(2026, 11, 12, 18, 12, 30);
+    vi.setSystemTime(now);
+
+    useWorkoutStore.setState({
+      isSessionActive: true,
+      sessionStartedAt: null,
+      draft: {
+        date: legacyDraftStart.toISOString(),
+        program: { kind: 'edition', split: 'twoADay' },
+        day: 1,
+        adHoc: false,
+        sessionMode: 'pm',
+        notes: null,
+        exercises: [],
+        cardio: [],
+      },
+    });
+
+    const { result } = renderHook(() => useFloorSession(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    expect(result.current.elapsed).toBe('12:30');
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(result.current.elapsed).toBe('12:35');
+  });
+});
+
 describe('useRestClock — adjustRest', () => {
   beforeEach(() => {
     vi.useFakeTimers();

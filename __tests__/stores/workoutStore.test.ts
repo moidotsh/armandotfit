@@ -3,7 +3,7 @@
 // suggested-tag prefill, tag toggling, set CRUD, and the save-time DTO
 // (half-filled sets dropped — a logged set is a done set).
 
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { getSlotsForDay } from '../../shared/exercises/splits';
 
@@ -374,5 +374,38 @@ describe('workoutStore', () => {
     useWorkoutStore.getState().resetSession();
     expect(useWorkoutStore.getState().draft).toBeNull();
     expect(useWorkoutStore.getState().isSessionActive).toBe(false);
+  });
+
+  it('a session started at 23:40 keeps its start date when it saves after midnight', () => {
+    vi.useFakeTimers();
+    try {
+      const startAt = new Date(2026, 11, 12, 23, 40, 0); // Saturday 12 December, 23:40 local
+      vi.setSystemTime(startAt);
+
+      useWorkoutStore.getState().startSession({
+        program: { kind: 'edition', split: 'twoADay' },
+        day: 2,
+        sessionMode: 'pm',
+      });
+      const localId = useWorkoutStore.getState().addExerciseToDraft({
+        exerciseName: 'Lat Pulldown',
+      });
+      useWorkoutStore.getState().addSetToDraft(localId, { reps: 10, weight: 80 });
+
+      // Clock crosses midnight to Sunday 13 December, 00:25 local before saving.
+      vi.setSystemTime(new Date(2026, 11, 13, 0, 25, 0));
+
+      const dto = useWorkoutStore.getState().toLogSessionDTO();
+      expect(dto).not.toBeNull();
+      const savedAt = new Date(dto!.startedAt);
+      expect(savedAt.getFullYear()).toBe(2026);
+      expect(savedAt.getMonth()).toBe(11);
+      expect(savedAt.getDate()).toBe(12);
+      expect(savedAt.getHours()).toBe(23);
+      expect(savedAt.getMinutes()).toBe(40);
+      expect(dto!.startedAt).toBe(startAt.toISOString());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -4,6 +4,14 @@
 
 export { BoardShell, type BoardShellProps } from './BoardShell';
 export { SessionStrip } from './SessionStrip';
+export {
+  SessionDayDialog,
+  SESSION_DAY_DIALOG_TITLE,
+  buildSessionDayOptions,
+  type SessionDayChoice,
+  type SessionDayOption,
+  type SessionDayDialogProps,
+} from './SessionDayDialog';
 export { RegisterLine, type RegisterLineProps } from './RegisterLine';
 export { TheLogger, type TheLoggerProps } from './TheLogger';
 export { TheCardioDock, type TheCardioDockProps } from './TheCardioDock';
