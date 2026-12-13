@@ -59,6 +59,7 @@ import {
   programWindows,
   resolveDefaultSetup,
   resolveLiveSlots,
+  relabelDraftSetup,
   type PlanSession,
 } from '../services';
 
@@ -273,6 +274,15 @@ interface WorkoutState {
     overrides?: Readonly<Record<string, ProgramSlotOverride>>;
     edition?: ProgramEdition;
   }) => void;
+  /** SETUP CONTINUITY (Run A): blocks of one movement whose setup
+   *  label is the old one take the new one — after a relabel or a
+   *  restore — so an open workout never saves the retired setup back.
+   *  Nothing else in the draft changes. */
+  relabelDraftSetups: (
+    exerciseName: string,
+    oldLabel: string | null,
+    newLabel: string | null,
+  ) => void;
   /** Set the station's progression rating (single choice). */
   setDraftExerciseRating: (exerciseLocalId: string, rating: EffortRating) => void;
   /**
@@ -889,6 +899,13 @@ export const useWorkoutStore = create<WorkoutState>()(
             ),
           },
         });
+      },
+
+      relabelDraftSetups: (exerciseName, oldLabel, newLabel) => {
+        const draft = get().draft;
+        if (!draft) return;
+        const next = relabelDraftSetup(draft, exerciseName, oldLabel, newLabel);
+        if (next !== draft) set({ draft: next });
       },
 
       setDraftExerciseRating: (exerciseLocalId, rating) => {

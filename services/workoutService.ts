@@ -6,7 +6,11 @@
 
 import {
   workoutRepository,
+  type RelabelCounts,
+  type RelabelLabelResolver,
+  type RelabelRowSnapshot,
   type RepositoryResult,
+  type TrackedRelabelResult,
 } from '../utils/supabase/repositories';
 import { rowSetupLabel } from './setupPlan';
 import type {
@@ -81,14 +85,74 @@ export class WorkoutService {
       exerciseName,
       oldLabel,
       newLabel,
-      (row) =>
-        rowSetupLabel({
-          exerciseName,
-          setupLabel: row.setup_label,
-          tags: row.tags,
-          sets: [],
-        }),
+      WorkoutService.rowLabelResolver(exerciseName),
     );
+  }
+
+  /** The one resolver every relabel path shares: legacy rows resolve
+   * through the pure `rowSetupLabel` mapper, so a row is never silently
+   * read as plain. */
+  private static rowLabelResolver(exerciseName: string): RelabelLabelResolver {
+    return (row) =>
+      rowSetupLabel({
+        exerciseName,
+        setupLabel: row.setup_label,
+        tags: row.tags,
+        sets: [],
+      });
+  }
+
+  // ── SETUP CONTINUITY (Run A, owner decision 2026-12-12) ────────────
+  // New names, new capability; `relabelSetup` above is untouched.
+
+  /**
+   * The exact count (D4): the lifter's own rows of one movement whose
+   * resolved setup label equals `label`, ALL TIME, paged past the
+   * database's 1,000-row response cap. `total` is every matching row (a
+   * row with no sets included); `liftsWithSets` is the matching rows
+   * that have at least one set.
+   */
+  static async countSetupRows(
+    exerciseName: string,
+    label: string | null,
+  ): Promise<RepositoryResult<RelabelCounts>> {
+    return workoutRepository.countSetupRows(
+      exerciseName,
+      label,
+      WorkoutService.rowLabelResolver(exerciseName),
+    );
+  }
+
+  /**
+   * The lossless relabel (D5): the same write `relabelSetup` makes, and
+   * the report keeps every row it changed with the label that row
+   * resolved to BEFORE the change. Pass that `changed` list to
+   * `restoreSetupLabels` for an exact UNDO — after a merge it restores
+   * only the rows that were moved. A chunk that fails reports what
+   * landed (`complete: false`, D8).
+   */
+  static async relabelSetupTracked(
+    exerciseName: string,
+    oldLabel: string | null,
+    newLabel: string | null,
+  ): Promise<RepositoryResult<TrackedRelabelResult>> {
+    return workoutRepository.relabelSetupTracked(
+      exerciseName,
+      oldLabel,
+      newLabel,
+      WorkoutService.rowLabelResolver(exerciseName),
+    );
+  }
+
+  /**
+   * Write `setup_label` back BY ROW ID for the lifter's own rows (D5):
+   * the restore behind an UNDO. Plain is written as '' (never NULL).
+   * Returns how many rows were restored.
+   */
+  static async restoreSetupLabels(
+    rows: ReadonlyArray<RelabelRowSnapshot>,
+  ): Promise<RepositoryResult<number>> {
+    return workoutRepository.restoreSetupLabels(rows);
   }
 
   /** Recent sessions for the home dashboard (headers only). */
