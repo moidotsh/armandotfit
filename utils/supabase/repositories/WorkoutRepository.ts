@@ -940,23 +940,31 @@ export class WorkoutRepository
    * scope every by-id write is cut to. RLS already enforces this; the
    * explicit read keeps the restore from ever naming a row the lifter
    * does not own (D5) and bounds the write to what was read.
+   *
+   * Sent in request-sized batches (`RELABEL_CHUNK_SIZE = 100`, matching
+   * the writes) so a bulk restore never exceeds the gateway URL limit on
+   * `.in('id', ...)`, with each batch's response paged as before (D0).
    */
   private async selectOwnedRowIds(ids: string[], userId: string): Promise<string[]> {
     const owned: string[] = [];
+    const batchSize = WorkoutRepository.RELABEL_CHUNK_SIZE;
     const pageSize = WorkoutRepository.RELABEL_PAGE_SIZE;
-    for (let page = 0; page < WorkoutRepository.MAX_RELABEL_PAGES; page++) {
-      const from = page * pageSize;
-      const { data, error } = await supabase
-        .from(WorkoutRepository.LOGGED_EXERCISES)
-        .select('id, sessions!inner(user_id)')
-        .in('id', ids)
-        .eq('sessions.user_id', userId)
-        .order('id')
-        .range(from, from + pageSize - 1);
-      if (error) throw error;
-      const rows = (data as Array<{ id: string }> | null) ?? [];
-      owned.push(...rows.map((r) => r.id));
-      if (rows.length < pageSize) break;
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const batch = ids.slice(i, i + batchSize);
+      for (let page = 0; page < WorkoutRepository.MAX_RELABEL_PAGES; page++) {
+        const from = page * pageSize;
+        const { data, error } = await supabase
+          .from(WorkoutRepository.LOGGED_EXERCISES)
+          .select('id, sessions!inner(user_id)')
+          .in('id', batch)
+          .eq('sessions.user_id', userId)
+          .order('id')
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = (data as Array<{ id: string }> | null) ?? [];
+        owned.push(...rows.map((r) => r.id));
+        if (rows.length < pageSize) break;
+      }
     }
     return owned;
   }

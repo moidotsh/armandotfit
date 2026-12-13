@@ -36,6 +36,7 @@ let updates: Array<{ payload: { setup_label: string }; ids: string[] }>;
 /** Ids whose chunk write should fail (D8). */
 let failOnIds: Set<string>;
 let selectCalls: Array<{ from: number; to: number }>;
+let idFilterBatches: string[][];
 
 function row(
   id: string,
@@ -61,6 +62,7 @@ const PAGE = 500;
 
 function installSupabase() {
   selectCalls = [];
+  idFilterBatches = [];
   vi.spyOn(supabase.auth, 'getUser').mockResolvedValue({
     data: { user: { id: 'user-1' } as never },
     error: null,
@@ -110,6 +112,9 @@ function installSupabase() {
           },
           then(resolve: (v: unknown) => void) {
             selectCalls.push({ from: state.from, to: state.to });
+            if (state.inCol === 'id' && state.ids !== null) {
+              idFilterBatches.push(state.ids);
+            }
             const mine = table.filter((r) => {
               if (r.owner !== 'user-1') return false;
               if (state.ids === null) return true;
@@ -393,6 +398,27 @@ describe('D5 — restoreSetupLabels writes back BY ROW ID, touching only the row
     const undo = await WorkoutService.restoreSetupLabels(rows);
     expect(undo).toEqual({ success: true, data: 250 });
     expect(updates.map((u) => u.ids.length)).toEqual([100, 100, 50]);
+  });
+
+  it('D0 — batches the ownership read for 1,050 ids into 11 requests of at most 100 ids each and returns all 1,050 owned ids', async () => {
+    for (let i = 0; i < 1050; i++) table.push(row(`r-${i}`, 'new'));
+    const rows: RelabelRowSnapshot[] = Array.from({ length: 1050 }, (_, i) => ({
+      id: `r-${i}`,
+      previousLabel: 'old',
+    }));
+    updates = [];
+    idFilterBatches = [];
+
+    const undo = await WorkoutService.restoreSetupLabels(rows);
+
+    expect(undo).toEqual({ success: true, data: 1050 });
+    expect(idFilterBatches).toHaveLength(11);
+    expect(idFilterBatches.every((batch) => batch.length <= 100)).toBe(true);
+    expect(idFilterBatches.map((batch) => batch.length)).toEqual([
+      100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 50,
+    ]);
+    expect(table.every((r) => r.setup_label === 'old')).toBe(true);
+    expect(updates).toHaveLength(11);
   });
 });
 
