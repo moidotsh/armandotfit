@@ -1,28 +1,38 @@
 // app/settings.tsx
 // THE PANEL — the interval's colophon (docs/architecture/
 // interval-thesis.md §8): "This is how it's set." No nameplate, no
-// email kicker, no info panel, no section chrome — the current theme
-// IS the statement (restating with every pick); the preference rows
-// keep their ink-invert selection; the rest-day measure keeps its
-// struck marks; install/version ride as single rows; Sign Out is the
-// page's one verb.
+// email kicker, no info panel, no section chrome.
+//
+// THE TIMETABLE SETTINGS (the redesign, run d11): the current theme
+// IS the statement (the plain word "Light", "Dark" or "Auto" at the
+// hero rank, restating with every pick). Every choice is a ruled
+// segment — theme, deload week, program, units — or a framed cell
+// (the rest-day initials): 44 tall, a 1px frame and dividers, the
+// chosen cell a red field. Every section opens with its label in
+// label caps, muted, 24 above; every field writes on the kit's rule
+// field (a text button beside it in the label style, ink); a message
+// or an error prints in red under its field. Lists are ruled rows 56
+// tall (body weight, the furniture, your setups); install/version
+// ride as single ruled rows; the setup sheet is the kit's square
+// sheet (rename on a rule, merge as ruled rows, the confirm a
+// plate); and "Sign out" is the page's one verb, a full-width plate.
+// Stored values, handlers, testIDs and routes are untouched.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Check } from '@tamagui/lucide-icons-2';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Check, X } from '@tamagui/lucide-icons-2';
 import {
-  MobileActionFooter,
   MobileInput,
   MobilePrimaryButton,
   MobileSheet,
 } from '../components/MobilePremium';
-import { BoardShell } from '../components/composed';
+import { BoardShell, RegisterLine } from '../components/composed';
 import { useAuth, useAppTheme, type ColorSchemePreference } from '../context';
 import { navigateToPremiumShowcase, replaceWithLogin, safeGoBack } from '../navigation';
 import { useProfile, useUpdateProfile, usePwaPrompt, useSessionHistory } from '../hooks';
 import { useAuthStore } from '../stores';
-import { DAY_OF_WEEK_LABELS, BLOCK_GAP, INTERVAL, theme,
-  PRESS_DIP
+import { DAY_OF_WEEK_LABELS, INTERVAL, theme,
+  PRESS_DIP, PRESS_DIP_PLATE
 } from '../constants';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
@@ -234,10 +244,15 @@ export function formatSettingsMergeSentence(
   return `Every lift logged as "${oldName}" will count as "${targetName}" from now on.`;
 }
 
+// The theme's plain words. The stored keys stay the context's own:
+// `light` is the light theme, `dark` the dark theme, `system` follows
+// the device (context/ThemeContext.tsx: ColorSchemePreference). Only
+// the printed word changes — the statement above and the segment's
+// cells both read this map.
 const PREFERENCE_LABELS: Record<ColorSchemePreference, string> = {
-  light: 'Card',
-  dark: 'Board',
-  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+  system: 'Auto',
 };
 
 const PREFERENCE_ORDER: ColorSchemePreference[] = ['light', 'dark', 'system'];
@@ -346,8 +361,11 @@ export default function SettingsScreen() {
 
   // THE TRAINING PARTNER — the couples link. Enter each other's
   // partner code in Settings; the couple page gains its live section.
+  // A failed connect prints under the field (red on paper), never a
+  // toast — the message belongs to the line that caused it.
   const [partnerCode, setPartnerCode] = useState('');
   const [partnerConnecting, setPartnerConnecting] = useState(false);
+  const [partnerMessage, setPartnerMessage] = useState<string | null>(null);
   const myCodeQuery = useQuery({
     queryKey: queryKeys.partner.myCode(),
     queryFn: async () => {
@@ -373,9 +391,10 @@ export default function SettingsScreen() {
     setPartnerConnecting(false);
     if (r.success) {
       setPartnerCode('');
+      setPartnerMessage(null);
       queryClient.invalidateQueries({ queryKey: queryKeys.partner.all });
     } else {
-      showToast('error', r.error?.message ?? 'Connection failed');
+      setPartnerMessage(r.error?.message ?? 'Connection failed');
     }
   };
   const handleDisconnectPartner = async () => {
@@ -400,7 +419,12 @@ export default function SettingsScreen() {
   const [mergeTarget, setMergeTarget] = useState<SettingsMergeTarget | null>(null);
   const [relabelBusy, setRelabelBusy] = useState(false);
   const [setupNote, setSetupNote] = useState<{ text: string; isError: boolean } | null>(null);
-  const [sheetError, setSheetError] = useState<string | null>(null);
+  // The sheet's one error, placed under the control that raised it
+  // (the rename field or the merge confirm).
+  const [sheetError, setSheetError] = useState<{
+    text: string;
+    where: 'rename' | 'merge';
+  } | null>(null);
 
   const openSetupSheet = useCallback(
     (group: SettingsSetupGroup, row: SettingsSetupRow) => {
@@ -455,7 +479,7 @@ export default function SettingsScreen() {
           const message = result.error.message
             ? `Could not update "${oldDisplay}": ${result.error.message}`
             : `Could not update "${oldDisplay}". Please try again.`;
-          setSheetError(message);
+          setSheetError({ text: message, where: mode });
           setSetupNote({ text: message, isError: true });
           return;
         }
@@ -482,7 +506,7 @@ export default function SettingsScreen() {
       } catch (e) {
         logger.warn('mutations', 'relabel setup failed:', e);
         const message = `Could not update "${oldDisplay}". Please try again.`;
-        setSheetError(message);
+        setSheetError({ text: message, where: mode });
         setSetupNote({ text: message, isError: true });
       } finally {
         setRelabelBusy(false);
@@ -511,6 +535,11 @@ export default function SettingsScreen() {
     );
   }, [activeSetup, mergeTarget, runRelabel]);
 
+  // The Log plate's disabled state — exactly the tile's old rule: a
+  // write in flight, or nothing typed.
+  const logDisabled = loggingWeight || !weightInput.trim();
+  const connectDisabled = partnerConnecting || !partnerCode.trim();
+
   return (
     <BoardShell
       surface="analytics"
@@ -519,96 +548,54 @@ export default function SettingsScreen() {
       contentContainerStyle={styles.bodyContent}
     >
       {/* THE STATEMENT — how it's set, restating with every pick. */}
-      <View>
-        <Text style={[styles.statement, { color: colors.text }]}>
-          {PREFERENCE_LABELS[preference]}
-        </Text>
+      <Text style={[styles.statement, { color: colors.text }]}>
+        {PREFERENCE_LABELS[preference]}
+      </Text>
+
+      {/* THEME — the statement's own control: the light theme, the
+          dark theme, or the device's choice. */}
+      <View style={styles.themeBlock}>
+        <Segment
+          label="Theme"
+          value={preference}
+          onChange={setPreference}
+          cells={PREFERENCE_ORDER.map((pref) => ({
+            value: pref,
+            label: PREFERENCE_LABELS[pref],
+            accessibilityLabel: `Theme ${PREFERENCE_LABELS[pref]}`,
+            testID: `theme-tile-${pref}`,
+          }))}
+        />
       </View>
 
-      {/* The theme measure — three tiles, inversion is selection
-          (the same pick vocabulary as the funnel's day rail). */}
+      {/* THE DELOAD WEEK — one honest toggle; a persisted UI flag.
+          While on, the Floor's TARGET rests at the Rx low end and the
+          earned-load suggestion is off (the program never changes). */}
       <View style={styles.block}>
-        <View style={styles.unitRow}>
-          {PREFERENCE_ORDER.map((pref) => {
-            const isActive = preference === pref;
-            return (
-              <Pressable
-                key={pref}
-                onPress={() => setPreference(pref)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel={`Theme ${PREFERENCE_LABELS[pref]}`}
-                style={({ pressed }) => [
-                  styles.unitTile,
-                  {
-                    backgroundColor: isActive ? colors.text : colors.glass.inputBackground,
-                  },
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`theme-tile-${pref}`}
-              >
-                <Text
-                  style={[
-                    styles.unitTileLabel,
-                    { color: isActive ? colors.background : colors.text },
-                  ]}
-                >
-                  {pref === 'light' ? 'CARD' : pref === 'dark' ? 'BOARD' : 'SYSTEM'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      {/* THE DELOAD WEEK — one honest toggle; inversion is
-          selection (the same pick vocabulary as everything). */}
-      <View style={styles.block}>
-        <View style={styles.unitRow}>
-          <Text style={[styles.unitInlineLabel, { color: colors.textMuted }]}>
-            DELOAD WEEK
-          </Text>
-          {([false, true] as const).map((v) => {
-            const isActive = deload === v;
-            return (
-              <Pressable
-                key={String(v)}
-                onPress={() => setDeload(v)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel={`Deload week ${v ? 'on' : 'off'}`}
-                style={({ pressed }) => [
-                  styles.unitTile,
-                  {
-                    backgroundColor: isActive ? colors.text : colors.glass.inputBackground,
-                  },
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`deload-tile-${v ? 'on' : 'off'}`}
-              >
-                <Text
-                  style={[
-                    styles.unitTileLabel,
-                    { color: isActive ? colors.background : colors.text },
-                  ]}
-                >
-                  {v ? 'ON' : 'OFF'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Deload week</Text>
+        <Segment
+          label="Deload week"
+          value={deload}
+          onChange={setDeload}
+          cells={([false, true] as const).map((v) => ({
+            value: v,
+            label: v ? 'On' : 'Off',
+            accessibilityLabel: `Deload week ${v ? 'on' : 'off'}`,
+            testID: `deload-tile-${v ? 'on' : 'off'}`,
+          }))}
+        />
       </View>
 
       {/* THE TRAINING PARTNER — the couples link. One partner at a
-          time; enter their code, they enter yours. */}
+          time; enter their code, they enter yours. Linked: the
+          partner's line and a text button. Not linked: the rule field
+          with Connect at the right end of the same line; a failed
+          connect prints its message under the field. */}
       <View style={styles.block}>
-        <Text style={[styles.whisper, { color: colors.textMuted }]}>
-          TRAINING PARTNER
-        </Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Training partner</Text>
         {partnerQuery.data ? (
-          <View style={{ gap: 8, marginTop: 8 }}>
-            <Text style={[styles.unitTileLabel, { color: colors.text }]}>
+          <View style={[styles.ruledRow, { borderBottomColor: colors.border }]}>
+            <Text style={[styles.rowText, { color: colors.text }]}>
               {partnerQuery.data.partnerDisplayName || 'Connected'}
             </Text>
             <Pressable
@@ -616,262 +603,219 @@ export default function SettingsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Disconnect training partner"
               style={({ pressed }) => [
-                styles.unitTile,
-                { backgroundColor: colors.glass.inputBackground },
+                styles.textButton,
                 pressed ? { opacity: PRESS_DIP } : null,
               ]}
               testID="partner-disconnect"
             >
-              <Text style={[styles.unitTileLabel, { color: colors.text }]}>
-                DISCONNECT
+              <Text style={[styles.textButtonWord, { color: colors.text }]}>
+                Disconnect
               </Text>
             </Pressable>
           </View>
         ) : (
-          <View style={{ gap: 8, marginTop: 8 }}>
+          <View>
             {myCodeQuery.data ? (
-              <Text style={[styles.unitTileLabel, { color: colors.text }]}>
+              <Text style={[styles.note, { color: colors.textSecondary }]}>
                 Your code: {myCodeQuery.data}
               </Text>
             ) : null}
-            <TextInput
-              value={partnerCode}
-              onChangeText={setPartnerCode}
-              placeholder="Enter their partner code"
-              placeholderTextColor={colors.textMuted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[
-                styles.unitTile,
-                {
-                  backgroundColor: colors.glass.inputBackground,
-                  color: colors.text,
-                  paddingHorizontal: 16,
-                },
-              ]}
-              testID="partner-code-input"
-            />
-            <Pressable
-              onPress={handleConnectPartner}
-              accessibilityRole="button"
-              accessibilityLabel="Connect training partner"
-              disabled={partnerConnecting || !partnerCode.trim()}
-              style={({ pressed }) => [
-                styles.unitTile,
-                {
-                  backgroundColor: partnerCode.trim()
-                    ? colors.text
-                    : colors.glass.inputBackground,
-                },
-                pressed ? { opacity: PRESS_DIP } : null,
-              ]}
-              testID="partner-connect"
-            >
-              <Text
-                style={[
-                  styles.unitTileLabel,
-                  {
-                    color: partnerCode.trim()
-                      ? colors.background
-                      : colors.text,
-                  },
+            <View style={styles.fieldLine}>
+              <MobileInput
+                label=""
+                value={partnerCode}
+                onChangeText={(text) => {
+                  setPartnerCode(text);
+                  if (partnerMessage) setPartnerMessage(null);
+                }}
+                placeholder="Their partner code"
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[styles.bareField, styles.fieldFlush, styles.fieldGrow]}
+                testID="partner-code-input"
+              />
+              <Pressable
+                onPress={handleConnectPartner}
+                accessibilityRole="button"
+                accessibilityLabel="Connect training partner"
+                disabled={connectDisabled}
+                style={({ pressed }) => [
+                  styles.textButton,
+                  styles.lineButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
                 ]}
+                testID="partner-connect"
               >
-                {partnerConnecting ? 'CONNECTING…' : 'CONNECT'}
+                <Text
+                  style={[
+                    styles.textButtonWord,
+                    { color: connectDisabled ? colors.textMuted : colors.text },
+                  ]}
+                >
+                  {partnerConnecting ? 'Connecting…' : 'Connect'}
+                </Text>
+              </Pressable>
+            </View>
+            {partnerMessage ? (
+              <Text style={[styles.fieldError, { color: colors.brandText }]}>
+                {partnerMessage}
               </Text>
-            </Pressable>
+            ) : null}
           </View>
         )}
       </View>
 
-      {/* THE PROGRAM EDITION — which split the app trains. Two-tile
-          inversion, the same grammar as the archetype measure. */}
+      {/* THE PROGRAM EDITION — which split the app trains. */}
       <View style={styles.block}>
-        <Text style={[styles.whisper, { color: colors.textMuted }]}>
-          PROGRAM EDITION
-        </Text>
-        <View style={styles.unitRow}>
-          {(['upper', 'lower'] as const).map((ed) => {
-            const isActive = programEdition === ed;
-            return (
-              <Pressable
-                key={ed}
-                onPress={() => setSplitPreference({ edition: ed })}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel={ed === 'upper' ? 'Upper focus program' : 'Lower focus program'}
-                style={({ pressed }) => [
-                  styles.unitTile,
-                  {
-                    backgroundColor: isActive ? colors.text : colors.glass.inputBackground,
-                  },
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`edition-tile-${ed}`}
-              >
-                <Text
-                  style={[
-                    styles.unitTileLabel,
-                    { color: isActive ? colors.background : colors.text },
-                  ]}
-                >
-                  {ed === 'upper' ? 'UPPER FOCUS' : 'LOWER FOCUS'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Program</Text>
+        <Segment
+          label="Program"
+          value={programEdition}
+          onChange={(ed) => setSplitPreference({ edition: ed })}
+          cells={[
+            {
+              value: 'upper' as const,
+              label: 'Upper focus',
+              accessibilityLabel: 'Upper focus program',
+              testID: 'edition-tile-upper',
+            },
+            {
+              value: 'lower' as const,
+              label: 'Lower focus',
+              accessibilityLabel: 'Lower focus program',
+              testID: 'edition-tile-lower',
+            },
+          ]}
+        />
       </View>
 
       {/* BODY WEIGHT — the weigh-in log + recent history. Storage in
-          kilograms; display converts via the unit preference below. */}
+          kilograms; display converts via the unit preference below.
+          Ruled rows: the date left, the figure and its unit right, the
+          delete cross at the row's right edge; the log line under. */}
       <View style={styles.block}>
-        <Text style={[styles.whisper, { color: colors.textMuted }]}>
-          BODY WEIGHT
-        </Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Body weight</Text>
         {weightHistoryQuery.data && weightHistoryQuery.data.length > 0 ? (
-          <View style={{ gap: 4, marginTop: 8 }}>
-            {weightHistoryQuery.data.slice(0, 5).map((entry) => (
-              <View
-                key={entry.id}
-                style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-              >
-                <Text
-                  style={[
-                    styles.unitTileLabel,
-                    { color: colors.text, fontWeight: '400' },
-                  ]}
+          <View style={[styles.register, { borderTopColor: colors.text }]}>
+            {weightHistoryQuery.data.slice(0, 5).map((entry) => {
+              const recordedAt = new Date(entry.recordedAt);
+              return (
+                <View
+                  key={entry.id}
+                  style={[styles.ruledRow, { borderBottomColor: colors.border }]}
                 >
-                  {new Date(entry.recordedAt).toLocaleDateString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                  })}
-                </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Text style={[styles.unitTileLabel, { color: colors.text }]}>
+                  <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>
+                    {recordedAt.toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </Text>
+                  <Text style={[styles.rowFigure, { color: colors.text }]}>
                     {weightUnit === 'lb'
-                      ? `${Math.round(entry.weightKg * 2.20462)} lb`
-                      : `${entry.weightKg} kg`}
+                      ? `${Math.round(entry.weightKg * 2.20462)}`
+                      : `${entry.weightKg}`}
+                    {/* The unit rides inside the figure, a ledger rank
+                        lighter than the number it qualifies. */}
+                    <Text style={[styles.rowFigureUnit, { color: colors.text }]}>
+                      {` ${weightUnit}`}
+                    </Text>
                   </Text>
                   <Pressable
                     onPress={() => void handleDeleteWeight(entry.id)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Delete weight entry from ${new Date(entry.recordedAt).toLocaleDateString()}`}
+                    accessibilityLabel={`Delete weight entry from ${recordedAt.toLocaleDateString()}`}
                     style={({ pressed }) => [
-                      { paddingHorizontal: 8, paddingVertical: 4, minHeight: 44, justifyContent: 'center' },
+                      styles.iconButton,
                       pressed ? { opacity: PRESS_DIP } : null,
                     ]}
                     testID={`weight-delete-${entry.id}`}
                   >
-                    <Text style={[styles.unitTileLabel, { color: colors.textMuted }]}>
-                      ×
-                    </Text>
+                    <X size={16} color={colors.textMuted} />
                   </Pressable>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
         ) : null}
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-          <TextInput
+        <View style={styles.fieldLine}>
+          <MobileInput
+            label=""
             value={weightInput}
             onChangeText={setWeightInput}
             placeholder={weightUnit === 'lb' ? 'Enter lb' : 'Enter kg'}
-            placeholderTextColor={colors.textMuted}
             keyboardType="numeric"
-            style={[
-              styles.unitTile,
-              {
-                backgroundColor: colors.glass.inputBackground,
-                color: colors.text,
-                paddingHorizontal: 16,
-                flex: 1,
-              },
-            ]}
+            style={[styles.bareField, styles.fieldFlush, styles.fieldGrow]}
             testID="weight-input"
           />
+          {/* The Log plate — the kit's ink plate at the row measure
+              (44 tall, 96 wide). Composed here, not MobilePrimaryButton:
+              the kit's plate takes no accessibility label, and this one
+              keeps "Log body weight". */}
           <Pressable
-            onPress={handleLogWeight}
+            onPress={() => void handleLogWeight()}
             accessibilityRole="button"
             accessibilityLabel="Log body weight"
-            disabled={loggingWeight || !weightInput.trim()}
+            accessibilityState={{ disabled: logDisabled }}
+            disabled={logDisabled}
             style={({ pressed }) => [
-              styles.unitTile,
+              styles.logPlate,
               {
-                backgroundColor: weightInput.trim()
-                  ? colors.text
-                  : colors.glass.inputBackground,
-                paddingHorizontal: 20,
+                backgroundColor: logDisabled
+                  ? colors.buttonBackgroundDisabled
+                  : colors.buttonBackground,
               },
-              pressed ? { opacity: PRESS_DIP } : null,
+              pressed && !logDisabled ? { opacity: PRESS_DIP_PLATE } : null,
             ]}
             testID="weight-log"
           >
             <Text
               style={[
-                styles.unitTileLabel,
-                {
-                  color: weightInput.trim() ? colors.background : colors.text,
-                },
+                styles.logPlateWord,
+                { color: logDisabled ? colors.text : colors.textOnBrand },
               ]}
             >
-              {loggingWeight ? '…' : 'LOG'}
+              {loggingWeight ? '…' : 'Log'}
             </Text>
           </Pressable>
         </View>
       </View>
 
       {/* THE WEIGHT UNIT — the display conversion (storage stays
-          kilograms; every read converts). Inversion is selection. */}
+          kilograms; every read converts). */}
       <View style={styles.block}>
-        <View style={styles.unitRow}>
-          <Text style={[styles.unitInlineLabel, { color: colors.textMuted }]}>
-            WEIGHT UNIT
-          </Text>
-          {(['kg', 'lb'] as WeightUnit[]).map((u) => {
-            const isActive = weightUnit === u;
-            return (
-              <Pressable
-                key={u}
-                onPress={() => {
-                  if (isActive) return;
-                  updateProfile.mutate({ weightUnit: u }, {
-                    onError: (err) => {
-                      logger.warn('mutations', 'weight-unit update failed:', err.message);
-                    },
-                  });
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel={`Weights in ${u === 'kg' ? 'kilograms' : 'pounds'}`}
-                style={({ pressed }) => [
-                  styles.unitTile,
-                  {
-                    backgroundColor: isActive ? colors.text : colors.glass.inputBackground,
-                  },
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`unit-tile-${u}`}
-              >
-                <Text
-                  style={[
-                    styles.unitTileLabel,
-                    { color: isActive ? colors.background : colors.text },
-                  ]}
-                >
-                  {u.toUpperCase()}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Units</Text>
+        <Segment
+          label="Units"
+          value={weightUnit}
+          onChange={(u) => {
+            if (u === weightUnit) return;
+            updateProfile.mutate({ weightUnit: u }, {
+              onError: (err) => {
+                logger.warn('mutations', 'weight-unit update failed:', err.message);
+              },
+            });
+          }}
+          cells={[
+            {
+              value: 'kg' as WeightUnit,
+              label: 'Kilograms',
+              accessibilityLabel: 'Weights in kilograms',
+              testID: 'unit-tile-kg',
+            },
+            {
+              value: 'lb' as WeightUnit,
+              label: 'Pounds',
+              accessibilityLabel: 'Weights in pounds',
+              testID: 'unit-tile-lb',
+            },
+          ]}
+        />
       </View>
 
-      {/* Rest days — the seven-mark measure; a rest day is struck. */}
+      {/* Rest days — the seven-cell measure: a rest day is an ink
+          field, the others are framed initials. */}
       <View style={styles.block}>
-        <Text style={[styles.whisper, { color: colors.textMuted }]}>
-          REST DAYS
-        </Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Rest days</Text>
         <View style={styles.restDayRow}>
           {DAY_OF_WEEK_LABELS.map((d) => {
             const isRest = restDayIds.includes(String(d.id));
@@ -883,23 +827,22 @@ export default function SettingsScreen() {
                 accessibilityState={{ checked: isRest, disabled: !profileReady }}
                 accessibilityLabel={`${d.label} rest day`}
                 style={({ pressed }) => [
-                  styles.restDayTile,
+                  styles.restDayCell,
                   {
-                    backgroundColor: isRest ? colors.text : colors.glass.inputBackground,
-                    opacity: pressed ? PRESS_DIP : 1,
+                    backgroundColor: isRest ? colors.text : 'transparent',
+                    borderColor: colors.border,
                   },
+                  pressed ? { opacity: PRESS_DIP } : null,
                 ]}
                 testID={`rest-day-${d.id}`}
               >
                 <Text
                   style={[
-                    styles.restDayLabel,
+                    styles.restDayLetter,
                     { color: isRest ? colors.background : colors.text },
                   ]}
                 >
-                  {/* Furniture prints caps — the same grammar as the
-                      picker's day rail (Su → SU). */}
-                  {d.label.slice(0, 2).toUpperCase()}
+                  {d.label.slice(0, 1)}
                 </Text>
               </Pressable>
             );
@@ -907,8 +850,10 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      {pwaPrompt.shouldShow ? (
-        <View style={styles.block}>
+      {/* THE FURNITURE — install, version (and the design system on
+          dev surfaces): ruled rows, label left, value right. */}
+      <View style={styles.block}>
+        {pwaPrompt.shouldShow ? (
           <ColophonRow
             label="Install app"
             value="How?"
@@ -922,19 +867,27 @@ export default function SettingsScreen() {
               pwaPrompt.dismiss();
             }}
           />
-        </View>
-      ) : null}
+        ) : null}
+        {devSurfaces ? (
+          <ColophonRow
+            label="Design system"
+            value="View"
+            onPress={navigateToPremiumShowcase}
+          />
+        ) : null}
+        <ColophonRow label="Version" value="0.1.0" />
+      </View>
 
-      {/* YOUR SETUPS (D1–D5) — grouped by movement, tap to rename or merge. */}
+      {/* YOUR SETUPS (D1–D5) — grouped by movement, ruled rows; tap to
+          rename or merge. */}
       <View style={styles.block} testID="settings-your-setups">
-        <Text style={[styles.whisper, { color: colors.textMuted }]}>
-          YOUR SETUPS
-        </Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Your setups</Text>
         {setupNote ? (
           <Text
             style={[
-              styles.inlineNote,
-              { color: setupNote.isError ? colors.status.error : colors.textMuted },
+              styles.note,
+              styles.noteSpaced,
+              { color: setupNote.isError ? colors.brandText : colors.textSecondary },
             ]}
             testID="settings-setups-note"
           >
@@ -945,41 +898,39 @@ export default function SettingsScreen() {
           <View style={styles.setupGroups}>
             {setupGroups.map((group, groupIdx) => (
               <View key={group.exerciseName} style={styles.setupGroup}>
-                <Text
-                  style={[styles.setupMovement, { color: colors.textSecondary }]}
-                >
+                <Text style={[styles.note, { color: colors.textSecondary }]}>
                   {group.exerciseName}
                 </Text>
-                {group.setups.map((row, rowIdx) => (
-                  <Pressable
-                    key={row.key}
-                    onPress={() => openSetupSheet(group, row)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${group.exerciseName}, ${row.displayLabel}, ${row.metaLine}`}
-                    style={({ pressed }) => [
-                      styles.setupRow,
-                      pressed ? { opacity: PRESS_DIP } : null,
-                    ]}
-                    testID={`settings-setup-row-${groupIdx}-${rowIdx}`}
-                  >
-                    <Text style={[styles.setupRowLabel, { color: colors.text }]}>
-                      {row.displayLabel}
-                    </Text>
-                    <Text style={[styles.colophonValue, { color: colors.textMuted }]}>
-                      {row.metaLine}
-                    </Text>
-                  </Pressable>
-                ))}
+                <View style={[styles.register, { borderTopColor: colors.text }]}>
+                  {group.setups.map((row, rowIdx) => (
+                    <View
+                      key={row.key}
+                      style={[styles.setupRow, { borderBottomColor: colors.border }]}
+                    >
+                      <RegisterLine
+                        label={row.displayLabel}
+                        sublabel={row.metaLine}
+                        onPress={() => openSetupSheet(group, row)}
+                        accessibilityLabel={`${group.exerciseName}, ${row.displayLabel}, ${row.metaLine}`}
+                        testID={`settings-setup-row-${groupIdx}-${rowIdx}`}
+                      />
+                    </View>
+                  ))}
+                </View>
               </View>
             ))}
           </View>
         ) : (
-          <Text style={[styles.inlineNote, { color: colors.textMuted }]}>
+          <Text style={[styles.note, { color: colors.textSecondary }]}>
             No named setups yet.
           </Text>
         )}
       </View>
 
+      {/* THE SETUP SHEET — the kit's square sheet: the movement is the
+          title, the rename field writes on a rule, the merge options
+          are ruled rows, the confirm is a plate, and the error prints
+          in red under the control that raised it. */}
       <MobileSheet
         open={activeSetup != null}
         onOpenChange={(nextOpen) => {
@@ -987,33 +938,30 @@ export default function SettingsScreen() {
             closeSetupSheet();
           }
         }}
+        title={activeSetup?.row.exerciseName}
         showHandle={false}
-        showCloseButton={false}
         testID="settings-setup-sheet"
       >
         {activeSetup ? (
           <ScrollView
-            style={[styles.sheetPlate, { backgroundColor: colors.card }]}
+            style={styles.sheetScroll}
             contentContainerStyle={styles.sheetContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.sheetHead}>
-              <Text style={[styles.whisper, { color: colors.textMuted }]}>
-                SETUP
-              </Text>
-              <Text style={[styles.setupRowLabel, { color: colors.text }]}>
-                {activeSetup.row.exerciseName}
-              </Text>
-              <Text style={[styles.inlineNote, { color: colors.textMuted }]}>
-                {joinFacts([activeSetup.row.displayLabel, activeSetup.row.metaLine])}
-              </Text>
-            </View>
+            {/* The row's own line under the heading: the setup and its
+                last fact. */}
+            <Text style={[styles.note, { color: colors.textMuted }]}>
+              {joinFacts([activeSetup.row.displayLabel, activeSetup.row.metaLine])}
+            </Text>
 
             {/* Rename (D3) */}
             <View style={styles.sheetSection}>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Rename setup
+              </Text>
               <MobileInput
-                label="Rename setup"
+                label=""
                 value={renameDraft}
                 onChangeText={(text) => {
                   setRenameDraft(text);
@@ -1023,24 +971,34 @@ export default function SettingsScreen() {
                 maxLength={MAX_SETUP_LABEL_LENGTH}
                 placeholder="e.g. dual pulley"
                 editable={!relabelBusy}
+                style={styles.bareField}
                 testID="settings-rename-input"
               />
+              {sheetError?.where === 'rename' ? (
+                <Text
+                  style={[styles.fieldError, { color: colors.brandText }]}
+                  testID="settings-sheet-error"
+                >
+                  {sheetError.text}
+                </Text>
+              ) : null}
               <MobilePrimaryButton
                 onPress={() => void handleConfirmRename()}
                 disabled={!canRename || relabelBusy}
                 testID="settings-rename-confirm"
+                style={styles.plate}
               >
-                {relabelBusy && !mergeTarget ? 'SAVING…' : 'RENAME'}
+                {relabelBusy && !mergeTarget ? 'Saving…' : 'Rename'}
               </MobilePrimaryButton>
             </View>
 
             {/* Merge into another setup (D4) */}
             {mergeTargets.length > 0 ? (
               <View style={styles.sheetSection}>
-                <Text style={[styles.whisper, { color: colors.textMuted }]}>
-                  MERGE INTO ANOTHER SETUP
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Merge into another setup
                 </Text>
-                <View style={styles.mergeList}>
+                <View style={[styles.register, { borderTopColor: colors.text }]}>
                   {mergeTargets.map((target, idx) => {
                     const isSelected = mergeTarget?.key === target.key;
                     return (
@@ -1058,24 +1016,21 @@ export default function SettingsScreen() {
                         }}
                         accessibilityLabel={`Merge into ${target.displayLabel}`}
                         style={({ pressed }) => [
-                          styles.mergeOption,
-                          {
-                            backgroundColor: isSelected
-                              ? colors.text
-                              : colors.glass.inputBackground,
-                          },
+                          styles.mergeRow,
+                          { borderBottomColor: colors.border },
                           pressed && !relabelBusy ? { opacity: PRESS_DIP } : null,
                         ]}
                         testID={`settings-merge-option-${idx}`}
                       >
                         <Text
                           style={[
-                            styles.mergeOptionLabel,
-                            { color: isSelected ? colors.background : colors.text },
+                            styles.mergeRowLabel,
+                            { color: isSelected ? colors.brandText : colors.text },
                           ]}
                         >
                           {target.displayLabel}
                         </Text>
+                        {isSelected ? <Check size={16} color={colors.text} /> : null}
                       </Pressable>
                     );
                   })}
@@ -1083,7 +1038,7 @@ export default function SettingsScreen() {
                 {mergeTarget ? (
                   <View style={styles.mergeConfirmBlock}>
                     <Text
-                      style={[styles.inlineNote, { color: colors.text }]}
+                      style={[styles.mergeSentence, { color: colors.text }]}
                       testID="settings-merge-sentence"
                     >
                       {formatSettingsMergeSentence(
@@ -1096,49 +1051,110 @@ export default function SettingsScreen() {
                       disabled={relabelBusy}
                       testID="settings-merge-confirm"
                     >
-                      {relabelBusy ? 'MERGING…' : 'MERGE SETUPS'}
+                      {relabelBusy ? 'Merging…' : 'Merge setups'}
                     </MobilePrimaryButton>
                   </View>
                 ) : null}
+                {sheetError?.where === 'merge' ? (
+                  <Text
+                    style={[styles.fieldError, { color: colors.brandText }]}
+                    testID="settings-sheet-error"
+                  >
+                    {sheetError.text}
+                  </Text>
+                ) : null}
               </View>
-            ) : null}
-
-            {sheetError ? (
-              <Text
-                style={[styles.inlineNote, { color: colors.status.error }]}
-                testID="settings-sheet-error"
-              >
-                {sheetError}
-              </Text>
             ) : null}
           </ScrollView>
         ) : null}
       </MobileSheet>
 
+      {/* THE VERB — the page's one plate: Sign out, full width, under
+          the signed-in line. */}
       <View style={styles.block}>
-        {devSurfaces ? (
-          <ColophonRow
-            label="Design system"
-            value="View"
-            onPress={navigateToPremiumShowcase}
-          />
-        ) : null}
-        <ColophonRow label="Version" value="0.1.0" />
-      </View>
-
-      <View style={styles.block}>
-        <Text style={[styles.signedInAs, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text style={[styles.note, styles.noteSpaced, { color: colors.textMuted }]} numberOfLines={1}>
           {`signed in as ${session?.email ?? '—'}`}
         </Text>
-        <MobileActionFooter>
-          <MobilePrimaryButton onPress={() => void signOut()}>SIGN OUT</MobilePrimaryButton>
-        </MobileActionFooter>
+        <MobilePrimaryButton onPress={() => void signOut()} style={styles.plate}>
+          Sign out
+        </MobilePrimaryButton>
       </View>
     </BoardShell>
   );
 }
 
-/** One colophon row: label at row scale, value whispering right. */
+/** One cell of a ruled segment: its value, its word, and the IDs it
+ *  carried as a tile. */
+interface SegmentCell<T> {
+  value: T;
+  label: string;
+  accessibilityLabel: string;
+  testID: string;
+}
+
+/**
+ * A ruled segment at the Settings measure — the kit's control look (44
+ * tall, a 1px frame and dividers, the chosen cell a red field) with
+ * each cell's testID landing on its own pressable: the kit's
+ * SegmentedControl takes one testID for the whole track, and these
+ * cells were tiles with their own. Radio semantics as before.
+ */
+function Segment<T>({
+  label,
+  cells,
+  value,
+  onChange,
+}: {
+  label: string;
+  cells: readonly SegmentCell<T>[];
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={[styles.segmentTrack, { borderColor: colors.border }]}
+    >
+      {cells.map((cell, index) => {
+        const active = cell.value === value;
+        return (
+          <Pressable
+            key={cell.testID}
+            onPress={() => onChange(cell.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={cell.accessibilityLabel}
+            style={({ pressed }) => [
+              styles.segmentCell,
+              {
+                backgroundColor: active ? colors.brand : 'transparent',
+                borderLeftWidth: index > 0 ? 1 : 0,
+                borderLeftColor: colors.border,
+              },
+              pressed ? { opacity: PRESS_DIP_PLATE } : null,
+            ]}
+            testID={cell.testID}
+          >
+            <Text
+              style={[
+                styles.segmentLabel,
+                { color: active ? colors.textOnBrand : colors.text },
+              ]}
+              numberOfLines={1}
+            >
+              {cell.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** One furniture row: the label in the label style at the left, the
+ *  value at the right, a hairline below. */
 function ColophonRow({
   label,
   value,
@@ -1151,23 +1167,24 @@ function ColophonRow({
   const { colors } = useAppTheme();
   const body = (
     <>
-      <Text style={[styles.colophonLabel, { color: colors.text }]} numberOfLines={1}>
+      <Text style={[styles.rowLabel, { color: colors.textMuted }]} numberOfLines={1}>
         {label}
       </Text>
-      <Text style={[styles.colophonValue, { color: colors.textMuted }]} numberOfLines={1}>
+      <Text style={[styles.rowValue, { color: colors.text }]} numberOfLines={1}>
         {value}
       </Text>
     </>
   );
+  const row = [styles.ruledRow, { borderBottomColor: colors.border }];
   if (!onPress) {
-    return <View style={styles.colophonRow}>{body}</View>;
+    return <View style={row}>{body}</View>;
   }
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.colophonRow, pressed ? { opacity: PRESS_DIP } : null]}
+      style={({ pressed }) => [row, pressed ? { opacity: PRESS_DIP } : null]}
     >
       {body}
     </Pressable>
@@ -1178,130 +1195,207 @@ const styles = StyleSheet.create({
   bodyContent: {
     paddingHorizontal: 20,
     paddingTop: 0,
-    paddingBottom: 140,
+    paddingBottom: 32,
   },
-  // The colophon's rows are minor sections — they carry the 24 half-
-  // rhythm, not the 32 block gap, so the one verb stays reachable at
-  // SE (the 490px law).
+  // THE RHYTHM: a section label sits 24 above its control (the block
+  // gap) and 8 above the control itself; the theme segment follows its
+  // statement at 16.
+  themeBlock: {
+    marginTop: 16,
+  },
   block: {
     marginTop: 24,
   },
   statement: {
-    ...INTERVAL.statement,
+    ...theme.typography.mobileHero,
   },
-  // The unit measure's inline label — the printed word beside its
-  // tiles, on one line.
-  unitInlineLabel: {
-    ...INTERVAL.whisper,
-    marginRight: 8,
-  },
-  whisper: {
-    ...INTERVAL.whisper,
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
     marginBottom: 8,
   },
-  // The tile MEASURE (theme, weight unit) — inversion is selection.
-  unitRow: {
+  // THE SEGMENT — 44 tall, a 1px frame and dividers, the chosen cell a
+  // red field (the kit's control look).
+  segmentTrack: {
     flexDirection: 'row',
-    gap: 4,
-  },
-  unitTile: {
-    flex: 1,
+    alignItems: 'stretch',
     height: 44,
-    borderRadius: theme.shapes.tile,
+    borderWidth: 1,
+  },
+  segmentCell: {
+    flex: 1,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 8,
   },
-  unitTileLabel: {
-    ...theme.typography.mobileTag,
-    letterSpacing: 0.8,
+  segmentLabel: {
+    ...theme.typography.mobileLedger,
+    fontWeight: '600',
   },
-  // The rest-day MEASURE — seven marks; a rest day is a struck mark
-  // (selection is ink inversion, never brand). Square-cut, agate
-  // letters.
+  // THE REST-DAY CELLS — seven framed initials, 44 tall; a rest day is
+  // an ink field.
   restDayRow: {
     flexDirection: 'row',
-    gap: 4,
+    gap: 2,
   },
-  restDayTile: {
+  restDayCell: {
     flex: 1,
     height: 44,
-    borderRadius: theme.shapes.tile,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  restDayLabel: {
-    ...theme.typography.mobileTag,
+  restDayLetter: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
-  signedInAs: {
+  // RULED ROWS — 56 tall, a hairline below; a register opens on a 2px
+  // ink rule.
+  register: {
+    borderTopWidth: 2,
+  },
+  ruledRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderBottomWidth: 1,
+  },
+  rowLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    flex: 1,
+  },
+  rowText: {
+    ...theme.typography.mobileItemTitle,
+    flex: 1,
+  },
+  rowValue: {
+    ...theme.typography.mobileItemTitle,
+  },
+  rowMeta: {
+    ...theme.typography.mobileMeta,
+    flex: 1,
+  },
+  rowFigure: {
+    ...theme.typography.mobileFigure,
+    // THE FIGURE NEVER TRUNCATES.
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  rowFigureUnit: {
     ...theme.typography.mobileLedger,
   },
-  inlineNote: {
-    ...theme.typography.mobileLedger,
-    minHeight: 20,
+  // The delete cross: a 44 by 44 pressable flush at the row's right edge.
+  iconButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // THE TEXT BUTTON — the label style in ink, 44 tall.
+  textButton: {
+    height: 44,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+  },
+  textButtonWord: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  // THE FIELD LINE — the kit's rule field with its control at the
+  // right end of the same line, both sitting on the rule; 8 under
+  // whatever stands above it (the rows, a note).
+  fieldLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    marginTop: 8,
+  },
+  // A bare rule field: the page prints the label, so the kit's own
+  // label row goes empty (it collapses on web) and its gap is dropped.
+  bareField: {
+    gap: 0,
+  },
+  fieldFlush: {
+    marginBottom: 0,
+  },
+  fieldGrow: {
+    flex: 1,
+  },
+  // A 44 control against the field's 54 box rides 10 down to sit on
+  // the rule.
+  lineButton: {
+    marginBottom: 10,
+  },
+  fieldError: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+    marginTop: 8,
+  },
+  note: {
+    ...theme.typography.mobileMeta,
+  },
+  // A note that stands above a block of its own (the setups note, the
+  // signed-in line over the plate).
+  noteSpaced: {
+    marginBottom: 8,
+  },
+  // THE LOG PLATE — the kit's ink plate at the row measure: at least
+  // 96 wide, 44 tall, the compact label.
+  logPlate: {
+    minWidth: 96,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  logPlateWord: {
+    ...theme.typography.mobileAction,
+    fontSize: theme.typography.mobileEyebrow.fontSize,
+    lineHeight: theme.typography.mobileEyebrow.lineHeight,
   },
   setupGroups: {
     gap: 12,
   },
   setupGroup: {
-    gap: 2,
-  },
-  setupMovement: {
-    ...theme.typography.mobileLedger,
-    marginTop: 4,
-    marginBottom: 2,
+    gap: 8,
   },
   setupRow: {
-    minHeight: 48,
-    paddingVertical: 6,
-    justifyContent: 'center',
-    gap: 2,
+    minHeight: 56,
+    borderBottomWidth: 1,
   },
-  setupRowLabel: {
-    ...theme.typography.mobileItemTitle,
-  },
-  sheetPlate: {
+  sheetScroll: {
     maxHeight: 560,
   },
   sheetContent: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 24,
-    gap: 16,
-  },
-  sheetHead: {
-    gap: 4,
+    paddingBottom: 4,
+    gap: 24,
   },
   sheetSection: {
-    gap: 8,
+    gap: 12,
   },
-  mergeList: {
-    gap: 4,
-  },
-  mergeOption: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: theme.shapes.tile,
-    justifyContent: 'center',
-  },
-  mergeOptionLabel: {
-    ...theme.typography.mobileItemTitle,
-  },
-  mergeConfirmBlock: {
-    gap: 10,
-    marginTop: 4,
-  },
-  colophonRow: {
-    minHeight: 48,
+  mergeRow: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    borderBottomWidth: 1,
   },
-  colophonLabel: {
+  mergeRowLabel: {
     ...theme.typography.mobileItemTitle,
     flex: 1,
   },
-  colophonValue: {
-    ...theme.typography.mobileLedger,
+  mergeSentence: {
+    ...theme.typography.mobileBody,
+  },
+  mergeConfirmBlock: {
+    gap: 12,
+  },
+  plate: {
+    height: 56,
+    width: '100%',
   },
 });

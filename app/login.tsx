@@ -1,25 +1,30 @@
 // app/login.tsx
-// Email + password login. Wires AuthService.signIn via useAuth.
+// Email + password sign-in. Wires AuthService.signIn via useAuth.
 // On success, the central AuthGuard in app/_layout.tsx routes to
 // home — no per-screen redirect effect needed.
 //
-// THE GATE, WELCOME SIDE: the statement greets ("Welcome back.") and
-// the verb carries the action; the MODE TOGGLE rides between them and
-// the form — one tap to registration for the new lifter, no dead end
-// for the returning one (guests funneled here by the logging gates
-// flip straight over). Links are RED INK (red's second job); the
-// verb is the page's heaviest ink; no nameplate rule.
+// THE GATE, WELCOME SIDE (the timetable redesign, run d11): the
+// statement greets ("Welcome back." at the hero rank) with one line
+// under it; the MODE TOGGLE is the kit's ruled segment — "Sign in |
+// Create account" — one tap to registration for the new lifter, no
+// dead end for the returning one (guests funneled here by the logging
+// gates flip straight over); the fields write on the kit's rule
+// fields under label-caps labels, focus and error exactly as the
+// field does them (the rule turns red, the message prints in red
+// under its field); "Forgot password?" is a link in underlined ink
+// at the right under the password field (a link is ink — red is live
+// only); "Continue as guest" is a sentence-case row with its chevron;
+// and the verb is the page's one plate, full width. The masthead
+// folio is the front page's brand line; no nameplate rule.
 
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, Dumbbell } from '@tamagui/lucide-icons-2';
 import {
   MobileAtmosphere,
   MobileInput,
   MobilePrimaryButton,
-  MobileAlert,
   SegmentedControl,
 } from '../components/MobilePremium';
 import { useAuth, useAppTheme } from '../context';
@@ -76,17 +81,17 @@ export default function LoginScreen() {
           Welcome back.
         </Text>
         <Text style={[styles.fact, { color: colors.textMuted }]}>
-          The iron remembers — every set is where you left it.
+          Every set is where you left it.
         </Text>
 
-        {/* THE MODE TOGGLE — registration one tap away; existing users
-            never hunt for their door. */}
+        {/* THE MODE TOGGLE — the kit's ruled segment: registration one
+            tap away; existing users never hunt for their door. */}
         <View style={styles.toggleBlock}>
           <SegmentedControl<string>
             variant="selection"
             segments={[
-              { value: 'login', label: 'SIGN IN' },
-              { value: 'register', label: 'CREATE ACCOUNT' },
+              { value: 'login', label: 'Sign in' },
+              { value: 'register', label: 'Create account' },
             ]}
             value="login"
             onChange={(v) => {
@@ -94,12 +99,20 @@ export default function LoginScreen() {
             }}
             accessibilityLabel="Sign in or create account"
             testID="auth-mode-toggle"
+            style={styles.segment}
           />
         </View>
 
+        {/* THE FIELDS — the kit's rule fields under label-caps labels.
+            The field prints its own label in ink, so it goes bare
+            (`label=""`) and the page prints the muted label above it;
+            on web the empty label row collapses and the field's own
+            gap is the whole distance. A failed sign-in is the
+            password field's error: red rule, red message under it. */}
         <View style={styles.block}>
+          <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Email</Text>
           <MobileInput
-            label="Email"
+            label=""
             value={email}
             onChangeText={setEmail}
             placeholder="you@example.com"
@@ -107,27 +120,27 @@ export default function LoginScreen() {
             autoComplete="email"
             autoCapitalize="none"
           />
-          <View style={{ height: 12 }} />
+          <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Password</Text>
           <MobileInput
-            label="Password"
+            label=""
             value={password}
             onChangeText={setPassword}
             placeholder="••••••••"
             secureTextEntry
             autoComplete="current-password"
+            error={error ?? undefined}
+            style={styles.fieldFlush}
           />
-          <View style={{ height: 4 }} />
           <Pressable
             onPress={navigateToForgotPassword}
             accessibilityRole="link"
             accessibilityLabel="Forgot password"
             style={styles.linkBox}
           >
-            <Text style={[styles.link, { color: colors.brandText }]}>
+            <Text style={[styles.link, { color: colors.text }]}>
               Forgot password?
             </Text>
           </Pressable>
-          {error ? <MobileAlert variant="error" title="Sign-in failed" body={error} /> : null}
         </View>
 
         {/* The guest's door — the app browses open; leave the gate and
@@ -141,21 +154,23 @@ export default function LoginScreen() {
           testID="auth-continue-guest"
         >
           <Text style={[styles.guestWord, { color: colors.textSecondary }]}>
-            CONTINUE AS GUEST
+            Continue as guest
           </Text>
           <ChevronRight size={16} color={colors.textMuted} />
         </Pressable>
       </ScrollView>
-      {/* THE VERB — bare on the ground (no footer plate: a plate in a
-          plate reads as a container in a container; the SafeAreaView's
-          bottom edge is the dock). */}
+      {/* THE VERB — the page's one plate, full width, bare on the
+          ground (no footer plate: a plate in a plate reads as a
+          container in a container; the SafeAreaView's bottom edge is
+          the dock). */}
       <View style={styles.verbDock}>
         <MobilePrimaryButton
           onPress={handleSubmit}
           loading={submitting}
           disabled={!email || !password}
+          style={styles.plate}
         >
-          SIGN IN
+          Sign in
         </MobilePrimaryButton>
       </View>
     </SafeAreaView>
@@ -190,7 +205,7 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   statement: {
-    ...INTERVAL.statement,
+    ...theme.typography.mobileHero,
   },
   fact: {
     ...INTERVAL.fact,
@@ -199,8 +214,23 @@ const styles = StyleSheet.create({
   toggleBlock: {
     ...INTERVAL.block,
   },
+  // The kit's segment at the timetable's control measure: 44 tall.
+  segment: {
+    height: 44,
+  },
   block: {
     ...INTERVAL.block,
+  },
+  // A field's label — label caps in the muted ink; the bare field's
+  // own gap is the distance to the rule.
+  fieldLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  // The last field of a block gives its margin back: the link row
+  // follows directly under the rule.
+  fieldFlush: {
+    marginBottom: 0,
   },
   linkBox: {
     minHeight: 44,
@@ -225,5 +255,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 8,
+  },
+  plate: {
+    height: 56,
+    width: '100%',
   },
 });
