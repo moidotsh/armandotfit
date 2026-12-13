@@ -57,6 +57,7 @@ import {
   resolveLiveSlots,
   programWindows,
   derivePlan,
+  derivePlanWithCurrentBlock,
   applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
@@ -72,6 +73,7 @@ import {
   currentStationIndex,
   type BoardRowItem,
   type LoadBasis,
+  type PlanResult,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
 import { plateOffsetFor } from '../../shared/exercises/plateOffsets';
@@ -589,33 +591,78 @@ export function Floor() {
   const formatDisplayWeight = (kg: number | null): string | null =>
     kg == null ? null : String(roundDisplayWeight(toDisplayWeight(kg, unit)));
 
-  const stationCopy = useMemo(() => {
-    if (!exercise || !plan) return null;
-    return buildStationCopy({
-      setupLabel: exercise.setupLabel,
-      last: plan.last
+  const buildCopyForPlan = (
+    targetPlan: PlanResult,
+    targetExercise: NonNullable<typeof exercise>,
+  ) =>
+    buildStationCopy({
+      setupLabel: targetExercise.setupLabel,
+      last: targetPlan.last
         ? {
-            weightDisplay: formatDisplayWeight(plan.last.weightKg) ?? '-',
-            reps: plan.last.reps,
-            range: plan.last.range,
-            rating: plan.last.rating,
-            at: plan.last.at,
+            weightDisplay: formatDisplayWeight(targetPlan.last.weightKg) ?? '-',
+            reps: targetPlan.last.reps,
+            range: targetPlan.last.range,
+            rating: targetPlan.last.rating,
+            at: targetPlan.last.at,
           }
         : null,
       today: {
-        weightDisplay: formatDisplayWeight(plan.today.weightKg),
-        range: plan.today.range,
-        reason: plan.today.reason,
-        prevRange: plan.today.prevRange,
+        weightDisplay: formatDisplayWeight(targetPlan.today.weightKg),
+        range: targetPlan.today.range,
+        reason: targetPlan.today.reason,
+        prevRange: targetPlan.today.prevRange,
       },
       stepDisplay: String(weightStep(unit)),
       unit,
       targetSets: targetSets > 0 ? targetSets : null,
-      loadBasis: exercise.loadBasis,
+      loadBasis: targetExercise.loadBasis,
       nowMs: Date.now(),
     });
+
+  const stationCopy = useMemo(() => {
+    if (!exercise || !plan) return null;
+    return buildCopyForPlan(plan, exercise);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise?.setupLabel, exercise?.loadBasis, plan, unit, targetSets]);
+
+  // Projected next-session prescription once the station has a rating and
+  // at least one filled set, derived through the one plan ladder.
+  const nextStationCopy = useMemo(() => {
+    if (!exercise || !exercise.rating) return null;
+    const filledSets = exercise.sets.filter(
+      (s) => s.weight != null && s.reps != null,
+    );
+    if (filledSets.length === 0) return null;
+    const projectedRaw = derivePlanWithCurrentBlock({
+      sessions: history,
+      currentBlock: {
+        exerciseName: exercise.exerciseName,
+        setupLabel: exercise.setupLabel,
+        loadBasis: exercise.loadBasis,
+        rating: exercise.rating,
+        sets: filledSets,
+      },
+      exerciseName: exercise.exerciseName,
+      setupLabel: exercise.setupLabel,
+      loadBasis: exercise.loadBasis,
+      originRange,
+      stepKg,
+      deload,
+    });
+    const projected = applyDeloadToPlan(projectedRaw, originRange, deload);
+    if (projected.today.reason === 'first_time') return null;
+    return buildCopyForPlan(projected, exercise);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    history,
+    exercise,
+    originRange[0],
+    originRange[1],
+    stepKg,
+    deload,
+    unit,
+    targetSets,
+  ]);
 
   // All setups for the current movement (feeds SetupSheet).
   const movementSetups = useMemo(
@@ -1388,12 +1435,14 @@ export function Floor() {
 
               {/* THE VERDICT — renders once the station has a logged set:
                   question over three 60px cells (glyph + word); chosen cell
-                  fills red and the plain-word consequence replaces the
-                  question in place. */}
+                  fills red and a ruled Next time line replaces the question
+                  when the plan can project next session (sentence fallback
+                  otherwise). */}
               {exercise.sets.length > 0 ? (
                 <VerdictRow
                   rating={exercise.rating}
                   bodyweight={isBodyweight}
+                  nextCopy={nextStationCopy}
                   onRate={(r) => setDraftExerciseRating(exercise.localId, r)}
                   testID={`stage-rating-${exercise.localId}`}
                 />
