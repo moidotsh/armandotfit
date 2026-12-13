@@ -39,10 +39,12 @@ import { useAuth, useAppTheme, type ColorSchemePreference } from '../context';
 import { navigateToPremiumShowcase, replaceWithLogin, safeGoBack } from '../navigation';
 import { useProfile, useUpdateProfile, usePwaPrompt, useSessionHistory } from '../hooks';
 import {
+  restoreMovedHolders,
   syncHoldersWithRelabel,
   useAuthStore,
   useDeloadStore,
   useSplitPreferenceStore,
+  type MovedHolders,
 } from '../stores';
 import {
   DAY_OF_WEEK_LABELS,
@@ -429,7 +431,10 @@ export default function SettingsScreen() {
     group: SettingsSetupGroup;
     row: SettingsSetupRow;
   } | null>(null);
-  const [lastRelabelOutcome, setLastRelabelOutcome] = useState<SetupRelabelOutcome | null>(null);
+  const [lastRelabel, setLastRelabel] = useState<{
+    outcome: SetupRelabelOutcome;
+    movedHolders: MovedHolders | null;
+  } | null>(null);
   const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
 
   const openSetupSheet = useCallback(
@@ -446,14 +451,15 @@ export default function SettingsScreen() {
 
   const handleSetupRelabeled = useCallback(
     async (outcome: SetupRelabelOutcome) => {
-      if (outcome.result.changed.length > 0) {
-        syncHoldersWithRelabel(
-          outcome.exerciseName,
-          outcome.oldLabel,
-          outcome.targetLabel,
-        );
-      }
-      setLastRelabelOutcome(outcome);
+      const movedHolders: MovedHolders | null =
+        outcome.result.changed.length > 0
+          ? syncHoldersWithRelabel(
+              outcome.exerciseName,
+              outcome.oldLabel,
+              outcome.targetLabel,
+            )
+          : null;
+      setLastRelabel({ outcome, movedHolders });
       setRestoredMessage(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
     },
@@ -462,21 +468,16 @@ export default function SettingsScreen() {
 
   const handleSetupRestored = useCallback(
     async (event: SetupRelabelRestoredEvent) => {
-      const seen = new Set<string | null>();
-      for (const row of event.outcome.result.changed) {
-        if (seen.has(row.previousLabel)) continue;
-        seen.add(row.previousLabel);
-        syncHoldersWithRelabel(
-          event.outcome.exerciseName,
-          event.outcome.targetLabel,
-          row.previousLabel,
-        );
+      const movedHolders =
+        lastRelabel?.outcome === event.outcome ? lastRelabel.movedHolders : null;
+      if (movedHolders) {
+        restoreMovedHolders(movedHolders, event.outcome.oldLabel);
       }
-      setLastRelabelOutcome(null);
+      setLastRelabel(null);
       setRestoredMessage(formatUndoSuccessText(event.displayCount));
       await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
     },
-    [queryClient],
+    [lastRelabel, queryClient],
   );
 
   // The Log plate's disabled state — exactly the tile's old rule: a
@@ -827,7 +828,7 @@ export default function SettingsScreen() {
       <View style={styles.block} testID="settings-your-setups">
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Your setups</Text>
         <SetupRelabelResultLine
-          outcome={lastRelabelOutcome}
+          outcome={lastRelabel?.outcome ?? null}
           restoredMessage={restoredMessage}
           onRestored={handleSetupRestored}
           testID="settings-setups-note"

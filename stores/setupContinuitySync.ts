@@ -14,15 +14,27 @@
 // store instance would close a cycle; the wiring is kept here instead
 // and is React-free (plain module state — no hook, no context).
 //
-// A RESTORE is the same move in reverse: pass the restored label as
-// `newLabel` (null = plain) and the label those rows were carrying as
-// `oldLabel`.
+// A RESTORE puts back ONLY the exact holders moved by the relabel
+// (by draft block localId, pin slot key, and queued entry place),
+// leaving holders that already carried the surviving setup untouched.
 
 import { useWorkoutStore } from './workoutStore';
 import { useProgramOverrideStore } from './programOverrideStore';
-import { sessionSaveQueue } from '../services';
+import { useSplitPreferenceStore } from './splitPreferenceStore';
+import { sessionSaveQueue, type QueuedEntryPlace } from '../services';
+import type { LiveProgram } from '../shared/types';
 
-export interface HolderSyncResult {
+/** Exact identities of the three device-side holders moved by one relabel. */
+export interface MovedHolders {
+  /** Local ids of the draft blocks that moved. */
+  draftBlockIds: string[];
+  /** Slot keys of the pinned program overrides that moved. */
+  pinKeys: string[];
+  /** Places (payloadId + position) of the queued session entries that moved. */
+  queuedEntries: QueuedEntryPlace[];
+}
+
+export interface HolderSyncResult extends MovedHolders {
   /** Draft blocks that took the new label. */
   draftBlocks: number;
   /** Pinned slots that took the new label. */
@@ -32,24 +44,74 @@ export interface HolderSyncResult {
 }
 
 /** Move every holder of `oldLabel` for one movement onto `newLabel`.
- * Runs without a React context — call it after the write lands. */
+ * Runs without a React context — call it after the write lands.
+ * Returns counts and the exact identities that moved so UNDO can put
+ * back only those holders. */
 export function syncHoldersWithRelabel(
   exerciseName: string,
   oldLabel: string | null,
   newLabel: string | null,
 ): HolderSyncResult {
-  const draftBefore = useWorkoutStore.getState().draft;
-  const blocksBefore = draftBefore?.exercises ?? [];
-  useWorkoutStore.getState().relabelDraftSetups(exerciseName, oldLabel, newLabel);
-  const blocksAfter = useWorkoutStore.getState().draft?.exercises ?? [];
-  const draftBlocks = blocksAfter.filter((b, i) => b !== blocksBefore[i]).length;
+  const draftBlockIds = useWorkoutStore
+    .getState()
+    .relabelDraftSetups(exerciseName, oldLabel, newLabel);
 
-  const pinsBefore = useProgramOverrideStore.getState().overrides;
-  useProgramOverrideStore.getState().relabelSetupPins(oldLabel, newLabel);
-  const pinsAfter = useProgramOverrideStore.getState().overrides;
-  const pins = Object.keys(pinsAfter).filter((k) => pinsAfter[k] !== pinsBefore[k]).length;
+  const { edition, liveProgram } = useSplitPreferenceStore.getState();
+  const draftProgram = useWorkoutStore.getState().draft?.program;
+  const extraPrograms: LiveProgram[] = [];
+  if (liveProgram.kind === 'generated') extraPrograms.push(liveProgram);
+  if (draftProgram?.kind === 'generated') extraPrograms.push(draftProgram);
 
-  const queuedSaves = sessionSaveQueue.relabelQueuedSetups(exerciseName, oldLabel, newLabel);
+  const pinKeys = useProgramOverrideStore
+    .getState()
+    .relabelSetupPins(exerciseName, oldLabel, newLabel, {
+      edition,
+      extraPrograms,
+    });
 
-  return { draftBlocks, pins, queuedSaves };
+  const queuedEntries = sessionSaveQueue.relabelQueuedSetups(
+    exerciseName,
+    oldLabel,
+    newLabel,
+  );
+  const queuedSaves = new Set(queuedEntries.map((e) => e.payloadId)).size;
+
+  return {
+    draftBlocks: draftBlockIds.length,
+    pins: pinKeys.length,
+    queuedSaves,
+    draftBlockIds,
+    pinKeys,
+    queuedEntries,
+  };
+}
+
+/** Put back ONLY the exact holders moved by a relabel, each to
+ * `previousLabel` (null = plain). Any holder that no longer exists
+ * (removed draft block, cleared/unpinned override, flushed queued save)
+ * is skipped without error. */
+export function restoreMovedHolders(
+  moved: MovedHolders,
+  previousLabel: string | null,
+): HolderSyncResult {
+  const draftBlockIds = useWorkoutStore
+    .getState()
+    .restoreDraftSetups(moved.draftBlockIds, previousLabel);
+  const pinKeys = useProgramOverrideStore
+    .getState()
+    .restoreSetupPins(moved.pinKeys, previousLabel);
+  const queuedEntries = sessionSaveQueue.restoreQueuedSetups(
+    moved.queuedEntries,
+    previousLabel,
+  );
+  const queuedSaves = new Set(queuedEntries.map((e) => e.payloadId)).size;
+
+  return {
+    draftBlocks: draftBlockIds.length,
+    pins: pinKeys.length,
+    queuedSaves,
+    draftBlockIds,
+    pinKeys,
+    queuedEntries,
+  };
 }

@@ -13,7 +13,11 @@
 // stops the flush and waits for the condition to clear.
 
 import { BaseQueueService } from './base';
-import { relabelQueuedSession } from './setupContinuity';
+import {
+  relabelQueuedSessionWithPositions,
+  restoreQueuedSessionPositions,
+  type QueuedEntryPlace,
+} from './setupContinuity';
 import { WorkoutService } from './workoutService';
 import { logger, type LogContext } from '../utils/logger';
 import type { LogSessionDTO } from '../shared/types';
@@ -66,29 +70,80 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
   }
 
   /**
-   * SETUP CONTINUITY (Run A): every queued payload's entries of one
-   * movement carrying the old setup label take the new one — after a
-   * relabel or a restore — so a save waiting for a connection never
-   * re-inserts the retired setup. Returns how many payloads changed.
+   * SETUP CONTINUITY (Run A / exact holders): every queued payload's
+   * entries of one movement carrying the old setup label take the new
+   * one so a save waiting for a connection never re-inserts the retired
+   * setup. Returns the exact entry places (payloadId + position) that
+   * moved so an UNDO restores only those entries.
    */
   relabelQueuedSetups(
     exerciseName: string,
     oldLabel: string | null,
     newLabel: string | null,
-  ): number {
-    let changed = 0;
+  ): QueuedEntryPlace[] {
+    const moved: QueuedEntryPlace[] = [];
+    let changed = false;
     for (const item of this.getAll()) {
-      const next = relabelQueuedSession(item.dto, exerciseName, oldLabel, newLabel);
-      if (next !== item.dto) {
+      const { dto: next, movedPositions } = relabelQueuedSessionWithPositions(
+        item.dto,
+        exerciseName,
+        oldLabel,
+        newLabel,
+      );
+      if (movedPositions.length > 0 && next !== item.dto) {
         this.queue = this.queue.map((q) => (q.id === item.id ? { ...q, dto: next } : q));
-        changed += 1;
+        for (const position of movedPositions) {
+          moved.push({ payloadId: item.id, position });
+        }
+        changed = true;
       }
     }
-    if (changed > 0) {
+    if (changed) {
       void this.persistQueue();
       this.notify();
     }
-    return changed;
+    return moved;
+  }
+
+  /**
+   * Restore ONLY the queued entries identified by `places` back to
+   * `label` (null = plain). Any payload that already flushed or entry
+   * that no longer exists is skipped without error.
+   */
+  restoreQueuedSetups(
+    places: ReadonlyArray<QueuedEntryPlace>,
+    label: string | null,
+  ): QueuedEntryPlace[] {
+    if (places.length === 0) return [];
+    const byPayload = new Map<string, number[]>();
+    for (const place of places) {
+      const list = byPayload.get(place.payloadId);
+      if (list) list.push(place.position);
+      else byPayload.set(place.payloadId, [place.position]);
+    }
+    const restored: QueuedEntryPlace[] = [];
+    let changed = false;
+    for (const item of this.getAll()) {
+      const positions = byPayload.get(item.id);
+      if (!positions) continue;
+      const { dto: next, restoredPositions } = restoreQueuedSessionPositions(
+        item.dto,
+        positions,
+        label,
+      );
+      if (restoredPositions.length > 0 && next !== item.dto) {
+        this.queue = this.queue.map((q) => (q.id === item.id ? { ...q, dto: next } : q));
+        for (const position of restoredPositions) {
+          restored.push({ payloadId: item.id, position });
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      void this.persistQueue();
+      this.notify();
+    }
+    return restored;
   }
 
   /**

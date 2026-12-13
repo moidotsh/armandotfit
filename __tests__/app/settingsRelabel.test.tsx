@@ -14,11 +14,12 @@ import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, ThemeProvider, ToastProvider } from '../../context';
 import { queryKeys } from '../../lib/react-query';
-import { WorkoutService, sessionSaveQueue } from '../../services';
+import { WorkoutService, sessionSaveQueue, slotKey } from '../../services';
 import {
   useAuthStore,
   useNetworkStore,
   useProgramOverrideStore,
+  useSplitPreferenceStore,
   useWorkoutStore,
 } from '../../stores';
 import { AuthService } from '../../utils/supabase';
@@ -93,6 +94,21 @@ const HISTORY: SessionWithDetails[] = [
   },
 ];
 
+function typeIntoTextInput(element: Element, text: string) {
+  const propsKey = Object.keys(element).find((key) => key.startsWith('__reactProps'));
+  if (!propsKey) {
+    throw new Error('Could not find React props on TextInput element');
+  }
+  const reactProps = (element as unknown as Record<string, Record<string, unknown>>)[propsKey];
+  const onChangeText = reactProps?.onChangeText;
+  if (typeof onChangeText !== 'function') {
+    throw new Error('TextInput element has no onChangeText prop');
+  }
+  act(() => {
+    (onChangeText as (value: string) => void)(text);
+  });
+}
+
 function makeQueryClient(history: SessionWithDetails[] = HISTORY) {
   const qc = new QueryClient({
     defaultOptions: {
@@ -127,6 +143,12 @@ beforeEach(() => {
   useNetworkStore.getState().setOnline();
   useWorkoutStore.getState().resetSession();
   useProgramOverrideStore.setState({ overrides: {} });
+  useSplitPreferenceStore.setState({
+    splitType: 'twoADay',
+    sessionMode: 'am',
+    edition: 'upper',
+    liveProgram: { kind: 'edition', split: 'twoADay' },
+  });
   sessionSaveQueue.reset();
 
   vi.spyOn(AuthService, 'onAuthStateChange').mockReturnValue(() => {});
@@ -149,7 +171,14 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     });
     useAuthStore.getState().setStatus('authenticated');
 
-    // Seed all three holders with 'station 2'.
+    // Seed all three holders with 'station 2', plus pre-existing 'dual pulley'
+    // holders (must survive UNDO untouched), another lift's 'station 2' pin
+    // (must never follow), and an unresolvable pin key (must never move).
+    const latPulldownSlot = slotKey('twoADay', 2, 'pm', 1); // authored Lat Pulldown
+    const latPulldownOneADaySlot = slotKey('oneADay', 2, 'single', 5); // authored Lat Pulldown
+    const otherLiftSlot = slotKey('twoADay', 2, 'am', 3); // authored Tibia Raise
+    const unknownSlot = 'unknown:99:am:1';
+
     useWorkoutStore.setState({
       draft: {
         date: '2026-12-12',
@@ -173,15 +202,30 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
             note: null,
             sets: [],
           },
+          {
+            localId: 'draft-ex-2',
+            exerciseSlug: 'lat-pulldown',
+            exerciseName: 'Lat Pulldown',
+            position: 2,
+            authoredLabel: null,
+            setupLabel: 'dual pulley',
+            loadBasis: 'total',
+            setupTouched: true,
+            targetRx: '3 × 8–10',
+            rating: null,
+            note: null,
+            sets: [],
+          },
         ],
         cardio: [],
       },
     });
     useProgramOverrideStore.setState({
       overrides: {
-        'day2-am-0': {
-          setupLabel: 'station 2',
-        },
+        [latPulldownSlot]: { setupLabel: 'station 2' },
+        [latPulldownOneADaySlot]: { setupLabel: 'dual pulley' },
+        [otherLiftSlot]: { setupLabel: 'station 2' },
+        [unknownSlot]: { setupLabel: 'station 2' },
       },
     });
     sessionSaveQueue.enqueue({
@@ -194,6 +238,13 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
           setupLabel: 'station 2',
           loadBasis: 'total',
           sets: [{ reps: 10, weight: 75 }],
+        },
+        {
+          exerciseName: 'Lat Pulldown',
+          position: 2,
+          setupLabel: 'dual pulley',
+          loadBasis: 'total',
+          sets: [{ reps: 10, weight: 100 }],
         },
       ],
     });
@@ -255,10 +306,15 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
 
     expect(relabelSpy).toHaveBeenCalledWith('Lat Pulldown', 'station 2', 'dual pulley');
 
-    // All three holders now carry "dual pulley".
+    // Moved Lat Pulldown holders now carry "dual pulley"; other lift and unknown pins never moved.
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
-    expect(useProgramOverrideStore.getState().overrides['day2-am-0'].setupLabel).toBe('dual pulley');
+    expect(useWorkoutStore.getState().draft?.exercises[1].setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[latPulldownOneADaySlot].setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[otherLiftSlot].setupLabel).toBe('station 2');
+    expect(useProgramOverrideStore.getState().overrides[unknownSlot].setupLabel).toBe('station 2');
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
 
     // Inline result line shows exact count + UNDO button.
     expect(container.querySelector('[testid="settings-setups-note-text"]')?.textContent).toBe(
@@ -267,17 +323,196 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     const undoBtn = container.querySelector('[testid="settings-setups-note-undo"]')!;
     expect(undoBtn.textContent).toBe('UNDO');
 
-    // Tap inline UNDO -> restores ONLY the moved rows and reverts all three holders.
+    // Tap inline UNDO -> restores ONLY the moved rows and ONLY the moved holders;
+    // holders that already carried "dual pulley" keep "dual pulley".
     await act(async () => {
       fireEvent.click(undoBtn);
     });
 
     expect(restoreSpy).toHaveBeenCalledWith(movedRows);
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('station 2');
-    expect(useProgramOverrideStore.getState().overrides['day2-am-0'].setupLabel).toBe('station 2');
+    expect(useWorkoutStore.getState().draft?.exercises[1].setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('station 2');
+    expect(useProgramOverrideStore.getState().overrides[latPulldownOneADaySlot].setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[otherLiftSlot].setupLabel).toBe('station 2');
+    expect(useProgramOverrideStore.getState().overrides[unknownSlot].setupLabel).toBe('station 2');
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
     expect(container.querySelector('[testid="settings-setups-note"]')?.textContent).toBe(
       'Undid change (2 lifts restored).',
+    );
+  });
+
+  it('rename (no merge) moves its holders and UNDO brings them back through Settings', async () => {
+    vi.spyOn(AuthService, 'restoreSession').mockResolvedValue({
+      userId: 'user-1',
+      email: 'lifter@example.com',
+      accessToken: 'tok',
+      refreshToken: 'ref',
+    });
+    useAuthStore.getState().setStatus('authenticated');
+
+    const latPulldownSlot = slotKey('twoADay', 2, 'pm', 1);
+    useWorkoutStore.setState({
+      draft: {
+        date: '2026-12-12',
+        program: { kind: 'edition', split: 'twoADay' },
+        day: 2,
+        adHoc: false,
+        sessionMode: 'pm',
+        notes: null,
+        exercises: [
+          {
+            localId: 'draft-ex-1',
+            exerciseSlug: 'lat-pulldown',
+            exerciseName: 'Lat Pulldown',
+            position: 1,
+            authoredLabel: null,
+            setupLabel: 'station 2',
+            loadBasis: 'total',
+            setupTouched: true,
+            targetRx: '3 × 8–10',
+            rating: null,
+            note: null,
+            sets: [],
+          },
+        ],
+        cardio: [],
+      },
+    });
+    useProgramOverrideStore.setState({
+      overrides: { [latPulldownSlot]: { setupLabel: 'station 2' } },
+    });
+    sessionSaveQueue.enqueue({
+      startedAt: '2026-12-11T10:00:00.000Z',
+      splitDay: 2,
+      exercises: [
+        {
+          exerciseName: 'Lat Pulldown',
+          position: 1,
+          setupLabel: 'station 2',
+          loadBasis: 'total',
+          sets: [{ reps: 10, weight: 75 }],
+        },
+      ],
+    });
+
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(
+      ok({ total: 1, liftsWithSets: 1 }),
+    );
+    const movedRows = [{ id: 'row-st2-1', previousLabel: 'station 2' }];
+    vi.spyOn(WorkoutService, 'relabelSetupTracked').mockResolvedValue(
+      ok({
+        total: 1,
+        liftsWithSets: 1,
+        changed: movedRows,
+        complete: true,
+        failed: [],
+      }),
+    );
+    const restoreSpy = vi
+      .spyOn(WorkoutService, 'restoreSetupLabels')
+      .mockResolvedValue(ok(1));
+
+    const { container } = renderSettings();
+    await waitFor(() => {
+      expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    const rows = Array.from(container.querySelectorAll('[testid^="settings-setup-row-"]'));
+    const station2Row = rows.find((el) => el.textContent?.includes('station 2'))!;
+    await act(async () => {
+      fireEvent.click(station2Row);
+    });
+
+    const input = container.querySelector('[testid="settings-setup-sheet-rename-input"] textinput')!;
+    typeIntoTextInput(input, 'far column');
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="settings-setup-sheet-rename-confirm"]')!);
+    });
+
+    expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('far column');
+    expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('far column');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('far column');
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="settings-setups-note-undo"]')!);
+    });
+
+    expect(restoreSpy).toHaveBeenCalledWith(movedRows);
+    expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('station 2');
+    expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('station 2');
+  });
+
+  it('a queued save that flushed before UNDO is skipped without error on Settings', async () => {
+    vi.spyOn(AuthService, 'restoreSession').mockResolvedValue({
+      userId: 'user-1',
+      email: 'lifter@example.com',
+      accessToken: 'tok',
+      refreshToken: 'ref',
+    });
+    useAuthStore.getState().setStatus('authenticated');
+
+    const latPulldownSlot = slotKey('twoADay', 2, 'pm', 1);
+    useProgramOverrideStore.setState({
+      overrides: { [latPulldownSlot]: { setupLabel: 'station 2' } },
+    });
+    sessionSaveQueue.enqueue({
+      startedAt: '2026-12-11T10:00:00.000Z',
+      splitDay: 2,
+      exercises: [
+        {
+          exerciseName: 'Lat Pulldown',
+          position: 1,
+          setupLabel: 'station 2',
+          loadBasis: 'total',
+          sets: [{ reps: 10, weight: 75 }],
+        },
+      ],
+    });
+
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(
+      ok({ total: 1, liftsWithSets: 1 }),
+    );
+    const movedRows = [{ id: 'row-st2-1', previousLabel: 'station 2' }];
+    vi.spyOn(WorkoutService, 'relabelSetupTracked').mockResolvedValue(
+      ok({
+        total: 1,
+        liftsWithSets: 1,
+        changed: movedRows,
+        complete: true,
+        failed: [],
+      }),
+    );
+    vi.spyOn(WorkoutService, 'restoreSetupLabels').mockResolvedValue(ok(1));
+
+    const { container } = renderSettings();
+    await waitFor(() => {
+      expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    const rows = Array.from(container.querySelectorAll('[testid^="settings-setup-row-"]'));
+    const station2Row = rows.find((el) => el.textContent?.includes('station 2'))!;
+    await act(async () => {
+      fireEvent.click(station2Row);
+    });
+    fireEvent.click(container.querySelector('[testid="settings-setup-sheet-merge-option-0"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="settings-setup-sheet-merge-confirm"]')!);
+    });
+
+    // Queue flushes before the lifter taps UNDO.
+    sessionSaveQueue.reset();
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="settings-setups-note-undo"]')!);
+    });
+
+    expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.getAll()).toEqual([]);
+    expect(container.querySelector('[testid="settings-setups-note"]')?.textContent).toBe(
+      'Undid change (1 lift restored).',
     );
   });
 

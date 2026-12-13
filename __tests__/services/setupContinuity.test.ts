@@ -8,17 +8,29 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   relabelDraftSetup,
+  relabelDraftSetupWithIds,
   relabelOverrideSetups,
+  relabelOverrideSetupsForExercise,
   relabelQueuedSession,
+  relabelQueuedSessionWithPositions,
+  restoreDraftSetupByIds,
+  restoreOverrideSetupsByKeys,
+  restoreQueuedSessionPositions,
   setupLabelMatches,
   summarizeRelabelCounts,
 } from '../../services/setupContinuity';
-import type { LogSessionDTO, ProgramSlotOverride } from '../../shared/types';
+import { liveSlotKey, resolveLiveSlots, slotKey } from '../../services/programService';
+import { SYSTEM_EXERCISES_BY_SLUG } from '../../shared/exercises';
+import type { LiveProgram, LogSessionDTO, ProgramSlotOverride } from '../../shared/types';
 import type { DraftExercise, DraftSession } from '../../stores/workoutStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useProgramOverrideStore } from '../../stores/programOverrideStore';
+import { useSplitPreferenceStore } from '../../stores/splitPreferenceStore';
 import { sessionSaveQueue } from '../../services/sessionSaveQueue';
-import { syncHoldersWithRelabel } from '../../stores/setupContinuitySync';
+import {
+  restoreMovedHolders,
+  syncHoldersWithRelabel,
+} from '../../stores/setupContinuitySync';
 
 // ── fixtures ──────────────────────────────────────────────────────────
 
@@ -224,12 +236,22 @@ describe('summarizeRelabelCounts — both numbers (D4 / D9)', () => {
   });
 });
 
-// ── the write-through: all three holders, after a relabel and after a restore ──
+// ── the write-through: all three holders, exact identities and lift-scoped pins ──
 
 describe('syncHoldersWithRelabel — the three holders follow together, no React context', () => {
+  const LAT_PULLDOWN_SLOT = slotKey('twoADay', 2, 'pm', 1); // authored Lat Pulldown
+  const SHOULDER_PRESS_SLOT = slotKey('twoADay', 1, 'pm', 3); // authored Shoulder Press
+  const TIBIA_RAISE_SLOT = slotKey('twoADay', 2, 'am', 3); // authored Tibia Raise
+
   beforeEach(() => {
     window.localStorage.clear();
     sessionSaveQueue.reset();
+    useSplitPreferenceStore.setState({
+      splitType: 'twoADay',
+      sessionMode: 'am',
+      edition: 'upper',
+      liveProgram: { kind: 'edition', split: 'twoADay' },
+    });
     useWorkoutStore.setState({
       draft: draft([
         block({ localId: 'a', setupLabel: 'station 2', position: 1 }),
@@ -237,7 +259,7 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
       ]),
     });
     useProgramOverrideStore.setState({
-      overrides: { 'twoADay:2:pm:1': { setupLabel: 'station 2', sets: [4, 4] } },
+      overrides: { [LAT_PULLDOWN_SLOT]: { setupLabel: 'station 2', sets: [4, 4] } },
       selectedSlotKey: null,
     });
     sessionSaveQueue.enqueue(dto([{ setupLabel: 'station 2' }]));
@@ -247,18 +269,31 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     sessionSaveQueue.reset();
     useWorkoutStore.setState({ draft: null });
     useProgramOverrideStore.setState({ overrides: {}, selectedSlotKey: null });
+    useSplitPreferenceStore.setState({
+      splitType: 'twoADay',
+      sessionMode: 'am',
+      edition: 'upper',
+      liveProgram: { kind: 'edition', split: 'twoADay' },
+    });
     window.localStorage.clear();
   });
 
-  it('after a relabel the draft, the pins and the queued save all carry the new label', () => {
+  it('after a relabel the draft, the pins and the queued save all carry the new label and return moved identities', () => {
     const result = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
-    expect(result).toEqual({ draftBlocks: 1, pins: 1, queuedSaves: 1 });
+    expect(result).toEqual({
+      draftBlocks: 1,
+      pins: 1,
+      queuedSaves: 1,
+      draftBlockIds: ['a'],
+      pinKeys: [LAT_PULLDOWN_SLOT],
+      queuedEntries: [{ payloadId: '2027-05-01T10:00:00Z', position: 1 }],
+    });
 
     expect(useWorkoutStore.getState().draft?.exercises.map((e) => e.setupLabel)).toEqual([
       'far column',
       'dual pulley',
     ]);
-    expect(useProgramOverrideStore.getState().overrides['twoADay:2:pm:1']).toEqual({
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]).toEqual({
       setupLabel: 'far column',
       sets: [4, 4],
     });
@@ -266,19 +301,205 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     expect(queued.setupLabel).toBe('far column');
   });
 
-  it('after a RESTORE the same move runs in reverse and the holders go back', () => {
-    syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
-    const back = syncHoldersWithRelabel('Lat Pulldown', 'far column', 'station 2');
-    expect(back).toEqual({ draftBlocks: 1, pins: 1, queuedSaves: 1 });
+  it('after a RESTORE of a rename, restoreMovedHolders puts back the moved holders', () => {
+    const moved = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
+    const back = restoreMovedHolders(moved, 'station 2');
+    expect(back).toEqual({
+      draftBlocks: 1,
+      pins: 1,
+      queuedSaves: 1,
+      draftBlockIds: ['a'],
+      pinKeys: [LAT_PULLDOWN_SLOT],
+      queuedEntries: [{ payloadId: '2027-05-01T10:00:00Z', position: 1 }],
+    });
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('station 2');
-    expect(useProgramOverrideStore.getState().overrides['twoADay:2:pm:1']?.setupLabel).toBe('station 2');
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('station 2');
+  });
+
+  it('after a merge and an UNDO, a pin, draft block, and queued entry that already carried the surviving setup keep it while moved holders go back to the old label', () => {
+    const LAT_PULLDOWN_ONE_A_DAY = slotKey('oneADay', 2, 'single', 5); // authored Lat Pulldown in oneADay
+    useProgramOverrideStore.setState({
+      overrides: {
+        [LAT_PULLDOWN_SLOT]: { setupLabel: 'station 2', sets: [4, 4] },
+        [LAT_PULLDOWN_ONE_A_DAY]: { setupLabel: 'dual pulley' },
+      },
+      selectedSlotKey: null,
+    });
+    sessionSaveQueue.reset();
+    sessionSaveQueue.enqueue(
+      dto([
+        { position: 1, setupLabel: 'station 2' },
+        { position: 2, setupLabel: 'dual pulley' },
+      ]),
+    );
+
+    const moved = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'dual pulley');
+    expect(moved.draftBlockIds).toEqual(['a']);
+    expect(moved.pinKeys).toEqual([LAT_PULLDOWN_SLOT]);
+    expect(moved.queuedEntries).toEqual([{ payloadId: '2027-05-01T10:00:00Z', position: 1 }]);
+
+    // Both blocks/pins/entries now carry 'dual pulley' after the merge.
+    expect(useWorkoutStore.getState().draft?.exercises.map((e) => e.setupLabel)).toEqual([
+      'dual pulley',
+      'dual pulley',
+    ]);
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_ONE_A_DAY]?.setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises.map((e) => e.setupLabel)).toEqual([
+      'dual pulley',
+      'dual pulley',
+    ]);
+
+    // UNDO puts back ONLY what moved; everything that already carried 'dual pulley' keeps it.
+    restoreMovedHolders(moved, 'station 2');
+    expect(useWorkoutStore.getState().draft?.exercises.map((e) => e.setupLabel)).toEqual([
+      'station 2',
+      'dual pulley',
+    ]);
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_ONE_A_DAY]?.setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises.map((e) => e.setupLabel)).toEqual([
+      'station 2',
+      'dual pulley',
+    ]);
+  });
+
+  it('a pin of ANOTHER lift with the same setup name never follows the relabel', () => {
+    useProgramOverrideStore.setState({
+      overrides: {
+        [SHOULDER_PRESS_SLOT]: { setupLabel: 'machine' },
+        [TIBIA_RAISE_SLOT]: { setupLabel: 'machine' },
+      },
+      selectedSlotKey: null,
+    });
+
+    const result = syncHoldersWithRelabel('Shoulder Press', 'machine', 'converging machine');
+    expect(result.pinKeys).toEqual([SHOULDER_PRESS_SLOT]);
+    expect(useProgramOverrideStore.getState().overrides[SHOULDER_PRESS_SLOT]?.setupLabel).toBe(
+      'converging machine',
+    );
+    expect(useProgramOverrideStore.getState().overrides[TIBIA_RAISE_SLOT]?.setupLabel).toBe(
+      'machine',
+    );
+  });
+
+  it('a pin whose lift cannot be told never moves', () => {
+    useProgramOverrideStore.setState({
+      overrides: {
+        'unknown:99:am:1': { setupLabel: 'station 2' },
+        'generated:pushPullLegs:999999:1:single:1': { setupLabel: 'station 2' },
+      },
+      selectedSlotKey: null,
+    });
+
+    const result = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
+    expect(result.pinKeys).toEqual([]);
+    expect(result.pins).toBe(0);
+    expect(useProgramOverrideStore.getState().overrides['unknown:99:am:1']?.setupLabel).toBe(
+      'station 2',
+    );
+    expect(
+      useProgramOverrideStore.getState().overrides['generated:pushPullLegs:999999:1:single:1']
+        ?.setupLabel,
+    ).toBe('station 2');
+  });
+
+  it('a swapped slot pin moves for its swapped lift and NOT for the authored slot lift', () => {
+    useProgramOverrideStore.setState({
+      overrides: {
+        [LAT_PULLDOWN_SLOT]: {
+          slug: 'cable-row',
+          name: 'Cable Row',
+          setupLabel: 'station 2',
+        },
+      },
+      selectedSlotKey: null,
+    });
+
+    const wrongLift = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
+    expect(wrongLift.pinKeys).toEqual([]);
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe(
+      'station 2',
+    );
+
+    const rightLift = syncHoldersWithRelabel('Cable Row', 'station 2', 'far column');
+    expect(rightLift.pinKeys).toEqual([LAT_PULLDOWN_SLOT]);
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe(
+      'far column',
+    );
+  });
+
+  it('starter and active generated program pins resolve to their own lift without parsing keys', () => {
+    const pplLatPulldownKey = liveSlotKey({ kind: 'starter', program: 'ppl' }, 2, 'single', 2);
+    const genProgram: LiveProgram = {
+      kind: 'generated',
+      program: 'pushPullLegs',
+      seed: 4271,
+      edition: 'upper',
+    };
+    const genDay1 = resolveLiveSlots(genProgram, 1, 'single', {});
+    const genFirstSlot = genDay1[0];
+    const genFirstKey = liveSlotKey(genProgram, 1, 'single', genFirstSlot.position ?? 1);
+    const genFirstName = SYSTEM_EXERCISES_BY_SLUG[genFirstSlot.exercise].name;
+
+    useSplitPreferenceStore.setState({ liveProgram: genProgram });
+    useProgramOverrideStore.setState({
+      overrides: {
+        [pplLatPulldownKey]: { setupLabel: 'station 2' },
+        [genFirstKey]: { setupLabel: 'station 2' },
+      },
+      selectedSlotKey: null,
+    });
+
+    const movedStarter = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
+    expect(movedStarter.pinKeys).toEqual([pplLatPulldownKey]);
+    expect(useProgramOverrideStore.getState().overrides[pplLatPulldownKey]?.setupLabel).toBe(
+      'far column',
+    );
+    expect(useProgramOverrideStore.getState().overrides[genFirstKey]?.setupLabel).toBe(
+      'station 2',
+    );
+
+    const movedGen = syncHoldersWithRelabel(genFirstName, 'station 2', 'far column');
+    expect(movedGen.pinKeys).toEqual([genFirstKey]);
+    expect(useProgramOverrideStore.getState().overrides[genFirstKey]?.setupLabel).toBe(
+      'far column',
+    );
+  });
+
+  it('a queued save that flushed and a draft block removed before UNDO are skipped without error', () => {
+    const moved = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'dual pulley');
+    // Simulate queue flush and user removing the draft block before tapping UNDO.
+    sessionSaveQueue.reset();
+    useWorkoutStore.getState().removeExerciseFromDraft('a');
+
+    const back = restoreMovedHolders(moved, 'station 2');
+    expect(back).toEqual({
+      draftBlocks: 0,
+      pins: 1,
+      queuedSaves: 0,
+      draftBlockIds: [],
+      pinKeys: [LAT_PULLDOWN_SLOT],
+      queuedEntries: [],
+    });
+    expect(useWorkoutStore.getState().draft?.exercises.map((e) => e.localId)).toEqual(['b']);
+    expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
+    expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.getAll()).toEqual([]);
   });
 
   it('reports zeros and writes nothing when no holder carries the old label', () => {
     const before = useWorkoutStore.getState().draft;
     const result = syncHoldersWithRelabel('Lat Pulldown', 'no such setup', 'x');
-    expect(result).toEqual({ draftBlocks: 0, pins: 0, queuedSaves: 0 });
+    expect(result).toEqual({
+      draftBlocks: 0,
+      pins: 0,
+      queuedSaves: 0,
+      draftBlockIds: [],
+      pinKeys: [],
+      queuedEntries: [],
+    });
     expect(useWorkoutStore.getState().draft).toBe(before);
   });
 
@@ -286,7 +507,69 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     useWorkoutStore.setState({ draft: null });
     const result = syncHoldersWithRelabel('Lat Pulldown', 'station 2', 'far column');
     expect(result.draftBlocks).toBe(0);
+    expect(result.draftBlockIds).toEqual([]);
     expect(result.pins).toBe(1);
+    expect(result.pinKeys).toEqual([LAT_PULLDOWN_SLOT]);
     expect(useWorkoutStore.getState().draft).toBeNull();
+  });
+
+  it('additive pure helpers return moved identities and restore by identity', () => {
+    const d = draft([
+      block({ localId: 'a', setupLabel: 'station 2', position: 1 }),
+      block({ localId: 'b', setupLabel: 'dual pulley', position: 2 }),
+    ]);
+    const relabeledDraft = relabelDraftSetupWithIds(d, 'Lat Pulldown', 'station 2', 'dual pulley');
+    expect(relabeledDraft.movedLocalIds).toEqual(['a']);
+    const restoredDraft = restoreDraftSetupByIds(
+      relabeledDraft.draft,
+      relabeledDraft.movedLocalIds,
+      'station 2',
+    );
+    expect(restoredDraft.restoredLocalIds).toEqual(['a']);
+    expect(restoredDraft.draft?.exercises.map((e) => e.setupLabel)).toEqual([
+      'station 2',
+      'dual pulley',
+    ]);
+
+    const ovs: Record<string, ProgramSlotOverride> = {
+      [LAT_PULLDOWN_SLOT]: { setupLabel: 'station 2' },
+      [TIBIA_RAISE_SLOT]: { setupLabel: 'station 2' },
+    };
+    const relabeledPins = relabelOverrideSetupsForExercise(
+      ovs,
+      'Lat Pulldown',
+      'station 2',
+      'dual pulley',
+    );
+    expect(relabeledPins.movedKeys).toEqual([LAT_PULLDOWN_SLOT]);
+    const restoredPins = restoreOverrideSetupsByKeys(
+      relabeledPins.overrides,
+      relabeledPins.movedKeys,
+      'station 2',
+    );
+    expect(restoredPins.restoredKeys).toEqual([LAT_PULLDOWN_SLOT]);
+    expect(restoredPins.overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
+
+    const payload = dto([
+      { position: 1, setupLabel: 'station 2' },
+      { position: 2, setupLabel: 'dual pulley' },
+    ]);
+    const relabeledQ = relabelQueuedSessionWithPositions(
+      payload,
+      'Lat Pulldown',
+      'station 2',
+      'dual pulley',
+    );
+    expect(relabeledQ.movedPositions).toEqual([1]);
+    const restoredQ = restoreQueuedSessionPositions(
+      relabeledQ.dto,
+      relabeledQ.movedPositions,
+      'station 2',
+    );
+    expect(restoredQ.restoredPositions).toEqual([1]);
+    expect(restoredQ.dto.exercises.map((e) => e.setupLabel)).toEqual([
+      'station 2',
+      'dual pulley',
+    ]);
   });
 });

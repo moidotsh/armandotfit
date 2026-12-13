@@ -32,7 +32,12 @@ export {
   migrateProgramOverrides,
   type ProgramOverride,
 } from './programOverrideStore';
-export { syncHoldersWithRelabel } from './setupContinuitySync';
+export {
+  syncHoldersWithRelabel,
+  restoreMovedHolders,
+  type HolderSyncResult,
+  type MovedHolders,
+} from './setupContinuitySync';
 
 // THE REST INSTRUMENT (gauge-thesis §7) — the rest countdown's
 // ephemeral deadline + the persisted interval preference.
