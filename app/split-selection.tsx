@@ -1,36 +1,40 @@
 // app/split-selection.tsx
-// THE SELECTOR (docs/architecture/interval-thesis.md §8): "What am I
-// running today?" Three picks in order and GO — the page's one verb.
-// The PICKED day's title is the statement (restating with every pick);
-// one fact line carries the targets and counts outside the halo. The
-// seven-day measure is the second voice: weekday caps + the
-// day-of-program figure in Martian, the picked tile INVERTING to the
-// ink plate — inversion is selection; borders do not survive glare.
-// The plan previews as RULED ROWS: name · air · the prefill
-// weight (the same composition as home's day register — one
-// language).
-//   1. Workout day — a rolling 7-day measure over the live program's
-//      own rotation. Each non-rest day carries its day-of-program
-//      (1..rotation), derived from the user's last logged session via
-//      suggestNextSplitDay. Rest days render muted but stay tappable
-//      for override.
-//   2. Program — edition-live users pick the archetype here (the pick
-//      adopts it as live); a starter or Split Lab board runs as-is: a
-//      read-only RUNNING row points at THE PROGRAM to change it.
-//   3. AM / PM — only for two-window shapes (two-a-day edition, HF
-//      generated board); AM and PM are separate session rows in the
-//      DB, so sessionMode lives on the draft as planning-time context,
-//      not as a column.
+// THE PICKER — THE TIMETABLE's session setup (owner-sanctioned 2026-12-12).
+// Question: "What am I running today?" Three picks in order and the docked
+// plate ("Start session" / "Resume session") — the page's one verb.
 //
-// On confirm, seeds workoutStore with a fresh draft (date, program,
-// day, sessionMode) and navigates to the active session — which
-// auto-hydrates from the program's slots (resolveLiveSlots) locally.
+// The head (BoardHead) states the picked day's title (or "Rest day" on a
+// rest pick) with a wrapping secondary-ink fact line beneath: the target
+// muscles, the picked tile's long date ("Saturday 12 December"), and for
+// two-window shapes the window ("Morning" or "Evening"); on a rest pick
+// the fact is the date alone. The 490px fit and no-ellipsis laws hold —
+// facts wrap rather than truncate, and the primary plate stays docked and
+// visible without scrolling.
+//
+//   1. Workout day — seven equal 44px square tiles in one row with 1px
+//      hairline frames over the live program's own rotation (derived from
+//      the user's last logged session via suggestNextSplitDay). The picked
+//      tile fills red (colors.brand) with textOnBrand; rest tiles tint
+//      (colors.cardAlt) with muted R and stay tappable for override; other
+//      tiles sit on paper with the weekday letter over the day-of-program
+//      number (17/700, brand red on today when unpicked).
+//   2. Program — edition-live users pick "One-a-day" / "Two-a-day" in a
+//      44px segment (adopted on start); a starter or Split Lab board shows
+//      a read-only "Running {program} · change it in the program" row.
+//   3. Window — "Morning" / "Evening" in a 44px segment for two-window
+//      shapes only; separate session rows in the DB, planning-time context
+//      on the draft.
+//
+// Below a "Plan" / "{n} stations · {m} sets" label row and a 2px ink rule,
+// the preview renders 56px ruled RegisterLine rows (name, tabular figure,
+// secondary-ink setup meta under the name). Confirming seeds workoutStore
+// with a fresh draft (date, program, day, sessionMode) and navigates to
+// the active session — which auto-hydrates locally from resolveLiveSlots.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   MobilePrimaryButton,
-  MobileActionFooter,
   SegmentedControl,
 } from '../components/MobilePremium';
 import { BoardShell, BoardHead, RegisterLine } from '../components/composed';
@@ -55,17 +59,15 @@ import {
   resolveLiveSlots,
 } from '../services';
 import {
-  WORKOUT_SPLIT_LIST,
   DAY_OF_WEEK_LABELS,
   getUpcomingWorkoutSlots,
   suggestNextSplitDay,
   MIN_SPLIT_DAY,
-  INTERVAL,
   theme,
   PAGE_GUTTER,
   type SessionMode,
   type UpcomingWorkoutSlot,
-  PRESS_DIP
+  PRESS_DIP,
 } from '../constants';
 import {
   SYSTEM_EXERCISES_BY_SLUG,
@@ -74,7 +76,44 @@ import {
 } from '../shared/exercises';
 import type { LiveProgram, PreferredSplit } from '../shared/types';
 
-const SPLIT_SEGMENTS = WORKOUT_SPLIT_LIST.map((s) => ({ value: s.id, label: s.label }));
+const SPLIT_SEGMENTS = [
+  { value: 'oneADay', label: 'One-a-day' },
+  { value: 'twoADay', label: 'Two-a-day' },
+] as const;
+
+const SESSION_SEGMENTS = [
+  { value: 'am', label: 'Morning' },
+  { value: 'pm', label: 'Evening' },
+] as const;
+
+const WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+function formatLongDate(d: Date): string {
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
 
 export default function SplitSelectionScreen() {
   const { colors } = useAppTheme();
@@ -160,11 +199,6 @@ export default function SplitSelectionScreen() {
     () => (now ? getUpcomingWorkoutSlots(7, restDays, walkStartDay, rotation, now) : []),
     [restDays, walkStartDay, rotation, now],
   );
-  // Today's ISO date — the rail's living position.
-  const todayIso = now ? now.toISOString().slice(0, 10) : null;
-
-  // The board rows' prefills — the shared top-set derivation.
-
   // Selected slot = explicit pick if valid, else first non-rest day in
   // the window. Falls back to slots[0] when every upcoming day is a
   // rest day.
@@ -188,6 +222,16 @@ export default function SplitSelectionScreen() {
     () => resolveLiveSlots(pickProgram, draftDay, session, programOverrides, edition),
     [pickProgram, draftDay, session, programOverrides, edition],
   );
+  // The session's size — station count and programmed set budget.
+  const planSizeLine = useMemo(() => {
+    if (previewSlots.length === 0) return null;
+    const min = previewSlots.reduce((n, s) => n + s.sets[0], 0);
+    const max = previewSlots.reduce((n, s) => n + s.sets[1], 0);
+    return joinFacts([
+      `${previewSlots.length} ${previewSlots.length === 1 ? 'station' : 'stations'}`,
+      min === max ? `${min} ${min === 1 ? 'set' : 'sets'}` : `${min}–${max} sets`,
+    ]);
+  }, [previewSlots]);
   // The preview register's prescriptions — the same per-setup plan
   // derivation as Home and the Floor (one language, stated twice
   // where the pick needs its feedback); unset setups carry the range
@@ -257,235 +301,275 @@ export default function SplitSelectionScreen() {
   const statement = selectedSlot?.isRestDay
     ? 'Rest day'
     : liveDayTitle(pickProgram, draftDay, edition) || `Day ${draftDay}`;
-  // One fact line — what the edition trains. The lift count is NOT
-  // in the line: the plan register below IS the count (four rows say
-  // four), and the dropped segment keeps one wide-mono line inside
-  // the column on SE (the 490px law + the no-ellipsis law together).
-  const fact = targets.length > 0 && !selectedSlot?.isRestDay ? joinFacts(targets) : null;
+  // Fact line beneath the title: muscles · date · window (two-window only);
+  // on a rest pick, the date alone. Wraps freely rather than truncating.
+  const pickedDateLabel = selectedSlot ? formatLongDate(selectedSlot.date) : null;
+  const windowWord = isTwoWindow ? (session === 'am' ? 'Morning' : 'Evening') : null;
+  const factJoined = selectedSlot?.isRestDay
+    ? pickedDateLabel
+    : joinFacts([...targets, pickedDateLabel, windowWord]);
+  const fact = factJoined && factJoined.length > 0 ? factJoined : null;
 
   return (
-    <BoardShell
-      surface="setup"
-      onBack={safeGoBack}
-      testID="funnel-scroll"
-      contentContainerStyle={styles.bodyContent}
-    >
-      {/* THE STATEMENT + fact — restating with every pick. */}
-      <BoardHead statement={statement} statementTestID="funnel-headline" fact={fact} />
-
-      {/* THE MEASURE — seven tiles; weekday caps above the day-of-split
-          figure. The pick inverts to the ink plate. */}
-      <View style={styles.block}>
-        <View style={styles.dayRow} testID="funnel-day-measure">
-          {slots.map((slot) => {
-            const isSelected = selectedSlot?.isoDate === slot.isoDate;
-            const isRest = slot.isRestDay;
-            // TODAY — the living position: the rail walks seven REAL
-            // dates, and today is where you actually stand. Red marks
-            // the live position (the grid's today, the ticker's pulse —
-            // the same job); never on a selected plate (inversion wins).
-            const isToday = slot.isoDate === todayIso;
-            const dowLabel = DAY_OF_WEEK_LABELS[slot.dayOfWeek].label.slice(0, 2).toUpperCase();
-            const numeral = isRest ? 'R' : String(slot.splitDay).padStart(2, '0');
-            // Inversion palette: the plate is the text color, the
-            // content is the board — one swap, both modes.
-            const plateBg = isSelected ? colors.text : isRest ? colors.glass.inputBackground : colors.card;
-            const markColor = isSelected ? colors.background : colors.textMuted;
-            const numeralColor = isSelected
-              ? colors.background
-              : isRest
-                ? colors.textMuted
-                : isToday
-                  ? colors.brandText
-                  : colors.text;
-            return (
-              <Pressable
-                key={slot.isoDate}
-                onPress={() => setSelectedIsoDate(slot.isoDate)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
-                accessibilityLabel={`${dowLabel}, ${isRest ? 'Rest' : `Day ${slot.splitDay}`}`}
-                style={({ pressed }) => [
-                  styles.dayTile,
-                  { backgroundColor: plateBg, borderRadius: theme.shapes.tile },
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`day-tile-${slot.isoDate}`}
-              >
-                <Text style={[styles.dayDow, { color: markColor }]}>{dowLabel}</Text>
-                <Text style={[styles.dayNumeral, { color: numeralColor }]}>
-                  {numeral}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      {/* Archetype + window — the instrument's second row. Both
-          controls ride the standard segmented grammar (the chromeless
-          variant left the unselected options reading as bare labels,
-          not tappables — the sight amendment unifies the affordance
-          voice with settings' measures). The description sentence is
-          DELETED (the upending pass): it explained what the segments,
-          the AM/PM measure, and the preview register already say —
-          and its 26px was the difference between GO inside and
-          outside the SE fold (the 490px law pays by deletion, not by
-          squeeze — the sight amendment's precedent). */}
-      <View style={styles.block}>
-        {isEditionLive ? (
-          <SegmentedControl<string>
-            variant="selection"
-            segments={SPLIT_SEGMENTS}
-            value={splitChoice}
-            onChange={setSplitChoice}
-            accessibilityLabel="Split archetype"
-            testID="split-archetype"
+    <BoardShell surface="setup" onBack={safeGoBack} noScroll>
+      <View style={styles.container}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.bodyContent}
+          showsVerticalScrollIndicator={false}
+          testID="funnel-scroll"
+        >
+          {/* THE HEAD — picked day's title + muscles · date · window fact. */}
+          <BoardHead
+            statement={statement}
+            statementTestID="funnel-headline"
+            fact={fact}
+            factTone="secondary"
           />
-        ) : (
-          // THE RUNNING ROW — read-only: this program was made live in
-          // THE PROGRAM (or the Lab); the selector states it and points
-          // there. Furniture caps + ledger line, never a tappable.
-          <View
-            style={styles.runningRow}
-            testID="split-selection-running"
-            accessibilityLabel={`Running ${liveProgramLabel(liveProgram)} — change it in THE PROGRAM`}
-          >
-            <Text style={styles.runningWord}>RUNNING</Text>
-            <Text
-              style={[styles.runningLabel, { color: colors.textMuted }]}
-              numberOfLines={1}
-            >
-              {`${liveProgramLabel(liveProgram)} — change in THE PROGRAM`}
-            </Text>
-          </View>
-        )}
-        {isTwoWindow ? (
-          <View style={styles.sessionRow}>
-            <SegmentedControl<string>
-              variant="selection"
-              segments={[
-                { value: 'am', label: 'AM' },
-                { value: 'pm', label: 'PM' },
-              ]}
-              value={sessionChoice}
-              onChange={setSessionChoice}
-              accessibilityLabel="Session window"
-              testID="split-session"
-            />
-          </View>
-        ) : null}
-      </View>
 
-      {/* THE PLAN — the preview as ruled rows under the 2px rule:
-          name · air · prefill × rep range. The same composition as
-          home's prescription: one language, stated twice where the
-          pick needs its feedback. */}
-      <View style={styles.block}>
-        {previewSlots.length === 0 ? (
-          <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-            No exercises planned for this day — start anyway and add your own
-            from the library.
-          </Text>
-        ) : (
-          <View style={[styles.previewRegister, { borderTopColor: colors.text }]} testID="funnel-preview-panel">
-            {previewSlots.map((slot, i) => {
-              const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
-              const name = entry?.name ?? slot.exercise;
-              const rx = previewPrescriptions[i];
-              const a11y = [
-                name,
-                rx.setupLabel,
-                rx.figure,
-                rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
-              ]
-                .filter(Boolean)
-                .join(', ');
-              return (
-                <View key={slot.exercise + i} testID={`funnel-row-${i}`}>
-                  <RegisterLine
-                    label={name}
-                    figure={rx.figure}
-                    figureTone={rx.figureMuted ? 'muted' : 'ink'}
-                    accessibilityLabel={a11y}
-                    figureTestID={`funnel-figure-${i}`}
-                  />
-                  {rx.pickerMeta ? (
-                    <Text
-                      style={[styles.stationMeta, { color: colors.textMuted }]}
-                      testID={`funnel-meta-${i}`}
-                    >
-                      {rx.pickerMeta}
+          {/* THE DAY TILES — seven equal 44px tiles in one row, 1px hairline
+              frames, 2px gap. Picked fills brand red, rest tints cardAlt,
+              today marks its number in brand red when unpicked. */}
+          <View style={styles.tilesBlock}>
+            <View style={styles.dayRow} testID="funnel-day-measure">
+              {slots.map((slot) => {
+                const isSelected = selectedSlot?.isoDate === slot.isoDate;
+                const isRest = slot.isRestDay;
+                const isToday = slot.isToday;
+                const dayName = DAY_OF_WEEK_LABELS[slot.dayOfWeek].label;
+                const dowLetter = dayName.slice(0, 1).toUpperCase();
+                const dowA11y = dayName.slice(0, 2).toUpperCase();
+                const numeral = isRest ? 'R' : String(slot.splitDay);
+                const plateBg = isSelected
+                  ? colors.brand
+                  : isRest
+                    ? colors.cardAlt
+                    : colors.background;
+                const markColor = isSelected ? colors.textOnBrand : colors.textMuted;
+                const numeralColor = isSelected
+                  ? colors.textOnBrand
+                  : isRest
+                    ? colors.textMuted
+                    : isToday
+                      ? colors.brand
+                      : colors.text;
+                return (
+                  <Pressable
+                    key={slot.isoDate}
+                    onPress={() => setSelectedIsoDate(slot.isoDate)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={`${dowA11y}, ${isRest ? 'Rest' : `Day ${slot.splitDay}`}`}
+                    style={({ pressed }) => [
+                      styles.dayTile,
+                      {
+                        backgroundColor: plateBg,
+                        borderColor: colors.border,
+                        borderRadius: theme.shapes.tile,
+                      },
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID={`day-tile-${slot.isoDate}`}
+                  >
+                    <Text style={[styles.dayDow, { color: markColor }]}>{dowLetter}</Text>
+                    <Text style={[styles.dayNumeral, { color: numeralColor }]}>
+                      {numeral}
                     </Text>
-                  ) : null}
-                </View>
-              );
-            })}
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        )}
-      </View>
 
-      <View style={styles.block}>
-        <MobileActionFooter>
+          {/* Archetype + window — 44px ruled segments in plain words, or the
+              read-only Running row when a starter or Split Lab board is live. */}
+          <View style={styles.controlsBlock}>
+            {isEditionLive ? (
+              <SegmentedControl<string>
+                variant="selection"
+                segments={SPLIT_SEGMENTS}
+                value={splitChoice}
+                onChange={setSplitChoice}
+                accessibilityLabel="Split archetype"
+                testID="split-archetype"
+                style={styles.segment}
+              />
+            ) : (
+              <View
+                style={styles.runningRow}
+                testID="split-selection-running"
+                accessibilityLabel={joinFacts([
+                  `Running ${liveProgramLabel(liveProgram)}`,
+                  'change it in the program',
+                ])}
+              >
+                <Text style={[styles.runningWord, { color: colors.text }]}>Running</Text>
+                <Text style={[styles.runningLabel, { color: colors.textSecondary }]}>
+                  {joinFacts([liveProgramLabel(liveProgram), 'change it in the program'])}
+                </Text>
+              </View>
+            )}
+            {isTwoWindow ? (
+              <View style={styles.sessionRow}>
+                <SegmentedControl<string>
+                  variant="selection"
+                  segments={SESSION_SEGMENTS}
+                  value={sessionChoice}
+                  onChange={setSessionChoice}
+                  accessibilityLabel="Session window"
+                  testID="split-session"
+                  style={styles.segment}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          {/* THE PLAN — "Plan" / "{n} stations · {m} sets" label row over a
+              2px ink rule, then 56px ruled RegisterLine rows with secondary
+              setup meta under the name. */}
+          <View style={styles.planBlock}>
+            <View style={styles.labelRow}>
+              <Text style={[styles.sectionLabel, { color: colors.text }]}>Plan</Text>
+              {planSizeLine ? (
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  {planSizeLine}
+                </Text>
+              ) : null}
+            </View>
+            {previewSlots.length === 0 ? (
+              <View style={[styles.previewRegister, { borderTopColor: colors.text }]}>
+                <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                  No exercises planned for this day — start anyway and add your own
+                  from the library.
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={[styles.previewRegister, { borderTopColor: colors.text }]}
+                testID="funnel-preview-panel"
+              >
+                {previewSlots.map((slot, i) => {
+                  const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
+                  const name = entry?.name ?? slot.exercise;
+                  const rx = previewPrescriptions[i];
+                  const a11y = [
+                    name,
+                    rx.setupLabel,
+                    rx.figure,
+                    rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ');
+                  return (
+                    <View
+                      key={slot.exercise + i}
+                      testID={`funnel-row-${i}`}
+                      style={[styles.planRow, { borderBottomColor: colors.border }]}
+                    >
+                      <RegisterLine
+                        label={name}
+                        figure={rx.figure}
+                        figureTone={rx.figureMuted ? 'muted' : 'ink'}
+                        accessibilityLabel={a11y}
+                        figureTestID={`funnel-figure-${i}`}
+                      />
+                      {rx.pickerMeta ? (
+                        <Text
+                          style={[styles.stationMeta, { color: colors.textSecondary }]}
+                          testID={`funnel-meta-${i}`}
+                        >
+                          {rx.pickerMeta}
+                        </Text>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        </ScrollView>
+
+        {/* THE DOCK — full-width 56px primary plate under a 2px ink rule. */}
+        <View
+          style={[
+            styles.dock,
+            {
+              backgroundColor: colors.backgroundDeep,
+              borderTopColor: colors.text,
+            },
+          ]}
+        >
           {isSessionActive ? (
             <MobilePrimaryButton
               onPress={replaceWithWorkoutDetail}
               testID="split-selection-start-session"
+              style={styles.plate}
             >
-              RESUME SESSION
+              Resume session
             </MobilePrimaryButton>
           ) : (
             <MobilePrimaryButton
               onPress={handleStart}
               testID="split-selection-start-session"
+              style={styles.plate}
             >
-              GO
+              Start session
             </MobilePrimaryButton>
           )}
-        </MobileActionFooter>
+        </View>
       </View>
     </BoardShell>
   );
 }
 
 const styles = StyleSheet.create({
-  bodyContent: { paddingHorizontal: PAGE_GUTTER, paddingTop: 4, paddingBottom: 40 },
-  block: {
-    ...INTERVAL.block,
+  container: {
+    flex: 1,
   },
-  // The preview register — hairline-ruled (quieter than home's 2px:
-  // here the tile measure is the second voice, the preview is the
-  // third).
-  previewRegister: {
-    // Home's day-register grammar: the plan register wears the
-    // screen's 2px espresso rule (one language, stated twice).
-    borderTopWidth: 2,
+  scroll: {
+    flex: 1,
+  },
+  bodyContent: {
+    paddingHorizontal: PAGE_GUTTER,
     paddingTop: 4,
+    paddingBottom: 20,
+  },
+  tilesBlock: {
+    marginTop: 20,
+  },
+  controlsBlock: {
+    marginTop: 16,
+  },
+  planBlock: {
+    marginTop: 24,
   },
   dayRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 2,
   },
   dayTile: {
     flex: 1,
-    minHeight: 54,
+    height: 44,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    gap: 3,
   },
   dayDow: {
     ...theme.typography.mobileEyebrow,
+    lineHeight: 14,
+    textTransform: 'uppercase',
   },
   dayNumeral: {
     ...theme.typography.mobileFigure,
     fontWeight: '700',
+    lineHeight: 20,
+  },
+  segment: {
+    height: 44,
   },
   sessionRow: {
     marginTop: 8,
   },
-  // The RUNNING row — the non-edition program states itself; no
-  // affordance, one hairline of air before the AM/PM row would sit.
   runningRow: {
     minHeight: 44,
     flexDirection: 'row',
@@ -496,13 +580,46 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileEyebrow,
   },
   runningLabel: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileMeta,
     flex: 1,
   },
-  emptyText: { ...theme.typography.mobileMeta, marginTop: 4 },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 8,
+  },
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  previewRegister: {
+    borderTopWidth: 2,
+  },
+  planRow: {
+    minHeight: 56,
+    justifyContent: 'center',
+    borderBottomWidth: 1,
+    paddingVertical: 6,
+  },
+  emptyText: {
+    ...theme.typography.mobileMeta,
+    paddingVertical: 12,
+  },
   stationMeta: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileMeta,
     marginTop: -6,
     paddingBottom: 4,
+  },
+  dock: {
+    borderTopWidth: 2,
+    paddingHorizontal: PAGE_GUTTER,
+    paddingTop: 12,
+    paddingBottom: 16,
+  },
+  plate: {
+    height: 56,
+    width: '100%',
   },
 });
