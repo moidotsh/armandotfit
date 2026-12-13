@@ -390,6 +390,13 @@ export interface SetupSentenceTextProps {
   testID?: string;
 }
 
+const HUGGING_PUNCTUATION = '.,;:!?';
+
+function startsWithHuggingPunctuation(part: SetupSentencePart | undefined): boolean {
+  if (!part || part.kind !== 'text' || part.value.length === 0) return false;
+  return HUGGING_PUNCTUATION.includes(part.value[0]);
+}
+
 // Joins text and setup-name parts inside one outer Text so the sentence reads
 // as a single paragraph and a tinted name can wrap across a line break.
 export function SetupSentenceText({
@@ -406,11 +413,13 @@ export function SetupSentenceText({
       {parts.map((part, idx) => {
         if (part.kind === 'name') {
           const currentNameIdx = nameIdx++;
+          const hugsNext = startsWithHuggingPunctuation(parts[idx + 1]);
           return (
             <Text
               key={idx}
               style={[
                 styles.setupNameTint,
+                hugsNext ? styles.setupNameTintNoRightPad : null,
                 { backgroundColor: colors.backgroundAlt },
                 Platform.OS === 'web' ? styles.setupNameTintWeb : null,
               ]}
@@ -1004,9 +1013,13 @@ const styles = StyleSheet.create({
   },
   setupNameTint: {
     borderRadius: 0,
-    paddingHorizontal: 5,
+    paddingLeft: 5,
+    paddingRight: 5,
     paddingVertical: 1,
     fontWeight: '600',
+  },
+  setupNameTintNoRightPad: {
+    paddingRight: 0,
   },
   setupNameTintWeb: {
     boxDecorationBreak: 'clone',

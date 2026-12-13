@@ -16,6 +16,7 @@ import { theme } from '../../constants';
 import {
   SetupRelabelResultLine,
   SetupRelabelSheet,
+  SetupSentenceText,
   formatMergeSentence,
   formatMergeWeightGapLine,
   formatRelabelError,
@@ -90,9 +91,12 @@ function assertRenderedSentence(
   expect(nameNodes.map((node) => node.textContent)).toEqual(expectedNames);
   for (const node of nameNodes) {
     const style = flattenedStyle(node);
+    const nextChar = node.nextSibling?.textContent?.[0] ?? '';
+    const expectedRightPad = nextChar !== '' && '.,;:!?'.includes(nextChar) ? 0 : 5;
     expect(style.backgroundColor).toBe(theme.colors.light.backgroundAlt);
     expect(style.borderRadius).toBe(0);
-    expect(style.paddingHorizontal).toBe(5);
+    expect(style.paddingLeft).toBe(5);
+    expect(style.paddingRight).toBe(expectedRightPad);
     expect(style.paddingVertical).toBe(1);
     expect(style.fontWeight).toBe('600');
     expect(style.boxDecorationBreak).toBe('clone');
@@ -804,5 +808,92 @@ describe('SetupRelabelSheet sentence part builders (no quotes, exact name parts)
       'Could not update station 2. Please try again.',
       ['station 2'],
     );
+  });
+});
+
+describe('SetupSentenceText — trailing punctuation right padding', () => {
+  it('removes right padding when a name is followed by a full stop or other punctuation', () => {
+    for (const mark of ['.', ',', ';', ':', '!', '?']) {
+      const { container, unmount } = render(
+        <Wrap>
+          <SetupSentenceText
+            parts={[
+              { kind: 'text', value: 'Merged into ' },
+              { kind: 'name', value: 'dual pulley' },
+              { kind: 'text', value: mark },
+            ]}
+            testID="punct-sentence"
+          />
+        </Wrap>,
+      );
+
+      const sentence = container.querySelector('[testid="punct-sentence"]');
+      expect(sentence?.textContent).toBe(`Merged into dual pulley${mark}`);
+      expect(sentence?.getAttribute('aria-label')).toBe(`Merged into dual pulley${mark}`);
+
+      const nameNode = container.querySelector('[testid="punct-sentence-name-0"]');
+      expect(nameNode?.textContent).toBe('dual pulley');
+      const style = flattenedStyle(nameNode);
+      expect(style.paddingLeft).toBe(5);
+      expect(style.paddingRight).toBe(0);
+      expect(style.paddingVertical).toBe(1);
+      expect(style.backgroundColor).toBe(theme.colors.light.backgroundAlt);
+      expect(style.fontWeight).toBe('600');
+      unmount();
+    }
+  });
+
+  it('keeps right padding of 5 when a name is followed by a space', () => {
+    const { container } = render(
+      <Wrap>
+        <SetupSentenceText
+          parts={formatRenameCollisionWarning('dual pulley', 1)}
+          testID="space-sentence"
+        />
+      </Wrap>,
+    );
+
+    const sentence = container.querySelector('[testid="space-sentence"]');
+    expect(sentence?.textContent).toBe(
+      'dual pulley already exists. This will merge 1 logged lift into dual pulley.',
+    );
+
+    // First name is followed by a space -> keeps paddingRight 5.
+    const firstStyle = flattenedStyle(
+      container.querySelector('[testid="space-sentence-name-0"]'),
+    );
+    expect(firstStyle.paddingLeft).toBe(5);
+    expect(firstStyle.paddingRight).toBe(5);
+
+    // Second name is followed by a full stop -> paddingRight 0.
+    const secondStyle = flattenedStyle(
+      container.querySelector('[testid="space-sentence-name-1"]'),
+    );
+    expect(secondStyle.paddingLeft).toBe(5);
+    expect(secondStyle.paddingRight).toBe(0);
+  });
+
+  it('keeps right padding of 5 when a name is at the end of its sentence with nothing after it', () => {
+    const { container } = render(
+      <Wrap>
+        <SetupSentenceText
+          parts={[
+            { kind: 'text', value: 'Active setup: ' },
+            { kind: 'name', value: 'dual pulley' },
+          ]}
+          testID="end-sentence"
+        />
+      </Wrap>,
+    );
+
+    const sentence = container.querySelector('[testid="end-sentence"]');
+    expect(sentence?.textContent).toBe('Active setup: dual pulley');
+
+    const nameNode = container.querySelector('[testid="end-sentence-name-0"]');
+    expect(nameNode?.textContent).toBe('dual pulley');
+    const style = flattenedStyle(nameNode);
+    expect(style.paddingLeft).toBe(5);
+    expect(style.paddingRight).toBe(5);
+    expect(style.paddingVertical).toBe(1);
   });
 });
