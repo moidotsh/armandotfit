@@ -47,7 +47,14 @@ import {
   MUSCLE_GROUPS,
   PLAIN_SETUP_LABEL,
 } from '../services';
-import { addDays, joinFacts, toDisplayWeight, roundDisplayWeight } from '../utils';
+import {
+  addDays,
+  formatVolumeWeight,
+  joinFacts,
+  roundDisplayWeight,
+  toDisplayWeight,
+  type WeightUnit,
+} from '../utils';
 import { SYSTEM_EXERCISES, MUSCLE_DISPLAY_NAMES } from '../shared/exercises';
 import { BLOCK_GAP, INTERVAL, PAGE_GUTTER, PRESS_DIP, theme } from '../constants';
 import { formatCardioMinutes } from '../shared/exercises/cardio';
@@ -77,7 +84,15 @@ const MONTH_TICKS = [
 
 const CALENDAR_CELL_SIZE = 18;
 const CALENDAR_CELL_GAP = 3;
+const CALENDAR_COLUMN_STRIDE = CALENDAR_CELL_SIZE + CALENDAR_CELL_GAP;
 const CALENDAR_MONTH_ROW_HEIGHT = 18;
+/** Minimum horizontal space (px) reserved for one whole 3-letter uppercase month tick. */
+const CALENDAR_MONTH_TICK_MIN_SPACE = 38;
+/** Reserve width past the final column so a tick over the last column never wraps or clips. */
+const CALENDAR_MONTH_TICK_TAIL_WIDTH = 48;
+const CALENDAR_MIN_TICK_COLUMN_GAP = Math.ceil(
+  CALENDAR_MONTH_TICK_MIN_SPACE / CALENDAR_COLUMN_STRIDE,
+);
 const VOLUME_BAR_MAX_HEIGHT = 84;
 const VOLUME_BAR_MIN_HEIGHT = 4;
 
@@ -158,41 +173,43 @@ export function ShareBars({ slices, testID }: ShareBarsProps) {
 export interface VolumeWeekBar {
   weekStart: string;
   at: number;
-  value: number;
+  volumeKg: number;
 }
 
 export interface WeeklyVolumeBarsProps {
   weeks: readonly VolumeWeekBar[];
-  unit: string;
+  unit: WeightUnit;
   now?: Date;
   testID?: string;
 }
 
-/** Weekly tonnage bars (ink, current week in brand) over a 1px border scale line with min/max figures. */
+/** Weekly tonnage bars (ink, current week in brand) over a 1px border scale line with whole grouped min/max figures. */
 export function WeeklyVolumeBars({ weeks, unit, now, testID }: WeeklyVolumeBarsProps) {
   const { colors } = useAppTheme();
   if (weeks.length < 2) return null;
 
-  const values = weeks.map((w) => w.value);
-  const minVal = Math.min(...values);
-  const maxVal = Math.max(...values);
+  const values = weeks.map((w) => w.volumeKg);
+  const minKg = Math.min(...values);
+  const maxKg = Math.max(...values);
+  const minFormatted = formatVolumeWeight(minKg, unit);
+  const maxFormatted = formatVolumeWeight(maxKg, unit);
   const currentWeekStart = sundayWeekStartISO(now ?? new Date());
 
   return (
     <View
       testID={testID}
       accessibilityRole="image"
-      accessibilityLabel={`Weekly volume bar chart, ${weeks.length} weeks, ${minVal} to ${maxVal} ${unit}`}
+      accessibilityLabel={`Weekly volume bar chart, ${weeks.length} weeks, ${minFormatted} to ${maxFormatted} ${unit}`}
       style={styles.volumeGraphWrap}
     >
       <View style={styles.volumeBarsRow}>
         {weeks.map((w) => {
           const isCurrent = w.weekStart === currentWeekStart;
           const barHeight =
-            maxVal > 0
+            maxKg > 0
               ? Math.max(
                   VOLUME_BAR_MIN_HEIGHT,
-                  Math.round((w.value / maxVal) * VOLUME_BAR_MAX_HEIGHT),
+                  Math.round((w.volumeKg / maxKg) * VOLUME_BAR_MAX_HEIGHT),
                 )
               : VOLUME_BAR_MIN_HEIGHT;
           return (
@@ -215,12 +232,63 @@ export function WeeklyVolumeBars({ weeks, unit, now, testID }: WeeklyVolumeBarsP
         testID="analytics-volume-scale"
       >
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          {`${minVal} ${unit}`}
+          {`${minFormatted} ${unit}`}
         </Text>
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          {`${maxVal} ${unit}`}
+          {`${maxFormatted} ${unit}`}
         </Text>
       </View>
+    </View>
+  );
+}
+
+/** Weekly volume summary row (whole grouped from-to tonnage + percent change) paired with the weekly bar graph. */
+export function WeeklyVolumeSection({
+  weeks,
+  unit,
+  now,
+}: {
+  weeks: readonly VolumeWeekBar[];
+  unit: WeightUnit;
+  now?: Date;
+}) {
+  const { colors } = useAppTheme();
+  if (weeks.length < 2) return null;
+
+  const firstKg = weeks[0].volumeKg;
+  const lastKg = weeks[weeks.length - 1].volumeKg;
+  const firstFormatted = formatVolumeWeight(firstKg, unit);
+  const lastFormatted = formatVolumeWeight(lastKg, unit);
+  const pct = firstKg > 0 ? Math.round(((lastKg - firstKg) / firstKg) * 100) : 0;
+
+  return (
+    <View testID="analytics-volume">
+      <View
+        testID="analytics-volume-row"
+        accessibilityLabel={`Weekly volume: ${firstFormatted} to ${lastFormatted} ${unit} across ${weeks.length} weeks, ${pct >= 0 ? '+' : ''}${pct} percent`}
+        style={styles.liftRow}
+      >
+        <View style={styles.rowLeft}>
+          <Text style={[styles.rowTitle, { color: colors.text }]}>
+            Tonnage
+          </Text>
+          <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>
+            {joinFacts([
+              `${firstFormatted} to ${lastFormatted} ${unit}`,
+              `${weeks.length} weeks`,
+            ])}
+          </Text>
+        </View>
+        <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+          {`${pct >= 0 ? '+' : ''}${pct}%`}
+        </Text>
+      </View>
+      <WeeklyVolumeBars
+        weeks={weeks}
+        unit={unit}
+        now={now}
+        testID="analytics-volume-graph"
+      />
     </View>
   );
 }
@@ -237,11 +305,12 @@ export interface CalendarColumn {
   monthTick: string | null;
 }
 
-/** Build week columns (Sun=0..Sat=6) and three-letter month ticks over each month's first column. */
+/** Build week columns (Sun=0..Sat=6) and three-letter month ticks over each month's first column, keeping the first tick and dropping any later overlapping tick. */
 export function buildCalendarColumns(
   data: readonly DayActivity[],
   startDate: string,
   endDate: string,
+  minTickColumnGap: number = CALENDAR_MIN_TICK_COLUMN_GAP,
 ): CalendarColumn[] {
   const byDate = new Map<string, number>();
   for (const d of data) byDate.set(d.date, d.sessions);
@@ -277,11 +346,25 @@ export function buildCalendarColumns(
     return firstOfMonth ? MONTH_TICKS[firstOfMonth.month] : null;
   });
 
-  // Label column 0 with its opening month unless column 1 already opens the next month.
+  const gap = Math.max(1, minTickColumnGap);
+
+  // Label column 0 with its opening month unless a nearby column already opens the next month.
   if (rawCols.length > 0 && ticks[0] == null) {
     const firstReal = rawCols[0].find((c) => c.n >= 0);
-    if (firstReal && (rawCols.length === 1 || ticks[1] == null)) {
+    const earlyTick = ticks.slice(1, Math.max(2, gap)).some((t) => t != null);
+    if (firstReal && !earlyTick) {
       ticks[0] = MONTH_TICKS[firstReal.month];
+    }
+  }
+
+  // If two ticks would overlap, keep the earlier one and drop the later one.
+  let lastTickCol = -Infinity;
+  for (let i = 0; i < ticks.length; i++) {
+    if (ticks[i] == null) continue;
+    if (i - lastTickCol < gap) {
+      ticks[i] = null;
+    } else {
+      lastTickCol = i;
     }
   }
 
@@ -291,7 +374,7 @@ export function buildCalendarColumns(
   }));
 }
 
-/** Lifetime consistency calendar: weekday rail at left, month ticks over each month's first column, square density cells, 2px brand outline on today. */
+/** Lifetime consistency calendar: weekday rail at left, whole month ticks above each month's first column, square density cells, 2px brand outline on today. */
 export function RegisterGrid({
   data,
   startDate,
@@ -311,6 +394,17 @@ export function RegisterGrid({
     () => buildCalendarColumns(data, startDate, endDate),
     [data, startDate, endDate],
   );
+  const gridWidth =
+    columns.length > 0
+      ? columns.length * CALENDAR_COLUMN_STRIDE - CALENDAR_CELL_GAP
+      : 0;
+  const tickRowWidth =
+    columns.length > 0
+      ? Math.max(
+          gridWidth,
+          (columns.length - 1) * CALENDAR_COLUMN_STRIDE + CALENDAR_MONTH_TICK_TAIL_WIDTH,
+        )
+      : 0;
 
   return (
     <View
@@ -330,58 +424,68 @@ export function RegisterGrid({
         ))}
       </View>
 
-      {/* Week columns with month ticks over each month's first column. */}
+      {/* Week columns with unclamped month ticks sitting above each month's first column. */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.calendarScroll}
         contentContainerStyle={styles.calendarScrollContent}
       >
-        <View style={styles.calendarColumns}>
-          {columns.map((col, ci) => (
-            <View key={ci} style={styles.calendarColumn}>
-              <View style={styles.monthTickSlot}>
-                {col.monthTick ? (
-                  <Text
-                    style={[styles.monthTickLabel, { color: colors.textMuted }]}
-                    numberOfLines={1}
-                  >
-                    {col.monthTick}
-                  </Text>
-                ) : null}
+        <View style={styles.calendarTrack}>
+          <View style={[styles.monthTickRow, { width: tickRowWidth }]}>
+            {columns.map((col, ci) =>
+              col.monthTick ? (
+                <Text
+                  key={`tick-${ci}`}
+                  style={[
+                    styles.monthTickLabel,
+                    {
+                      color: colors.textMuted,
+                      left: ci * CALENDAR_COLUMN_STRIDE,
+                    },
+                  ]}
+                >
+                  {col.monthTick}
+                </Text>
+              ) : null,
+            )}
+          </View>
+          <View style={styles.calendarColumns}>
+            {columns.map((col, ci) => (
+              <View key={ci} style={styles.calendarColumn}>
+                {col.cells.map((cell) => {
+                  if (cell.n === -1) {
+                    return <View key={cell.iso} style={styles.calendarCellEmpty} />;
+                  }
+                  const isToday = cell.iso === todayISO;
+                  const fill =
+                    cell.n >= 2
+                      ? colors.text
+                      : cell.n === 1
+                        ? colors.textSecondary
+                        : colors.mobilePremium.railTrack;
+                  return (
+                    <View
+                      key={cell.iso}
+                      testID={`grid-cell-${cell.iso}`}
+                      accessibilityLabel={
+                        cell.n > 0
+                          ? `${cell.iso}: ${cell.n} sessions`
+                          : `${cell.iso}: no session`
+                      }
+                      style={[
+                        styles.calendarCell,
+                        { backgroundColor: fill },
+                        isToday
+                          ? [styles.calendarCellToday, { borderColor: colors.brand }]
+                          : null,
+                      ]}
+                    />
+                  );
+                })}
               </View>
-              {col.cells.map((cell) => {
-                if (cell.n === -1) {
-                  return <View key={cell.iso} style={styles.calendarCellEmpty} />;
-                }
-                const isToday = cell.iso === todayISO;
-                const fill =
-                  cell.n >= 2
-                    ? colors.text
-                    : cell.n === 1
-                      ? colors.textSecondary
-                      : colors.mobilePremium.railTrack;
-                return (
-                  <View
-                    key={cell.iso}
-                    testID={`grid-cell-${cell.iso}`}
-                    accessibilityLabel={
-                      cell.n > 0
-                        ? `${cell.iso}: ${cell.n} sessions`
-                        : `${cell.iso}: no session`
-                    }
-                    style={[
-                      styles.calendarCell,
-                      { backgroundColor: fill },
-                      isToday
-                        ? [styles.calendarCellToday, { borderColor: colors.brand }]
-                        : null,
-                    ]}
-                  />
-                );
-              })}
-            </View>
-          ))}
+            ))}
+          </View>
         </View>
       </ScrollView>
     </View>
@@ -480,12 +584,8 @@ export default function AnalyticsScreen() {
       detailsQuery.data ?? [],
       range,
       bodyweightQuery.data ?? [],
-    ).map((w) => ({
-      weekStart: w.weekStart,
-      at: w.at,
-      value: roundDisplayWeight(toDisplayWeight(w.volumeKg, unit)),
-    }));
-  }, [detailsQuery.isSuccess, detailsQuery.data, range, unit, bodyweightQuery.data]);
+    );
+  }, [detailsQuery.isSuccess, detailsQuery.data, range, bodyweightQuery.data]);
 
   const bodyPoints = useMemo(
     () =>
@@ -696,40 +796,7 @@ export default function AnalyticsScreen() {
                 </Text>
               </View>
               <View style={ruleStyleFor('volume')}>
-                {(() => {
-                  const first = volumeWeeks[0].value;
-                  const last = volumeWeeks[volumeWeeks.length - 1].value;
-                  const pct = first > 0 ? Math.round(((last - first) / first) * 100) : 0;
-                  return (
-                    <View testID="analytics-volume">
-                      <View
-                        testID="analytics-volume-row"
-                        accessibilityLabel={`Weekly volume: ${first} to ${last} ${unit} across ${volumeWeeks.length} weeks, ${pct >= 0 ? '+' : ''}${pct} percent`}
-                        style={styles.liftRow}
-                      >
-                        <View style={styles.rowLeft}>
-                          <Text style={[styles.rowTitle, { color: colors.text }]}>
-                            Tonnage
-                          </Text>
-                          <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>
-                            {joinFacts([
-                              `${first} to ${last} ${unit}`,
-                              `${volumeWeeks.length} weeks`,
-                            ])}
-                          </Text>
-                        </View>
-                        <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
-                          {`${pct >= 0 ? '+' : ''}${pct}%`}
-                        </Text>
-                      </View>
-                      <WeeklyVolumeBars
-                        weeks={volumeWeeks}
-                        unit={unit}
-                        testID="analytics-volume-graph"
-                      />
-                    </View>
-                  );
-                })()}
+                <WeeklyVolumeSection weeks={volumeWeeks} unit={unit} />
               </View>
             </View>
           ) : null}
@@ -1060,6 +1127,15 @@ const styles = StyleSheet.create({
   calendarScrollContent: {
     paddingRight: 16,
   },
+  calendarTrack: {
+    gap: CALENDAR_CELL_GAP,
+    alignItems: 'flex-start',
+  },
+  monthTickRow: {
+    height: CALENDAR_MONTH_ROW_HEIGHT,
+    position: 'relative',
+    overflow: 'visible',
+  },
   calendarColumns: {
     flexDirection: 'row',
     gap: CALENDAR_CELL_GAP,
@@ -1068,15 +1144,12 @@ const styles = StyleSheet.create({
     gap: CALENDAR_CELL_GAP,
     width: CALENDAR_CELL_SIZE,
   },
-  monthTickSlot: {
-    height: CALENDAR_MONTH_ROW_HEIGHT,
-    justifyContent: 'center',
-    overflow: 'visible',
-  },
   monthTickLabel: {
     ...theme.typography.mobileEyebrow,
     textTransform: 'uppercase',
-    width: 32,
+    position: 'absolute',
+    top: 0,
+    flexShrink: 0,
   },
   calendarCell: {
     width: CALENDAR_CELL_SIZE,
