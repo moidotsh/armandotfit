@@ -165,6 +165,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 78,
     flexShrink: 0,
+    overflow: 'hidden',
   },
   cellOverlap: {
     marginLeft: -1,
@@ -178,14 +179,14 @@ const styles = StyleSheet.create({
   },
   removeButton: {
     position: 'absolute',
-    top: 0,
-    right: 0,
+    top: 1,
+    right: 2,
     width: 44,
     height: 44,
     alignItems: 'flex-end',
     justifyContent: 'flex-start',
-    paddingTop: 2,
-    paddingRight: 2,
+    paddingTop: 1,
+    paddingRight: 0,
   },
 });
 

@@ -1,37 +1,36 @@
 // components/composed/Receipt.tsx
 //
-// THE RECEIPT — the read-only session view (interval-thesis §8):
-// "That was N kg." Self-contained: owns its detail query and the
-// delete flow (two-step, toast + back on success). The tonnage is
-// THE LIVE FIGURE'S Desk case — Martian at the 72 counter rank (the
-// figure the screen's question names; a receipt is settled fact,
-// not record — ink, never red), unit riding beside it at the
-// whisper scale; one fact line carries date/era/window/counts;
-// exercises read as RULED ROWS: name + tags whisper + one set line
-// per logged set (ordinal left · air · weight × reps in mono). No
-// panels, no rails.
+// THE RECEIPT — the saved session on THE TIMETABLE grid: "Session logged."
+// over one metadata line, stations down and logged sets across on
+// SessionTimetable (each done cell opens the square set-edit sheet with rule
+// fields, PRs stamp top-left, each row ends with an Add set cell), cardio
+// rows under "Cardio", and the total moved at the foot of the scroll region
+// in ink (never red). The dock holds the full-width "Continue the day" plate
+// and the centered two-step "Delete session" text button.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Plus } from '@tamagui/lucide-icons-2';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   MobilePrimaryButton,
-  MobileActionFooter,
+  MobileSheet,
   EmptyState,
 } from '../MobilePremium';
 import { LoadingSpinner } from '../primitives';
 import { BoardShell } from './BoardShell';
-import { Figure } from '../MobilePremium';
 import { RegisterLine } from './RegisterLine';
 import { SectionWhisper } from './SectionWhisper';
-import { NextStation } from './NextStation';
-import { QueryErrorNote } from './QueryErrorNote';
+import {
+  SessionTimetable,
+  type SessionTimetableCell,
+  type SessionTimetableRow,
+} from './SessionTimetable';
 import { useToast, useAppTheme } from '../../context';
 import { useWorkoutDetail, useDeleteSession, useWeightUnit, useSessionHistory } from '../../hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/react-query';
 import { navigateToRegister, navigateToWorkoutDetail, safeGoBack } from '../../navigation';
 import {
+  COPY_MULTIPLY,
   resolveLiveSlots,
   setVolumeKg,
   WorkoutService,
@@ -51,7 +50,7 @@ import {
   useSplitPreferenceStore,
   useWorkoutStore,
 } from '../../stores';
-import { INTERVAL, PAGE_GUTTER, PRESS_DIP, PRESS_DIP_PLATE, theme } from '../../constants';
+import { INTERVAL, PAGE_GUTTER, PRESS_DIP, theme } from '../../constants';
 import { eraFor, SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../../shared/exercises';
 import {
   CARDIO_STATIONS,
@@ -81,6 +80,8 @@ export interface ReceiptBlockInput {
 export interface ReceiptDerivedSet {
   ordinal: number;
   figure: string;
+  primary: string;
+  secondary: string;
   isRecord: boolean;
   totalLoadKg: number;
 }
@@ -103,16 +104,24 @@ export function formatBasisCaption(basis: LoadBasis, unit: WeightUnit): string {
 /**
  * Pure per-block receipt derivation: resolves the setup label and load
  * basis (including legacy tag fallback), formats digits-only figures and
- * the basis caption, and checks the record mark against the prior record
- * of THIS setup only (strictly before this session).
+ * cell primary/secondary lines plus the basis caption, and checks the record
+ * mark against the prior record of THIS setup only (strictly before this
+ * session).
  */
 export function deriveReceiptBlock(args: {
   exercise: ReceiptBlockInput;
   unit: WeightUnit;
   priorRecordKg: ReadonlyMap<string, number>;
   hasBodyweight?: boolean;
+  bodyweightOnly?: boolean;
 }): ReceiptDerivedBlock {
-  const { exercise, unit, priorRecordKg, hasBodyweight = false } = args;
+  const {
+    exercise,
+    unit,
+    priorRecordKg,
+    hasBodyweight = false,
+    bodyweightOnly = false,
+  } = args;
   const rowMeta = {
     exerciseName: exercise.exerciseName,
     setupLabel: exercise.setupLabel,
@@ -141,14 +150,28 @@ export function deriveReceiptBlock(args: {
     const setTotalKg = hasLoad ? totalLoadKg(s.weight!, loadBasis) : 0;
     const isRecord = hasLoad && priorBestTotalKg > 0 && setTotalKg > priorBestTotalKg;
     const reps = s.reps ?? 0;
+    const displayWeight = String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit)));
     const figure = hasBodyweight
       ? hasLoad
-        ? `a+${roundDisplayWeight(toDisplayWeight(s.weight!, unit))} × ${reps}`
-        : `a × ${reps}`
-      : `${roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))} × ${reps}`;
+        ? `a+${displayWeight} ${COPY_MULTIPLY} ${reps}`
+        : `a ${COPY_MULTIPLY} ${reps}`
+      : `${displayWeight} ${COPY_MULTIPLY} ${reps}`;
+    const primary = hasBodyweight
+      ? hasLoad
+        ? `a+${displayWeight}`
+        : 'a'
+      : bodyweightOnly && !hasLoad
+        ? `${COPY_MULTIPLY} ${reps}`
+        : displayWeight;
+    const secondary =
+      !hasBodyweight && bodyweightOnly && !hasLoad
+        ? 'reps'
+        : `${COPY_MULTIPLY} ${reps}`;
     return {
       ordinal: idx + 1,
       figure,
+      primary,
+      secondary,
       isRecord,
       totalLoadKg: setTotalKg,
     };
@@ -211,21 +234,27 @@ export function Receipt({ id }: ReceiptProps) {
     [historyQuery.data, existingQuery.data],
   );
 
-  // ── SET EDITING (the receipt's edit affordances) ──────────────────
+  // ── SET EDITING (the receipt's edit sheet) ────────────────────────
   const [editingSet, setEditingSet] = useState<{
     setId: string;
     exerciseId: string;
+    exerciseName: string;
+    position: number;
     weight: string;
     reps: string;
   } | null>(null);
   const [confirmDeleteSet, setConfirmDeleteSet] = useState(false);
+  const [editFieldFocus, setEditFieldFocus] = useState<'weight' | 'reps' | null>(null);
 
   // DISMISS — Enter saves, Escape cancels (the keyboard's natural
   // exits). The editing ref keeps the listener closure fresh.
   const editingRef = useRef(editingSet);
   editingRef.current = editingSet;
   // Reset the delete confirmation when the edit target changes.
-  useEffect(() => { setConfirmDeleteSet(false); }, [editingSet?.setId]);
+  useEffect(() => {
+    setConfirmDeleteSet(false);
+    setEditFieldFocus(null);
+  }, [editingSet?.setId]);
   // r1-exempt: fire-and-forget keypress save — React 18 no-ops the
   // post-unmount setState; the listener is properly paired-cleared.
   useEffect(() => {
@@ -257,9 +286,9 @@ export function Receipt({ id }: ReceiptProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [editingSet != null]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const queryClient = useQueryClient();
   const invalidateSession = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
   };
   const handleSaveSet = async () => {
@@ -298,6 +327,7 @@ export function Receipt({ id }: ReceiptProps) {
       showToast('success', 'Set added');
     }
   };
+
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => {
     if (deleteSessionMutation.isSuccess) {
@@ -316,10 +346,9 @@ export function Receipt({ id }: ReceiptProps) {
   const totalSets = session
     ? session.exercises.reduce((n, e) => n + e.sets.length, 0)
     : 0;
+
   // THE BODYWEIGHT — point-in-time: the weigh-in closest to (and
-  // preferably at-or-before) the session's own date. A receipt from
-  // three weeks ago computes with the weight you carried three weeks
-  // ago, not today's (the as-of resolution — history reads honest).
+  // preferably at-or-before) the session's own date.
   const bodyweightQuery = useQuery({
     queryKey: queryKeys.bodyWeight.history(),
     queryFn: async () => {
@@ -336,31 +365,20 @@ export function Receipt({ id }: ReceiptProps) {
     ? deriveReceiptTonnageKg(session.exercises, bodyweightKg)
     : 0;
 
-  // CONTINUE THE DAY — the day continues as a NEW block SEEDED with
-  // this session's own stations: names, setupLabel, and loadBasis
-  // carry; the program's Rx recovers where the slot resolves (standing
-  // substitutions included), set rows start fresh (the settled block's
-  // history stays right here on its receipt). Cardio stations seed as
-  // machines.
+  // CONTINUE THE DAY — starts a new session seeded with this session's
+  // stations, setups, and load bases; Rx recovers via override-aware slot
+  // match; set rows start fresh.
   const continueSession = useWorkoutStore((s) => s.continueSession);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
-  // THE LIVE PROGRAM — the day continues under whatever program is
-  // live NOW (the preference store's identity; the DB row carries no
-  // program — it lives in TypeScript, invariant 8).
   const liveProgram = useSplitPreferenceStore((s) => s.liveProgram);
   const prefEdition = useSplitPreferenceStore((s) => s.edition);
   const handleContinue = () => {
-    // THE GUEST GATE — continuing starts a session; sessions belong to
-    // lifters. Guests land on the gate.
     if (useAuthStore.getState().status === 'unauthenticated') {
       navigateToRegister();
       return;
     }
     if (!session) return;
     const window = windowLabel === 'AM' ? 'am' : 'pm';
-    // Rx recovery: match each logged name back to its programmed slot
-    // (the override-aware resolution — a standing substitution carries;
-    // single-window programs collapse the window to 'single' inside).
     const slots =
       session.splitDay != null
         ? resolveLiveSlots(
@@ -396,340 +414,243 @@ export function Receipt({ id }: ReceiptProps) {
     navigateToWorkoutDetail();
   };
 
-  return (
-    <BoardShell
-      surface="training"
-      onBack={safeGoBack}
-      testID="receipt-scroll"
-      contentContainerStyle={styles.bodyContent}
-    >
-      {existingQuery.isLoading ? (
-        <LoadingSpinner />
-      ) : existingQuery.isError ? (
-        <QueryErrorNote
-          onRetry={() => void existingQuery.refetch()}
-          testID="workout-detail-error"
-        />
-      ) : !session ? (
-        <LoadingSpinner />
-      ) : (
-        <>
-          {/* THE LIVE FIGURE — tonnage at the 72 counter rank, the
-              unit whispering beside it (Figure hero). The receipt's
-              one sentence: "that was N kg" (interval-thesis §2). */}
-          <View>
-            <Text style={[styles.pageWhisper, { color: colors.textMuted }]}>
-              THE RECEIPT
-            </Text>
-            <Figure
-              value={formatVolumeWeight(totalKg, unit)}
-              unit={weightUnitLabel(unit)}
-              size="hero"
-              testID="receipt-tonnage"
-            />
-            <Text style={[styles.factLine, { color: colors.textMuted }]} numberOfLines={1}>
-              {joinFacts([
-                new Date(session.startedAt).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                }),
-                // The era can be empty (a date before the first era) —
-                // empty parts never join (joinFacts drops them).
-                eraFor(new Date(session.startedAt).toISOString().slice(0, 10)) || null,
-                session.splitDay != null ? `D${session.splitDay}` : 'ad-hoc',
-                windowLabel,
-                `${session.exercises.length} lifts`,
-                `${totalSets} sets`,
-                session.cardio.length > 0 ? `${session.cardio.length} cardio` : null,
-              ])}
-            </Text>
-          </View>
+  // Build timetable rows for the receipt grid.
+  const receiptRows: SessionTimetableRow[] = session
+    ? session.exercises.map((ex, exIdx) => {
+        const entry = SYSTEM_EXERCISES.find((sys) => sys.name === ex.exerciseName);
+        const bwFactor = entry?.bodyweightLoadFactor;
+        const hasBw = bwFactor != null && bwFactor > 0 && bodyweightKg != null;
+        const bodyweightOnly =
+          entry?.modality === 'floor' &&
+          ex.sets.every((s) => (s.weight ?? 0) <= 0);
+        const block = deriveReceiptBlock({
+          exercise: ex,
+          unit,
+          priorRecordKg,
+          hasBodyweight: hasBw,
+          bodyweightOnly,
+        });
 
-          {session.note ? (
-            <View style={styles.receiptBlock}>
-              <Text style={[styles.bodyText, { color: colors.text }]}>
-                {session.note}
+        const cells: SessionTimetableCell[] = ex.sets.map((s, idx) => {
+          const derived = block.sets[idx];
+          return {
+            key: s.id,
+            state: 'done',
+            primary: derived.primary,
+            secondary: derived.secondary,
+            record: derived.isRecord,
+            testID: `receipt-set-edit-${ex.id}-${s.position}`,
+            primaryTestID: `receipt-set-${ex.id}-${s.position}`,
+            accessibilityLabel: `Edit set ${s.position}: ${derived.figure} ${block.basisCaption}${derived.isRecord ? ' — personal record' : ''}`,
+            onPress: () =>
+              setEditingSet({
+                setId: s.id,
+                exerciseId: ex.id,
+                exerciseName: ex.exerciseName || 'Exercise',
+                position: s.position,
+                weight:
+                  s.weight != null
+                    ? String(roundDisplayWeight(toDisplayWeight(s.weight, unit)))
+                    : '',
+                reps: String(s.reps ?? ''),
+              }),
+          };
+        });
+
+        const trailingCell: SessionTimetableCell = {
+          key: `${ex.id}-add`,
+          state: 'add',
+          primary: '+',
+          secondary: 'Add set',
+          testID: `receipt-add-set-${ex.id}`,
+          accessibilityLabel: `Add a set to ${ex.exerciseName}`,
+          onPress: () => {
+            const last = ex.sets[ex.sets.length - 1];
+            void handleAddSet(ex.id, last?.weight ?? null, last?.reps ?? 10);
+          },
+        };
+
+        return {
+          key: ex.id,
+          index: exIdx + 1,
+          name: ex.exerciseName || 'Exercise',
+          note: block.setupLabel,
+          noteTestID: `receipt-setup-${ex.id}`,
+          noteSecondary: block.sets.length > 0 ? block.basisCaption : null,
+          noteSecondaryTestID: `receipt-basis-${ex.id}`,
+          control: hasBw ? (
+            <Text
+              style={[styles.bwDecl, { color: colors.brandText }]}
+              testID={`receipt-bw-decl-${ex.id}`}
+            >
+              {`let a = BW${COPY_MULTIPLY}${bwFactor} = ${roundDisplayWeight(
+                toDisplayWeight(bwFactor! * bodyweightKg!, unit),
+              )}`}
+            </Text>
+          ) : null,
+          cells,
+          trailingCell,
+        };
+      })
+    : [];
+
+  const receiptSetColumns = receiptRows.reduce(
+    (max, r) => Math.max(max, r.cells.length),
+    0,
+  );
+
+  return (
+    <BoardShell surface="training" onBack={safeGoBack} noScroll>
+      {existingQuery.isLoading ? (
+        <View style={styles.stateWrap}>
+          <LoadingSpinner />
+        </View>
+      ) : existingQuery.isError ? (
+        <View style={styles.stateWrap}>
+          <EmptyState
+            title="Couldn't load session"
+            message="This didn't arrive — check your connection."
+            action={{
+              label: 'Try again',
+              onPress: () => void existingQuery.refetch(),
+            }}
+            testID="workout-detail-error"
+          />
+        </View>
+      ) : !session ? (
+        <View style={styles.stateWrap}>
+          <LoadingSpinner />
+        </View>
+      ) : (
+        <View style={styles.container}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+            testID="receipt-scroll"
+          >
+            {/* THE HEAD — "Session logged." in mobileHero + one metadata line. */}
+            <View style={styles.head}>
+              <Text style={[styles.heroTitle, { color: colors.text }]}>
+                Session logged.
+              </Text>
+              <Text style={[styles.factLine, { color: colors.textSecondary }]}>
+                {joinFacts([
+                  new Date(session.startedAt).toLocaleDateString(undefined, {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                  }),
+                  eraFor(new Date(session.startedAt).toISOString().slice(0, 10)) || null,
+                  session.splitDay != null ? `D${session.splitDay}` : 'ad-hoc',
+                  windowLabel,
+                  `${session.exercises.length} ${session.exercises.length === 1 ? 'station' : 'stations'}`,
+                  `${totalSets} ${totalSets === 1 ? 'set' : 'sets'}`,
+                  session.cardio.length > 0 ? `${session.cardio.length} cardio` : null,
+                ])}
               </Text>
             </View>
-          ) : null}
 
-          {session.exercises.length === 0 ? (
-            <EmptyState
-              title="No exercises logged"
-              message="This session was saved with a note only."
-              testID="workout-detail-empty"
-            />
-          ) : null}
-          {session.exercises.map((ex) => {
-            const entry = SYSTEM_EXERCISES.find(
-              (sys) => sys.name === ex.exerciseName,
-            );
-            const bwFactor = entry?.bodyweightLoadFactor;
-            const hasBw = bwFactor != null && bwFactor > 0 && bodyweightKg != null;
-            const block = deriveReceiptBlock({
-              exercise: ex,
-              unit,
-              priorRecordKg,
-              hasBodyweight: hasBw,
-            });
-            return (
-            <View key={ex.id} style={styles.receiptBlock}>
-              {/* THE HEAD — name left, + right. Always the same two
-                  elements; the + never moves, the name never truncates.
-                  The setup label and bodyweight declaration share the sub-row. */}
-              <View style={styles.receiptExHead}>
-                <Text style={[styles.exerciseName, { color: colors.text }]} numberOfLines={1}>
-                  {ex.exerciseName || 'Exercise'}
-                </Text>
-                <Pressable
-                  onPress={() => {
-                    const last = ex.sets[ex.sets.length - 1];
-                    void handleAddSet(
-                      ex.id,
-                      last?.weight ?? null,
-                      last?.reps ?? 10,
-                    );
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Add a set to ${ex.exerciseName}`}
-                  style={({ pressed }) => [
-                    styles.headAddBtn,
-                    pressed ? { opacity: PRESS_DIP } : null,
-                  ]}
-                  testID={`receipt-add-set-${ex.id}`}
-                >
-                  <Plus size={14} color={colors.textMuted} />
-                </Pressable>
+            {/* THE EXERCISES — timetable grid, or EmptyState when note-only. */}
+            {session.exercises.length === 0 ? (
+              <EmptyState
+                title="No exercises logged"
+                message="This session was saved with a note only."
+                testID="workout-detail-empty"
+              />
+            ) : (
+              <View style={styles.gridWrap}>
+                <SessionTimetable
+                  rows={receiptRows}
+                  setColumns={receiptSetColumns}
+                  showHeader
+                  testIDPrefix="receipt-grid"
+                />
               </View>
-              {(hasBw || block.setupLabel != null) ? (
-                <View style={styles.receiptSubHead}>
-                  <Text
-                    style={[
-                      styles.tagsLine,
-                      styles.subHeadTags,
-                      { color: colors.textMuted },
-                    ]}
-                    testID={`receipt-setup-${ex.id}`}
-                  >
-                    {block.setupLabel ?? ''}
-                  </Text>
-                  {hasBw ? (
-                    <Text
-                      style={[styles.tagsLine, styles.subHeadBw, { color: colors.brandText }]}
-                      numberOfLines={1}
-                      testID={`receipt-bw-decl-${ex.id}`}
-                    >
-                      let a = BW×{bwFactor} = {roundDisplayWeight(
-                        toDisplayWeight(bwFactor! * bodyweightKg!, unit),
-                      )}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
+            )}
 
-              {/* A set wears the record red when it beats THE PRIOR
-                  RECORD of THIS setup — the all-time top from sessions
-                  that started before this one. Figures are digits only;
-                  the load basis prints as the muted caption below. */}
-              {ex.sets.map((s, idx) => {
-                const derived = block.sets[idx];
-                const figure = derived.figure;
-                const isRecord = derived.isRecord;
-                const isEditing = editingSet?.setId === s.id;
-                if (isEditing && editingSet) {
-                  return (
-                    <View
-                      key={s.id}
-                      style={styles.editRow}
-                      testID={`receipt-set-edit-${ex.id}-${s.position}`}
-                    >
-                      <Text style={[styles.editPos, { color: colors.textMuted }]}>
-                        {s.position}
-                      </Text>
-                      <TextInput
-                        value={editingSet.weight}
-                        onChangeText={(v) => setEditingSet({ ...editingSet, weight: v })}
-                        placeholder={weightUnitLabel(unit)}
-                        placeholderTextColor={colors.textMuted}
-                        keyboardType="numeric"
-                        style={[
-                          styles.editInlineInput,
-                          { backgroundColor: colors.glass.inputBackground, color: colors.text },
-                        ]}
-                        testID="set-edit-weight"
-                        onSubmitEditing={() => void handleSaveSet()}
-                      />
-                      <Text style={[styles.editTimes, { color: colors.textMuted }]}>×</Text>
-                      <TextInput
-                        value={editingSet.reps}
-                        onChangeText={(v) => setEditingSet({ ...editingSet, reps: v })}
-                        placeholder="reps"
-                        placeholderTextColor={colors.textMuted}
-                        keyboardType="numeric"
-                        style={[
-                          styles.editInlineInput,
-                          styles.editInlineInputNarrow,
-                          { backgroundColor: colors.glass.inputBackground, color: colors.text },
-                        ]}
-                        testID="set-edit-reps"
-                        onSubmitEditing={() => void handleSaveSet()}
-                      />
-                      <Pressable
-                        onPress={() => {
-                          if (confirmDeleteSet) {
-                            void handleDeleteSet(editingSet.setId);
-                            setConfirmDeleteSet(false);
-                          } else {
-                            setConfirmDeleteSet(true);
-                          }
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={confirmDeleteSet ? 'Tap again to delete set' : 'Delete set'}
-                        style={({ pressed }) => [
-                          styles.editMiniBtn,
-                          confirmDeleteSet
-                            ? { backgroundColor: colors.alert }
-                            : null,
-                          pressed ? { opacity: PRESS_DIP } : null,
-                        ]}
-                        testID="set-edit-delete"
-                      >
-                        <Text
-                          style={[
-                            styles.editMiniLabel,
-                            { color: confirmDeleteSet ? colors.background : colors.alert },
-                          ]}
-                        >
-                          {confirmDeleteSet ? '!' : '×'}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => setEditingSet(null)}
-                        accessibilityRole="button"
-                        accessibilityLabel="Cancel edit"
-                        style={({ pressed }) => [
-                          styles.editMiniBtn,
-                          pressed ? { opacity: PRESS_DIP } : null,
-                        ]}
-                        testID="set-edit-cancel"
-                      >
-                        <Text style={[styles.editMiniLabel, { color: colors.text }]}>‹</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => void handleSaveSet()}
-                        accessibilityRole="button"
-                        accessibilityLabel="Save set"
-                        style={({ pressed }) => [
-                          styles.editMiniBtn,
-                          { backgroundColor: colors.text },
-                          pressed ? { opacity: PRESS_DIP_PLATE } : null,
-                        ]}
-                        testID="set-edit-save"
-                      >
-                        <Text style={[styles.editMiniLabel, { color: colors.background }]}>✓</Text>
-                      </Pressable>
-                    </View>
-                  );
-                }
-                return (
-                  <Pressable
-                    key={s.id}
-                    onPress={() =>
-                      setEditingSet({
-                        setId: s.id,
-                        exerciseId: ex.id,
-                        weight:
-                          s.weight != null
-                            ? String(roundDisplayWeight(toDisplayWeight(s.weight, unit)))
-                            : '',
-                        reps: String(s.reps ?? ''),
-                      })
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit set ${s.position}: ${figure} ${block.basisCaption}${isRecord ? ' — personal record' : ''}`}
-                    style={({ pressed }) => [
-                      { minHeight: 44, justifyContent: 'center' },
-                      pressed ? { opacity: PRESS_DIP } : null,
-                    ]}
-                    testID={`receipt-set-${ex.id}-${s.position}`}
-                  >
-                    <RegisterLine
-                      monoLabel
-                      label={String(derived.ordinal)}
-                      figure={figure}
-                      figureTone={isRecord ? 'record' : 'ink'}
-                    />
-                  </Pressable>
-                );
-              })}
-              {block.sets.length > 0 ? (
-                <Text
-                  style={[styles.tagsLine, styles.basisCaption, { color: colors.textMuted }]}
-                  numberOfLines={1}
-                  testID={`receipt-basis-${ex.id}`}
-                >
-                  {block.basisCaption}
+            {session.note ? (
+              <View style={styles.receiptBlock}>
+                <SectionWhisper>Note</SectionWhisper>
+                <Text style={[styles.bodyText, { color: colors.text }]}>
+                  {session.note}
                 </Text>
-              ) : null}
-            </View>
-            );
-          })}
-          {/* THE CARDIO — one ruled row per sitting: the duration as the
-              mono prefix, the station + its prescription as the label,
-              the console's outcomes right-aligned. Settled fact — ink,
-              never red. */}
-          {session.cardio.length > 0 ? (
-            <View style={styles.receiptBlock}>
-              <SectionWhisper>THE CARDIO</SectionWhisper>
-              {session.cardio.map((row, i) => {
-                const spec = CARDIO_STATIONS[row.station];
-                const prescription = joinFacts([
-                  row.speedKmh != null ? `${row.speedKmh} km/h` : null,
-                  row.level != null ? (row.station === 'treadmill' ? `${row.level}%` : `level ${row.level}`) : null,
-                ]);
-                const outcomes = joinFacts([
-                  row.distanceM != null ? formatCardioDistance(row.distanceM) : null,
-                  row.kcal != null ? `${row.kcal} kcal` : null,
-                ]);
-                return (
-                  <RegisterLine
-                    key={row.id}
-                    monoPrefix={formatCardioDuration(row.durationSec)}
-                    label={prescription ? `${spec.name} · ${prescription}` : spec.name}
-                    figure={outcomes || null}
-                    figureTone="muted"
-                    accessibilityLabel={`${spec.name}, ${formatCardioDuration(row.durationSec)}${prescription ? `, ${prescription}` : ''}${outcomes ? `, ${outcomes}` : ''}`}
-                    testID={`receipt-cardio-${i}`}
-                  />
-                );
-              })}
-            </View>
-          ) : null}
+              </View>
+            ) : null}
 
-          {/* CONTINUE THE DAY — a WAY-FORWARD row, not the page's verb:
-              the receipt is a SETTLED artifact you read, then leave
-              (the chevron is the way out); continuing is the occasional
-              wood-chops case, so it speaks the app-wide way-forward
-              grammar (hairline, furniture word, chevron) — the same as
-              progression's tail. Hidden while a session runs. */}
-          {!isSessionActive ? (
-            <NextStation
-              label="NEW BLOCK"
-              name="Continue the day"
-              onPress={handleContinue}
-              accessibilityLabel="Continue the day — start a new block seeded with this session"
-              testID="receipt-continue"
-            />
-          ) : null}
+            {/* CARDIO — ruled rows under "Cardio". */}
+            {session.cardio.length > 0 ? (
+              <View style={styles.receiptBlock}>
+                <SectionWhisper>Cardio</SectionWhisper>
+                {session.cardio.map((row, i) => {
+                  const spec = CARDIO_STATIONS[row.station];
+                  const prescription = joinFacts([
+                    row.speedKmh != null ? `${row.speedKmh} km/h` : null,
+                    row.level != null
+                      ? row.station === 'treadmill'
+                        ? `${row.level}%`
+                        : `level ${row.level}`
+                      : null,
+                  ]);
+                  const outcomes = joinFacts([
+                    row.distanceM != null ? formatCardioDistance(row.distanceM) : null,
+                    row.kcal != null ? `${row.kcal} kcal` : null,
+                  ]);
+                  return (
+                    <RegisterLine
+                      key={row.id}
+                      monoPrefix={formatCardioDuration(row.durationSec)}
+                      label={joinFacts([spec.name, prescription || null])}
+                      figure={outcomes || null}
+                      figureTone="muted"
+                      accessibilityLabel={`${spec.name}, ${formatCardioDuration(row.durationSec)}${prescription ? `, ${prescription}` : ''}${outcomes ? `, ${outcomes}` : ''}`}
+                      testID={`receipt-cardio-${i}`}
+                    />
+                  );
+                })}
+              </View>
+            ) : null}
 
-          {/* The destructive tail — a quiet left-aligned ghost (the
-              footer's full-width framing read as a third way out; the
-              delete is a rare, deliberate act, not a destination). */}
-          <View style={styles.deleteRow}>
-            <MobilePrimaryButton
-              variant={confirmDelete ? 'primary' : 'ghost'}
-              size="sm"
+            {/* THE TOTAL — last line of the scroll region: Moved left,
+                hero figure + unit right, ink never red. */}
+            <View style={[styles.totalRow, { borderTopColor: colors.text }]}>
+              <Text style={[styles.totalLabel, { color: colors.textMuted }]}>
+                Moved
+              </Text>
+              <View style={styles.totalFigureGroup}>
+                <Text
+                  style={[styles.totalFigure, { color: colors.text }]}
+                  testID="receipt-tonnage"
+                >
+                  {formatVolumeWeight(totalKg, unit)}
+                </Text>
+                <Text style={[styles.totalUnit, { color: colors.textSecondary }]}>
+                  {weightUnitLabel(unit)}
+                </Text>
+              </View>
+            </View>
+          </ScrollView>
+
+          {/* THE DOCK — full-width "Continue the day" plate + centered
+              two-step "Delete session" text button. */}
+          <View
+            style={[
+              styles.dock,
+              {
+                backgroundColor: colors.backgroundDeep,
+                borderTopColor: colors.text,
+              },
+            ]}
+          >
+            {!isSessionActive ? (
+              <MobilePrimaryButton
+                onPress={handleContinue}
+                testID="receipt-continue"
+              >
+                Continue the day
+              </MobilePrimaryButton>
+            ) : null}
+            <Pressable
               onPress={() => {
                 if (!confirmDelete) {
                   setConfirmDelete(true);
@@ -737,107 +658,274 @@ export function Receipt({ id }: ReceiptProps) {
                 }
                 deleteSessionMutation.mutate(id);
               }}
-              loading={deleteSessionMutation.isPending}
+              disabled={deleteSessionMutation.isPending}
+              accessibilityRole="button"
+              accessibilityLabel={
+                confirmDelete ? 'Tap again to delete session' : 'Delete session'
+              }
+              style={({ pressed }) => [
+                styles.deleteButton,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
               testID="workout-detail-delete"
             >
-              {confirmDelete ? 'TAP AGAIN TO DELETE' : 'DELETE SESSION'}
-            </MobilePrimaryButton>
+              <Text style={[styles.deleteLabel, { color: colors.brandText }]}>
+                {confirmDelete ? 'Tap again to delete' : 'Delete session'}
+              </Text>
+            </Pressable>
           </View>
-  
-      </>
+
+          {/* THE SET EDIT SHEET — square sheet with rule fields. */}
+          <MobileSheet
+            open={editingSet != null}
+            onOpenChange={(open) => {
+              if (!open) setEditingSet(null);
+            }}
+            title={
+              editingSet
+                ? joinFacts([editingSet.exerciseName, `Set ${editingSet.position}`])
+                : undefined
+            }
+            testID="receipt-set-edit-sheet"
+          >
+            {editingSet ? (
+              <View style={styles.editSheetBody}>
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editFieldLabel, { color: colors.textMuted }]}>
+                    {`Weight (${weightUnitLabel(unit)})`}
+                  </Text>
+                  <TextInput
+                    value={editingSet.weight}
+                    onChangeText={(v) => setEditingSet({ ...editingSet, weight: v })}
+                    placeholder={weightUnitLabel(unit)}
+                    placeholderTextColor={colors.textSecondary}
+                    keyboardType="numeric"
+                    accessibilityLabel={`Weight in ${weightUnitLabel(unit)}`}
+                    onFocus={() => setEditFieldFocus('weight')}
+                    onBlur={() =>
+                      setEditFieldFocus((prev) => (prev === 'weight' ? null : prev))
+                    }
+                    onSubmitEditing={() => void handleSaveSet()}
+                    style={[
+                      styles.editRuleInput,
+                      {
+                        color: colors.text,
+                        borderBottomWidth: editFieldFocus === 'weight' ? 2 : 1,
+                        borderBottomColor:
+                          editFieldFocus === 'weight' ? colors.text : colors.border,
+                      },
+                    ]}
+                    testID="set-edit-weight"
+                  />
+                </View>
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editFieldLabel, { color: colors.textMuted }]}>
+                    Reps
+                  </Text>
+                  <TextInput
+                    value={editingSet.reps}
+                    onChangeText={(v) => setEditingSet({ ...editingSet, reps: v })}
+                    placeholder="reps"
+                    placeholderTextColor={colors.textSecondary}
+                    keyboardType="numeric"
+                    accessibilityLabel="Reps"
+                    onFocus={() => setEditFieldFocus('reps')}
+                    onBlur={() =>
+                      setEditFieldFocus((prev) => (prev === 'reps' ? null : prev))
+                    }
+                    onSubmitEditing={() => void handleSaveSet()}
+                    style={[
+                      styles.editRuleInput,
+                      {
+                        color: colors.text,
+                        borderBottomWidth: editFieldFocus === 'reps' ? 2 : 1,
+                        borderBottomColor:
+                          editFieldFocus === 'reps' ? colors.text : colors.border,
+                      },
+                    ]}
+                    testID="set-edit-reps"
+                  />
+                </View>
+
+                <View style={styles.editSheetActions}>
+                  <MobilePrimaryButton
+                    onPress={() => void handleSaveSet()}
+                    testID="set-edit-save"
+                  >
+                    Save set
+                  </MobilePrimaryButton>
+                  <View style={styles.editSecondaryRow}>
+                    <Pressable
+                      onPress={() => setEditingSet(null)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel edit"
+                      style={({ pressed }) => [
+                        styles.editTextBtn,
+                        pressed ? { opacity: PRESS_DIP } : null,
+                      ]}
+                      testID="set-edit-cancel"
+                    >
+                      <Text style={[styles.editTextBtnLabel, { color: colors.text }]}>
+                        Cancel
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        if (confirmDeleteSet) {
+                          void handleDeleteSet(editingSet.setId);
+                          setConfirmDeleteSet(false);
+                        } else {
+                          setConfirmDeleteSet(true);
+                        }
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        confirmDeleteSet ? 'Tap again to delete set' : 'Delete set'
+                      }
+                      style={({ pressed }) => [
+                        styles.editTextBtn,
+                        pressed ? { opacity: PRESS_DIP } : null,
+                      ]}
+                      testID="set-edit-delete"
+                    >
+                      <Text
+                        style={[styles.editTextBtnLabel, { color: colors.brandText }]}
+                      >
+                        {confirmDeleteSet ? 'Tap again to delete' : 'Delete set'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            ) : null}
+          </MobileSheet>
+        </View>
       )}
     </BoardShell>
   );
 }
 
 const styles = StyleSheet.create({
-  bodyContent: { paddingHorizontal: PAGE_GUTTER, paddingTop: 4, paddingBottom: 120 },
-  bodyText: { ...theme.typography.mobileBody },
+  container: {
+    flex: 1,
+  },
+  stateWrap: {
+    flex: 1,
+    paddingHorizontal: PAGE_GUTTER,
+    paddingTop: 24,
+  },
+  scroll: {
+    flex: 1,
+  },
+  bodyContent: {
+    paddingHorizontal: PAGE_GUTTER,
+    paddingTop: 8,
+    paddingBottom: 32,
+  },
+  head: {
+    gap: 8,
+    marginBottom: 18,
+  },
+  heroTitle: {
+    ...theme.typography.mobileHero,
+  },
+  factLine: {
+    ...theme.typography.mobileMeta,
+  },
+  gridWrap: {
+    marginTop: 2,
+  },
+  bwDecl: {
+    ...theme.typography.mobileLedger,
+  },
+  bodyText: {
+    ...theme.typography.mobileBody,
+  },
   receiptBlock: {
     ...INTERVAL.block,
   },
-  // The destructive tail — left-aligned, compact (the sm ghost), a
-  // whisper among the settled rows.
-  deleteRow: {
+  totalRow: {
     marginTop: 28,
-    alignItems: 'flex-start',
-  },
-  pageWhisper: {
-    ...INTERVAL.whisper,
-    marginBottom: 6,
-  },
-  factLine: {
-    ...INTERVAL.fact,
-  },
-  // The exercise register's head: the name left, tags whisper right.
-  subHeadTags: { flex: 1, minWidth: 0 },
-  subHeadBw: { flexShrink: 0 },
-  receiptSubHead: {
+    paddingTop: 14,
+    borderTopWidth: 2,
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: 12,
-    marginBottom: 2,
   },
-  receiptExHead: {
+  totalLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  totalFigureGroup: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginBottom: 2,
-  },
-  exerciseName: {
-    ...theme.typography.mobileItemTitle,
-    flex: 1,
-  },
-  tagsLine: { ...theme.typography.mobileLedger },
-  basisCaption: { textAlign: 'right' },
-
-  // INLINE SET EDIT — the row IS the form.
-  editRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
-    paddingVertical: 4,
   },
-  editPos: {
-    ...theme.typography.mobileFigure,
-    width: 24,
+  totalFigure: {
+    ...theme.typography.mobileHero,
+    fontVariant: ['tabular-nums'],
   },
-  editInlineInput: {
-    // Constrained — flex:1 pushed the action buttons off mobile
-    // screens. Fixed widths fit the digits they carry.
-    width: 72,
-    minHeight: 40,
+  totalUnit: {
+    ...theme.typography.mobileLedger,
+  },
+  dock: {
+    borderTopWidth: 2,
+    paddingHorizontal: PAGE_GUTTER,
+    paddingTop: 12,
+    paddingBottom: 20,
+    gap: 6,
+  },
+  deleteButton: {
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteLabel: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+  },
+  editSheetBody: {
+    paddingHorizontal: PAGE_GUTTER,
+    paddingBottom: 20,
+    gap: 14,
+  },
+  editFieldGroup: {
+    gap: 6,
+  },
+  editFieldLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  editRuleInput: {
+    ...theme.typography.mobileBody,
+    borderWidth: 0,
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 10,
+    height: 54,
+  },
+  editSheetActions: {
+    marginTop: 6,
+    gap: 8,
+  },
+  editSecondaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  editTextBtn: {
+    minHeight: 44,
     paddingHorizontal: 8,
-    fontSize: 18,
-    fontFamily: theme.fonts.mono,
-    textAlign: 'center',
-  },
-  editInlineInputNarrow: { width: 52 },
-  headAddBtn: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  editTimes: {
-    fontSize: 18,
-    fontFamily: theme.fonts.mono,
-  },
-  editMiniBtn: {
-    width: 36,
-    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editMiniLabel: {
-    fontSize: 18,
-    fontFamily: theme.fonts.mono,
+  editTextBtnLabel: {
+    ...theme.typography.mobileMeta,
     fontWeight: '600',
   },
 });
-
 
 export default Receipt;

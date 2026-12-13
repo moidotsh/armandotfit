@@ -38,9 +38,46 @@ describe('deriveReceiptBlock — label, digits-only figure, caption, per-setup r
     expect(block.setupLabel).toBe('dual pulley');
     expect(block.basisCaption).toBe('lb per side');
     expect(block.sets[0].figure).toBe('30 × 8');
+    expect(block.sets[0].primary).toBe('30');
+    expect(block.sets[0].secondary).toBe('× 8');
     expect(block.sets[0].figure).not.toContain('s');
     expect(block.hasRecord).toBe(false);
     expect(block.sets[0].isRecord).toBe(false);
+  });
+
+  it('derives bodyweight timetable cell lines ("× reps" over "reps") and additive bodyweight lines', () => {
+    const bwOnly = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Leg Raise',
+        setupLabel: null,
+        loadBasis: 'total',
+        sets: [{ weight: 0, reps: 15 }],
+      },
+      unit: 'lb',
+      priorRecordKg: new Map(),
+      bodyweightOnly: true,
+    });
+    expect(bwOnly.sets[0].primary).toBe('× 15');
+    expect(bwOnly.sets[0].secondary).toBe('reps');
+
+    const bwWithWeighIn = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Pull-up',
+        setupLabel: null,
+        loadBasis: 'total',
+        sets: [
+          { weight: 0, reps: 10 },
+          { weight: 10, reps: 8 },
+        ],
+      },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+      hasBodyweight: true,
+    });
+    expect(bwWithWeighIn.sets[0].primary).toBe('a');
+    expect(bwWithWeighIn.sets[0].secondary).toBe('× 10');
+    expect(bwWithWeighIn.sets[1].primary).toBe('a+10');
+    expect(bwWithWeighIn.sets[1].secondary).toBe('× 8');
   });
 
   it('prints no setup label for a plain block at 300 lb and uses the "lb" caption', () => {

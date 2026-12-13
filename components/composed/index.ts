@@ -8,6 +8,14 @@ export { RegisterLine, type RegisterLineProps } from './RegisterLine';
 export { TheLogger, type TheLoggerProps } from './TheLogger';
 export { TheCardioDock, type TheCardioDockProps } from './TheCardioDock';
 export { StationLines, type StationLinesProps } from './StationLines';
+export {
+  SessionTimetable,
+  SESSION_TIMETABLE_STATION_WIDTH,
+  SESSION_TIMETABLE_CELL_MIN_WIDTH,
+  type SessionTimetableProps,
+  type SessionTimetableRow,
+  type SessionTimetableCell,
+} from './SessionTimetable';
 export { SetupSheet, type SetupSheetProps } from './SetupSheet';
 export { InkRail, SwapGlyph, zoneStepFor, type InkRailProps } from './InkRail';
 export {

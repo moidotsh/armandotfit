@@ -29,6 +29,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
   type ImageStyle,
@@ -40,7 +41,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Plus } from '@tamagui/lucide-icons-2';
 import {
   MobilePrimaryButton,
-  MobileInput,
   MobileDialog,
 } from '../MobilePremium';
 import { useToast, useAppTheme } from '../../context';
@@ -63,13 +63,13 @@ import {
   buildStationCopy,
   boardRowLabel,
   COPY_MIDDOT,
+  COPY_MULTIPLY,
   COPY_RANGE_DASH,
   convertLoadForBasis,
   rangeLabel,
   setupKey,
   totalLoadKg,
   currentStationIndex,
-  RATING_GLYPH,
   type BoardRowItem,
   type LoadBasis,
 } from '../../services';
@@ -95,6 +95,11 @@ import {
 import { RegisterLine } from './RegisterLine';
 import { StationLines } from './StationLines';
 import { StationSets } from './StationSets';
+import {
+  SessionTimetable,
+  type SessionTimetableCell,
+  type SessionTimetableRow,
+} from './SessionTimetable';
 import { VerdictRow } from './VerdictRow';
 import { SetupSheet } from './SetupSheet';
 import { InkRail, SwapGlyph } from './InkRail';
@@ -290,6 +295,7 @@ export function Floor() {
   // to see.
   const [mapCollapsed, setMapCollapsed] = useState(true);
   const [finishOpen, setFinishOpen] = useState(false);
+  const [notesFocused, setNotesFocused] = useState(false);
   const [confirmAddWindow, setConfirmAddWindow] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
@@ -750,6 +756,112 @@ export function Floor() {
     });
   }, [exercise, recordTotalKg, unit]);
 
+  // THE SESSION BOARD — timetable grid rows and draft counts.
+  const boardSummary = useMemo(() => {
+    let logged = 0;
+    let planned = 0;
+    let prs = 0;
+
+    const rows: SessionTimetableRow[] = exercises.map((ex, i) => {
+      const isCurrent = i === index;
+      const done = ex.sets.length;
+      logged += done;
+
+      const rxParts = ex.targetRx?.split('×') ?? [];
+      const parsedTarget = parseInt(rxParts[0]?.trim() ?? '', 10);
+      const exPlanned = Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : 0;
+      planned += exPlanned;
+
+      const exRxRange = rxParts[1]?.trim() ?? '';
+      const exTargetRange = isCurrent && targetRangeText ? targetRangeText : exRxRange;
+
+      const exPlate = ex.exerciseSlug ? SYSTEM_EXERCISES_BY_SLUG[ex.exerciseSlug] : undefined;
+      const exBodyweight =
+        exPlate?.modality === 'floor' && ex.sets.every((s) => (s.weight ?? 0) <= 0);
+      const exRecordKg =
+        setupRecords.get(setupKey(ex.exerciseName, ex.setupLabel))?.bestTotalKg ?? null;
+
+      const cells: SessionTimetableCell[] = ex.sets.map((s) => {
+        const setTotalKg = totalLoadKg(s.weight ?? 0, ex.loadBasis);
+        const isRecord =
+          exRecordKg != null && setTotalKg > exRecordKg && setTotalKg > 0;
+        if (isRecord) prs += 1;
+        const displayWeight = String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit)));
+        const reps = s.reps ?? 0;
+        return {
+          key: s.localId,
+          state: 'done',
+          primary: exBodyweight ? `${COPY_MULTIPLY} ${reps}` : displayWeight,
+          secondary: exBodyweight ? 'reps' : `${COPY_MULTIPLY} ${reps}`,
+          record: isRecord,
+        };
+      });
+
+      if (isCurrent) {
+        const nextNum = done + 1;
+        const livePrimary = exBodyweight
+          ? armed.reps != null
+            ? `${COPY_MULTIPLY} ${armed.reps}`
+            : exTargetRange
+              ? `${COPY_MULTIPLY} ${exTargetRange}`
+              : `Set ${nextNum}`
+          : armed.weight != null
+            ? String(armed.weight)
+            : exTargetRange
+              ? `${COPY_MULTIPLY} ${exTargetRange}`
+              : `Set ${nextNum}`;
+        const liveSecondary = exBodyweight
+          ? armed.reps != null
+            ? 'reps'
+            : 'next'
+          : armed.weight != null && armed.reps != null
+            ? `${COPY_MULTIPLY} ${armed.reps}`
+            : 'next';
+        cells.push({
+          key: `${ex.localId}-live`,
+          state: 'live',
+          primary: livePrimary,
+          secondary: liveSecondary,
+        });
+      }
+
+      const plannedStart = isCurrent ? done + 2 : done + 1;
+      for (let n = plannedStart; n <= exPlanned; n += 1) {
+        cells.push({
+          key: `${ex.localId}-plan-${n}`,
+          state: 'planned',
+          primary: '',
+          secondary: exTargetRange ? `${COPY_MULTIPLY} ${exTargetRange}` : '',
+        });
+      }
+
+      const { label: rowLabel, sublabel: rowSublabel, fullLabel } =
+        floorBoardRowParts(exercises, i);
+
+      return {
+        key: ex.localId,
+        index: i + 1,
+        name: rowLabel,
+        note: rowSublabel,
+        current: isCurrent,
+        cells,
+        testID: `floor-map-row-${i}`,
+        accessibilityLabel: `Station ${i + 1}, ${fullLabel}, ${done} sets logged. Go to station`,
+        onPress: () => {
+          openingSettledRef.current = true;
+          userScrolledRef.current = true;
+          setStationIndex(i);
+          setInstrument('iron');
+          setMapCollapsed(true);
+          scrollRef.current?.scrollTo({ y: 0, animated: true });
+        },
+      };
+    });
+
+    const maxCols = rows.reduce((max, r) => Math.max(max, r.cells.length), 0);
+    return { rows, maxCols, logged, planned, prs };
+  }, [exercises, index, setupRecords, unit, armed.weight, armed.reps, targetRangeText]);
+
   // The rest line — the clock's read side; runs the default interval
   // and accepts ±15 s adjustments from the rest band.
   const restLine: RestLine | null = restClock.active
@@ -956,20 +1068,13 @@ export function Floor() {
           onLayout={(e) => setScrollerH(Math.floor(e.nativeEvent.layout.height))}
           testID="floor-scroll"
         >
-          {/* THE SESSION BOARD — the whole day at a glance: hairline +
-              ruled rows, nothing else (the title-row toggle is
-              deleted — MAP is the board's one toggle; the day's name
-              already states itself on the statement above). Pull up
-              (or tap MAP) to read it; every row is a jump; INK IS
-              STATE (the sight amendment): the current row is the only
-              full-ink row, done rows carry their figure in muted. */}
+          {/* THE SESSION BOARD — the whole session on one timetable grid:
+              one fact line above ("{logged} of {planned} sets done · {n} PR"),
+              stations down, sets across (done tinted with top-left PR tag,
+              current station's next set outlined in red, planned sets muted),
+              then ruled rows for adding the other window or another lift. */}
           <View
-            style={[
-              mapCollapsed ? styles.boardPanelCollapsed : styles.boardPanel,
-              !mapCollapsed
-                ? { borderTopColor: colors.mobilePremium.hairlineBorder }
-                : null,
-            ]}
+            style={mapCollapsed ? styles.boardPanelCollapsed : styles.boardPanel}
             onLayout={(e) => {
               const h = Math.ceil(e.nativeEvent.layout.height);
               mapHeightRef.current = h;
@@ -977,110 +1082,109 @@ export function Floor() {
             }}
             testID="floor-map"
           >
-            {mapCollapsed ? null : exercises.map((ex, i) => {
-              const isCurrent = i === index;
-              const done = ex.sets.length;
-              const slotTarget = parseInt(ex.targetRx?.split('×')[0] ?? '', 10);
-              const target = Number.isFinite(slotTarget) && slotTarget > 0 ? slotTarget : 0;
-              const figure = done > 0 ? (target > 0 ? `${done}/${target}` : `${done}`) : null;
-              // THE VERDICT GLYPH — the notebook's mark rides the map
-              // row beside the sets figure: the session reads as a
-              // collection of rated stations (the quiet incentive to
-              // rate them all). Same ink state as its row.
-              const verdict = ex.rating ? RATING_GLYPH[ex.rating] : null;
-              const rowFigure =
-                figure != null && verdict ? `${figure} ${verdict}` : (figure ?? verdict ?? null);
-              const { label: rowLabel, sublabel: rowSublabel, fullLabel } =
-                floorBoardRowParts(exercises, i);
-              return (
-                <RegisterLine
-                  key={ex.localId}
-                  label={rowLabel}
-                  sublabel={rowSublabel}
-                  figure={rowFigure}
-                  muted={!isCurrent}
-                  bold={isCurrent}
-                  onPress={() => {
-                    openingSettledRef.current = true;
-                    userScrolledRef.current = true;
-                    setStationIndex(i);
-                    setInstrument('iron');
-                    // The pick folds the board — you asked for the
-                    // station, not the map (y: 0 — the station IS the
-                    // top once the board folds).
-                    setMapCollapsed(true);
-                    scrollRef.current?.scrollTo({ y: 0, animated: true });
-                  }}
-                  accessibilityLabel={`Station ${i + 1}, ${fullLabel}, ${done} sets logged. Go to station`}
-                  testID={`floor-map-row-${i}`}
-                  figureTestID={`floor-map-figure-${i}`}
-                />
-              );
-            })}
-            {/* THE OTHER WINDOW'S TAIL — one big session: a whisper
-                row (quieter than a way-forward line — it edits the
-                day, it isn't a destination) with a two-tap confirm
-                (the receipt-delete precedent: deliberate, no modal).
-                Disappears once its stations ride the board. */}
-            {mapCollapsed || !(otherMissing && otherWindow) ? null : (
-              <Pressable
-                onPress={() => {
-                  if (confirmAddWindow) {
-                    appendDraftSlots(otherSlots, {
-                      sessions: history,
-                      overrides: programOverrides,
-                      window: otherWindow,
-                    });
-                    setConfirmAddWindow(false);
-                  } else {
-                    setConfirmAddWindow(true);
-                  }
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Add the ${otherWindow.toUpperCase()} exercises to this session${confirmAddWindow ? ' — tap again to confirm' : ''}`}
-                style={({ pressed }) => [
-                  styles.addWindowRow,
-                  { borderTopColor: colors.mobilePremium.hairlineBorder },
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`floor-add-${otherWindow}`}
-              >
+            {mapCollapsed ? null : (
+              <>
                 <Text
-                  style={[
-                    styles.addWindowWord,
-                    { color: confirmAddWindow ? colors.text : colors.textMuted },
-                  ]}
+                  style={[styles.boardFactLine, { color: colors.textSecondary }]}
+                  testID="floor-map-summary"
                 >
-                  {confirmAddWindow
-                    ? `TAP AGAIN · ADD ${otherWindow.toUpperCase()} BLOCK`
-                    : `+ ADD ${otherWindow.toUpperCase()} EXERCISES`}
+                  {joinFacts([
+                    `${boardSummary.logged} of ${boardSummary.planned} sets done`,
+                    boardSummary.prs > 0 ? `${boardSummary.prs} PR` : null,
+                  ])}
                 </Text>
-              </Pressable>
+                {boardSummary.rows.length > 0 ? (
+                  <SessionTimetable
+                    rows={boardSummary.rows}
+                    setColumns={boardSummary.maxCols}
+                    showHeader={boardSummary.maxCols > 0}
+                    testIDPrefix="floor-map-grid"
+                  />
+                ) : null}
+                {/* THE OTHER WINDOW'S TAIL — ruled row under the grid with
+                    two-step confirm and a chevron. */}
+                {otherMissing && otherWindow ? (
+                  <Pressable
+                    onPress={() => {
+                      if (confirmAddWindow) {
+                        appendDraftSlots(otherSlots, {
+                          sessions: history,
+                          overrides: programOverrides,
+                          window: otherWindow,
+                        });
+                        setConfirmAddWindow(false);
+                      } else {
+                        setConfirmAddWindow(true);
+                      }
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add the ${otherWindow.toUpperCase()} exercises to this session${confirmAddWindow ? ' — tap again to confirm' : ''}`}
+                    style={({ pressed }) => [
+                      styles.boardRuledRow,
+                      { borderBottomColor: colors.border },
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID={`floor-add-${otherWindow}`}
+                  >
+                    <Text
+                      style={[
+                        styles.boardRuledWord,
+                        { color: confirmAddWindow ? colors.brandText : colors.text },
+                      ]}
+                    >
+                      {confirmAddWindow
+                        ? `TAP AGAIN · ADD ${otherWindow.toUpperCase()} BLOCK`
+                        : `+ ADD ${otherWindow.toUpperCase()} EXERCISES`}
+                    </Text>
+                    <ChevronRight size={20} color={colors.textMuted} />
+                  </Pressable>
+                ) : null}
+                {/* The board's own add-exercise ruled row. */}
+                <Pressable
+                  onPress={navigateToExerciseDatabase}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add exercise from library"
+                  style={({ pressed }) => [
+                    styles.boardRuledRow,
+                    { borderBottomColor: colors.border },
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID="floor-map-add-exercise"
+                >
+                  <View style={styles.boardRuledLead}>
+                    <Plus size={16} color={colors.textMuted} strokeWidth={2} />
+                    <Text style={[styles.boardRuledWord, { color: colors.text }]}>
+                      Add exercise
+                    </Text>
+                  </View>
+                  <ChevronRight size={20} color={colors.textMuted} />
+                </Pressable>
+                {cardioDrafts.map((c, i) => {
+                  const isActive = instrument === 'cardio' && activeCardio?.localId === c.localId;
+                  const total = c.rows.reduce((n, r) => n + r.durationSec, 0);
+                  return (
+                    <RegisterLine
+                      key={c.localId}
+                      label={CARDIO_STATIONS[c.station].name}
+                      figure={c.rows.length > 0 ? formatCardioDuration(total) : null}
+                      muted={!isActive}
+                      bold={isActive}
+                      onPress={() => {
+                        openingSettledRef.current = true;
+                        userScrolledRef.current = true;
+                        setActiveCardioId(c.localId);
+                        setInstrument('cardio');
+                        setMapCollapsed(true);
+                        scrollRef.current?.scrollToEnd({ animated: true });
+                      }}
+                      accessibilityLabel={`Cardio, ${CARDIO_STATIONS[c.station].name}, ${c.rows.length} sittings. Focus the machine`}
+                      testID={`floor-map-cardio-${i}`}
+                      figureTestID={`floor-map-cardio-figure-${i}`}
+                    />
+                  );
+                })}
+              </>
             )}
-            {mapCollapsed ? null : cardioDrafts.map((c, i) => {
-              const isActive = instrument === 'cardio' && activeCardio?.localId === c.localId;
-              const total = c.rows.reduce((n, r) => n + r.durationSec, 0);
-              return (
-                <RegisterLine
-                  key={c.localId}
-                  label={CARDIO_STATIONS[c.station].name}
-                  figure={c.rows.length > 0 ? formatCardioDuration(total) : null}
-                  muted={!isActive}
-                  bold={isActive}
-                  onPress={() => {
-                    openingSettledRef.current = true;
-                    userScrolledRef.current = true;
-                    setActiveCardioId(c.localId);
-                    setInstrument('cardio');
-                    setMapCollapsed(true);
-                    scrollRef.current?.scrollToEnd({ animated: true });
-                  }}
-                  accessibilityLabel={`Cardio, ${CARDIO_STATIONS[c.station].name}, ${c.rows.length} sittings. Focus the machine`}
-                  testID={`floor-map-cardio-${i}`}
-                  figureTestID={`floor-map-cardio-figure-${i}`}
-                />
-              );
-            })}
           </View>
 
           {/* THE STATION — its wrapper floors at the scroller's height
@@ -1511,12 +1615,28 @@ export function Floor() {
               </View>
             ))}
           </View>
-          <MobileInput
-            label="Notes"
-            value={draft?.notes ?? ''}
-            onChangeText={setDraftNotes}
-            placeholder="How did it feel?"
-          />
+          <View style={styles.finishNotesGroup}>
+            <Text style={[styles.finishRowLabel, { color: colors.textMuted }]}>
+              Notes
+            </Text>
+            <TextInput
+              value={draft?.notes ?? ''}
+              onChangeText={setDraftNotes}
+              placeholder="How did it feel?"
+              placeholderTextColor={colors.textSecondary}
+              accessibilityLabel="Notes"
+              onFocus={() => setNotesFocused(true)}
+              onBlur={() => setNotesFocused(false)}
+              style={[
+                styles.finishNotesInput,
+                {
+                  color: colors.text,
+                  borderBottomWidth: notesFocused ? 2 : 1,
+                  borderBottomColor: notesFocused ? colors.text : colors.border,
+                },
+              ]}
+            />
+          </View>
           <View style={{ height: 16 }} />
           <MobilePrimaryButton
             onPress={handleSave}
@@ -1605,17 +1725,27 @@ export function Floor() {
 }
 
 const styles = StyleSheet.create({
-  // The other window's whisper row — furniture caps on the board's
-  // ground, hairline above, quiet by design (it edits the day).
-  addWindowRow: {
-    borderTopWidth: 1,
-    paddingTop: 8,
-    marginTop: 4,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  addWindowWord: {
+  boardFactLine: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  boardRuledRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    borderBottomWidth: 1,
+  },
+  boardRuledLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  boardRuledWord: {
+    ...theme.typography.mobileBody,
   },
   announceLine: {
     position: 'absolute',
@@ -1683,14 +1813,12 @@ const styles = StyleSheet.create({
   stationContentCompact: {
     paddingTop: 0,
   },
-  // THE SESSION BOARD — ruled register lines under a hairline: the
-  // day at a glance, no panel.
+  // THE SESSION BOARD — timetable grid + ruled tail rows.
   boardPanel: {
-    borderTopWidth: 1,
-    paddingVertical: 6,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
   boardPanelCollapsed: {
-    borderTopWidth: 0,
     paddingVertical: 0,
   },
   stationHead: {
@@ -1844,6 +1972,19 @@ const styles = StyleSheet.create({
   finishRowValue: {
     ...theme.typography.mobileItemTitle,
     fontVariant: ['tabular-nums'],
+  },
+  finishNotesGroup: {
+    gap: 6,
+    marginBottom: 16,
+  },
+  finishNotesInput: {
+    ...theme.typography.mobileBody,
+    borderWidth: 0,
+    borderRadius: theme.shapes.control,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 10,
+    height: 54,
   },
   discardButton: {
     height: 44,

@@ -171,4 +171,42 @@ describe('StationSets', () => {
     );
     expect(container.querySelector('[testid="stage-set-live"]')?.textContent).toContain('Set 2');
   });
+
+  it('pins the 44x44 remove pressable box strictly inside its own done cell', () => {
+    const { container } = render(
+      <Wrap>
+        <StationSets
+          sets={[{ localId: 's1', position: 1, displayWeight: '100', reps: 8 }]}
+          plannedSets={3}
+          targetRange={`8${R}10`}
+          unit="lb"
+          onRemove={() => {}}
+        />
+      </Wrap>,
+    );
+
+    const doneCell = container.querySelector('[testid="stage-set-row-1"]');
+    const slotStyle = flattenedStyle(doneCell?.parentElement ?? null);
+    const cellStyle = flattenedStyle(doneCell);
+    const removeBtn = container.querySelector('[testid="stage-set-remove-1"]');
+    const removeStyle = flattenedStyle(removeBtn);
+
+    const cellMinWidth = Number(slotStyle.minWidth);
+    const cellMinHeight = Number(cellStyle.minHeight);
+    const btnWidth = Number(removeStyle.width);
+    const btnHeight = Number(removeStyle.height);
+    const btnTop = Number(removeStyle.top);
+    const btnRight = Number(removeStyle.right);
+
+    // Keeps the 44x44 touch target, clips overflow to the cell, and keeps
+    // the entire pressable box strictly inside the cell (clearing the 1px
+    // overlap with the adjacent live cell).
+    expect(slotStyle.overflow).toBe('hidden');
+    expect(btnWidth).toBe(44);
+    expect(btnHeight).toBe(44);
+    expect(btnRight).toBeGreaterThanOrEqual(2);
+    expect(btnTop).toBeGreaterThanOrEqual(0);
+    expect(btnRight + btnWidth).toBeLessThanOrEqual(cellMinWidth);
+    expect(btnTop + btnHeight).toBeLessThanOrEqual(cellMinHeight);
+  });
 });
