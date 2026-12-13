@@ -39,7 +39,11 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandStorage } from './storage';
-import { legacySetupFromTags, normalizeSetupLabel } from '../services';
+import {
+  legacySetupFromTags,
+  normalizeSetupLabel,
+  relabelOverrideSetups,
+} from '../services';
 import type { ProgramSlotOverride } from '../shared/types';
 
 /** The store's override value — the shared vocabulary (swap, sets,
@@ -97,6 +101,14 @@ interface ProgramOverrideState {
    * them deliberately). */
   setOverride: (key: string, next: ProgramOverride) => void;
   clearOverride: (key: string) => void;
+  /** SETUP CONTINUITY (Run A): every pin naming the old setup label
+   *  takes the new one — after a relabel or a restore — so a pinned
+   *  slot never rehydrates a retired setup. An absent `setupLabel`
+   *  (the authored setup stands) never follows. */
+  relabelSetupPins: (
+    oldLabel: string | null,
+    newLabel: string | null,
+  ) => void;
 }
 
 export const useProgramOverrideStore = create<ProgramOverrideState>()(
@@ -139,6 +151,16 @@ export const useProgramOverrideStore = create<ProgramOverrideState>()(
           const next = { ...state.overrides };
           delete next[key];
           return { overrides: next };
+        }),
+      relabelSetupPins: (oldLabel, newLabel) =>
+        set((state) => {
+          const next = relabelOverrideSetups(state.overrides, oldLabel, newLabel);
+          // The helper hands back a fresh copy when nothing matched;
+          // only a real change is written so subscribers stay quiet.
+          const changed = Object.keys(state.overrides).some(
+            (key) => state.overrides[key] !== next[key],
+          );
+          return changed ? { overrides: next } : state;
         }),
     }),
     {

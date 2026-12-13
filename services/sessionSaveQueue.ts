@@ -13,6 +13,7 @@
 // stops the flush and waits for the condition to clear.
 
 import { BaseQueueService } from './base';
+import { relabelQueuedSession } from './setupContinuity';
 import { WorkoutService } from './workoutService';
 import { logger, type LogContext } from '../utils/logger';
 import type { LogSessionDTO } from '../shared/types';
@@ -62,6 +63,32 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
   /** Pending save count (reactive readers subscribe via onChange). */
   count(): number {
     return this.getAll().length;
+  }
+
+  /**
+   * SETUP CONTINUITY (Run A): every queued payload's entries of one
+   * movement carrying the old setup label take the new one — after a
+   * relabel or a restore — so a save waiting for a connection never
+   * re-inserts the retired setup. Returns how many payloads changed.
+   */
+  relabelQueuedSetups(
+    exerciseName: string,
+    oldLabel: string | null,
+    newLabel: string | null,
+  ): number {
+    let changed = 0;
+    for (const item of this.getAll()) {
+      const next = relabelQueuedSession(item.dto, exerciseName, oldLabel, newLabel);
+      if (next !== item.dto) {
+        this.queue = this.queue.map((q) => (q.id === item.id ? { ...q, dto: next } : q));
+        changed += 1;
+      }
+    }
+    if (changed > 0) {
+      void this.persistQueue();
+      this.notify();
+    }
+    return changed;
   }
 
   /**

@@ -184,6 +184,15 @@ requires owner sign-off (`CLAUDE.md` invariant 4).
   (`selectRelabelRowIds`), at the owner's explicit action. Relabeling
   into the plain setup writes `''` (never `NULL`) so legacy `tags` never
   resurface on read.
+  **The restore behind UNDO (2026-12-12, owner decision — setup
+  continuity):** the same carve-out blesses writing `setup_label` BACK by
+  row id (`WorkoutRepository.restoreSetupLabels`) for only the rows a
+  relabel changed, each to the label it resolved to before the change
+  (plain as `''`, never `NULL`) — an undo after a merge moves only the
+  rows that were moved, never the rows that already belonged to the
+  target. The tracked relabel (`relabelSetupTracked`) returns that
+  per-row snapshot and counts every matching row all time, past the
+  database's 1,000-row page cap.
 
 ## 3.5 Session-time substitution (the swap)
 

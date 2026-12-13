@@ -79,6 +79,53 @@ export interface RelabelCandidateRow {
   tags: string[] | null;
 }
 
+/** A candidate row as the tracked relabel reads it: the columns
+ * `selectRelabelRowIds` needs plus whether the row has any set. */
+export interface RelabelSnapshotRow extends RelabelCandidateRow {
+  hasSets: boolean;
+}
+
+/** The raw shape of one paged candidate row (the sets ride as a LEFT
+ * join — an empty array is a row with no sets). */
+export interface RawSnapshotRow {
+  id: string;
+  setup_label: string | null;
+  tags: string[] | null;
+  logged_sets: Array<{ id: string }> | null;
+}
+
+/** A matched candidate row with the label it RESOLVED to — what an
+ * exact restore writes back. */
+export interface MatchedRelabelRow extends RelabelSnapshotRow {
+  previousLabel: string | null;
+}
+
+/** One row a tracked relabel changed, with the label it resolved to
+ * BEFORE the write (null = plain). This is what an exact restore needs:
+ * a merge moves only the rows that were moved, never the rows that
+ * already belonged to the target. */
+export interface RelabelRowSnapshot {
+  id: string;
+  previousLabel: string | null;
+}
+
+/** The two counts every relabel reports (D4 / D9): every matching row,
+ * and the matching rows that have at least one set. */
+export interface RelabelCounts {
+  total: number;
+  liftsWithSets: number;
+}
+
+/** The tracked relabel's report. `changed` lists every row written in
+ * this call; `complete` is false when a chunk failed part-way (D8), in
+ * which case `changed` is exactly what DID land and `failed` the rows
+ * still carrying the old label — a retry or a restore knows the state. */
+export interface TrackedRelabelResult extends RelabelCounts {
+  changed: RelabelRowSnapshot[];
+  complete: boolean;
+  failed: string[];
+}
+
 export type RelabelLabelResolver = (row: RelabelCandidateRow) => string | null;
 
 interface LoggedSetRow {
@@ -134,6 +181,10 @@ export class WorkoutRepository
   private static LOGGED_SETS = 'logged_sets';
   private static LOGGED_CARDIO = 'logged_cardio';
   private static RELABEL_CHUNK_SIZE = 100;
+  /** PostgREST caps one response at 1,000 rows; the relabel reads in
+   * pages under that so a lift with more history is never cut short. */
+  private static RELABEL_PAGE_SIZE = 500;
+  private static MAX_RELABEL_PAGES = 10_000;
 
   /** List recent sessions (headers) for the home / history screens. */
   async findAll(
@@ -594,6 +645,11 @@ export class WorkoutRepository
    * `selectRelabelRowIds`, and updates `setup_label` by id in chunks.
    * When `newLabel` normalizes to null, writes '' (never NULL, so legacy
    * tags never spring back).
+   *
+   * The count-only surface the present caller (Settings) reads. Left
+   * EXACTLY as it was (its own select, unpaged): its call site and its
+   * tests are untouched. The lossless, paged path is the NEW method
+   * `relabelSetupTracked` below.
    */
   async relabelSetup(
     exerciseName: string,
@@ -652,6 +708,271 @@ export class WorkoutRepository
       return this.handleError('relabelSetup', e);
     }
   }
+
+  /**
+   * The lossless relabel (setup continuity, Run A). Same selection and
+   * same chunked write as `relabelSetup`, and in addition:
+   *
+   * - the select is PAGED past the database's 1,000-row response cap, so
+   *   every matching row is found all time;
+   * - the label every changed row resolved to BEFORE the write is kept
+   *   (null for plain, a legacy row with a NULL column included), so a
+   *   restore can write it back BY ROW ID — an undo after a merge moves
+   *   only the rows that were moved, never the rows that already
+   *   belonged to the target;
+   * - a chunk that fails does not throw the knowledge away (D8): the
+   *   result still reports every row that DID change and the rows left
+   *   behind, with `complete: false`.
+   */
+  async relabelSetupTracked(
+    exerciseName: string,
+    oldLabel: string | null,
+    newLabel: string | null,
+    resolveLabel: RelabelLabelResolver,
+  ): Promise<RepositoryResult<TrackedRelabelResult>> {
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        return err('Not authenticated', RepositoryErrorCode.UNAUTHORIZED);
+      }
+      const userId = userData.user.id;
+      const targetName = exerciseName.trim().toLowerCase();
+      if (targetName.length === 0) {
+        return ok({ total: 0, liftsWithSets: 0, changed: [], complete: true, failed: [] });
+      }
+
+      const exerciseIds = await this.resolveExerciseIdsByName(targetName, userId);
+      if (exerciseIds.length === 0) {
+        return ok({ total: 0, liftsWithSets: 0, changed: [], complete: true, failed: [] });
+      }
+
+      const rows = await this.selectRelabelCandidatesPaged(exerciseIds, userId);
+      const matched = selectRelabelSnapshotRows(rows, oldLabel, resolveLabel);
+
+      const storedLabel = formatRelabelTarget(newLabel);
+      const changed: RelabelRowSnapshot[] = [];
+      const failed: string[] = [];
+      let complete = true;
+      for (let i = 0; i < matched.length; i += WorkoutRepository.RELABEL_CHUNK_SIZE) {
+        const chunk = matched.slice(i, i + WorkoutRepository.RELABEL_CHUNK_SIZE);
+        try {
+          await this.writeSetupLabelByRows(chunk, storedLabel);
+        } catch (e) {
+          // D8: stop at the first failed chunk — later rows still carry
+          // the old label and a retry would re-find them. The knowledge
+          // of what DID land is not thrown away: the result is a
+          // success carrying `complete: false`, the rows that changed,
+          // and the ids left behind, so a retry or a restore knows the
+          // state.
+          complete = false;
+          for (const row of matched.slice(i)) failed.push(row.id);
+          break;
+        }
+        for (const row of chunk) {
+          changed.push({ id: row.id, previousLabel: row.previousLabel });
+        }
+      }
+
+      const counts = countMatchedRows(matched);
+      return ok({ ...counts, changed, complete, failed });
+    } catch (e) {
+      return this.handleError('relabelSetupTracked', e);
+    }
+  }
+
+  /**
+   * Write `setup_label` back BY ROW ID for the lifter's own rows — the
+   * restore behind an UNDO. Each entry carries the label its row resolved
+   * to before the relabel; plain is written as '' (never NULL, exactly
+   * as `formatRelabelTarget` does) so legacy tags cannot resurface. A
+   * legacy row whose column was NULL is restored as plain the same way.
+   * Only rows whose id is in the list are touched. Returns how many rows
+   * were restored; a chunk that fails stops the loop and the count says
+   * how many landed (D8).
+   */
+  async restoreSetupLabels(
+    rows: ReadonlyArray<RelabelRowSnapshot>,
+  ): Promise<RepositoryResult<number>> {
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        return err('Not authenticated', RepositoryErrorCode.UNAUTHORIZED);
+      }
+      if (rows.length === 0) return ok(0);
+      const userId = userData.user.id;
+
+      // The restore is BY ROW ID and for the lifter's OWN rows only.
+      const owned = new Set(
+        await this.selectOwnedRowIds(
+          rows.map((r) => r.id),
+          userId,
+        ),
+      );
+      const scoped = rows.filter((r) => owned.has(r.id));
+
+      // Rows are written in their given order, chunked; each chunk is
+      // one label so a restore spanning several previous labels writes
+      // each row its own. A failed chunk stops the loop and the count
+      // says how many rows landed before it (D8).
+      let restored = 0;
+      for (let i = 0; i < scoped.length; i += WorkoutRepository.RELABEL_CHUNK_SIZE) {
+        const chunk = scoped.slice(i, i + WorkoutRepository.RELABEL_CHUNK_SIZE);
+        const byLabel = new Map<string, string[]>();
+        for (const row of chunk) {
+          const stored = formatRelabelTarget(row.previousLabel);
+          const ids = byLabel.get(stored) ?? [];
+          ids.push(row.id);
+          byLabel.set(stored, ids);
+        }
+        for (const [storedLabel, ids] of byLabel) {
+          const { error: updateErr } = await supabase
+            .from(WorkoutRepository.LOGGED_EXERCISES)
+            .update({ setup_label: storedLabel })
+            .in('id', ids);
+          if (updateErr) throw updateErr;
+          restored += ids.length;
+        }
+      }
+      return ok(restored);
+    } catch (e) {
+      return this.handleError('restoreSetupLabels', e);
+    }
+  }
+
+  /**
+   * The exact count (D4): the lifter's own rows of one movement whose
+   * resolved setup label equals `label`, ALL TIME, paged past the
+   * database's 1,000-row response cap. Returns every matching row and
+   * the matching rows that have at least one set — the two numbers a
+   * later screen shows before and after a relabel (D9).
+   */
+  async countSetupRows(
+    exerciseName: string,
+    label: string | null,
+    resolveLabel: RelabelLabelResolver,
+  ): Promise<RepositoryResult<RelabelCounts>> {
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        return err('Not authenticated', RepositoryErrorCode.UNAUTHORIZED);
+      }
+      const userId = userData.user.id;
+      const targetName = exerciseName.trim().toLowerCase();
+      if (targetName.length === 0) {
+        return ok({ total: 0, liftsWithSets: 0 });
+      }
+
+      const exerciseIds = await this.resolveExerciseIdsByName(targetName, userId);
+      if (exerciseIds.length === 0) return ok({ total: 0, liftsWithSets: 0 });
+
+      const rows = await this.selectRelabelCandidatesPaged(exerciseIds, userId);
+      const matched = selectRelabelSnapshotRows(rows, label, resolveLabel);
+      return ok(countMatchedRows(matched));
+    } catch (e) {
+      return this.handleError('countSetupRows', e);
+    }
+  }
+
+  /** The exercises rows (system seed + the lifter's own) whose name
+   * matches, case-insensitively — the identity join (by NAME). */
+  private async resolveExerciseIdsByName(targetName: string, userId: string): Promise<string[]> {
+    const { data: exerciseRows, error: exErr } = await supabase
+      .from('exercises')
+      .select('id, name')
+      .or(`user_id.is.null,user_id.eq.${userId}`);
+    if (exErr) throw exErr;
+    return (
+      (exerciseRows as Array<{ id: string; name: string }> | null) ?? []
+    )
+      .filter((r) => r.name.trim().toLowerCase() === targetName)
+      .map((r) => r.id);
+  }
+
+  /** One page of the lifter's candidate rows for these exercises. The
+   * sets ride as a LEFT join on `logged_sets(id)`: an empty array is a
+   * row with no sets (still a matching row — D9), a non-empty one is a
+   * lift with sets. */
+  private selectRelabelCandidatesPage(
+    exerciseIds: string[],
+    userId: string,
+    from: number,
+    to: number,
+  ) {
+    return supabase
+      .from(WorkoutRepository.LOGGED_EXERCISES)
+      .select('id, setup_label, tags, logged_sets(id), sessions!inner(user_id)')
+      .in('exercise_id', exerciseIds)
+      .eq('sessions.user_id', userId)
+      .order('id')
+      .range(from, to);
+  }
+
+  /**
+   * Every candidate row, paged. PostgREST caps a response at 1,000 rows
+   * and silently truncates past it — pages under the cap are walked
+   * until a page comes back short. A stable order on `id` keeps a page
+   * boundary from skipping or repeating a row.
+   */
+  private async selectRelabelCandidatesPaged(
+    exerciseIds: string[],
+    userId: string,
+  ): Promise<RelabelSnapshotRow[]> {
+    const pageSize = WorkoutRepository.RELABEL_PAGE_SIZE;
+    const all: RelabelSnapshotRow[] = [];
+    for (let page = 0; page < WorkoutRepository.MAX_RELABEL_PAGES; page++) {
+      const from = page * pageSize;
+      const { data, error } = await this.selectRelabelCandidatesPage(
+        exerciseIds,
+        userId,
+        from,
+        from + pageSize - 1,
+      );
+      if (error) throw error;
+      const rows = ((data as unknown as RawSnapshotRow[] | null) ?? []).map(toSnapshotRow);
+      all.push(...rows);
+      if (rows.length < pageSize) break;
+    }
+    return all;
+  }
+
+  /**
+   * The lifter's OWN logged-exercise rows among `ids` — the ownership
+   * scope every by-id write is cut to. RLS already enforces this; the
+   * explicit read keeps the restore from ever naming a row the lifter
+   * does not own (D5) and bounds the write to what was read.
+   */
+  private async selectOwnedRowIds(ids: string[], userId: string): Promise<string[]> {
+    const owned: string[] = [];
+    const pageSize = WorkoutRepository.RELABEL_PAGE_SIZE;
+    for (let page = 0; page < WorkoutRepository.MAX_RELABEL_PAGES; page++) {
+      const from = page * pageSize;
+      const { data, error } = await supabase
+        .from(WorkoutRepository.LOGGED_EXERCISES)
+        .select('id, sessions!inner(user_id)')
+        .in('id', ids)
+        .eq('sessions.user_id', userId)
+        .order('id')
+        .range(from, from + pageSize - 1);
+      if (error) throw error;
+      const rows = (data as Array<{ id: string }> | null) ?? [];
+      owned.push(...rows.map((r) => r.id));
+      if (rows.length < pageSize) break;
+    }
+    return owned;
+  }
+
+  /** One chunk's write: `setup_label` by row id. Throws on error so the
+   * caller can account for exactly which rows did not land. */
+  private async writeSetupLabelByRows(
+    chunk: ReadonlyArray<RelabelRowSnapshot & { id: string }>,
+    storedLabel: string,
+  ): Promise<void> {
+    const { error } = await supabase
+      .from(WorkoutRepository.LOGGED_EXERCISES)
+      .update({ setup_label: storedLabel })
+      .in('id', chunk.map((r) => r.id));
+    if (error) throw error;
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -687,14 +1008,58 @@ export function selectRelabelRowIds(
   return matched;
 }
 
-/**
- * Pure target value written to `logged_exercises.setup_label` during
- * relabel. When `newLabel` normalizes to null, returns `''` (never NULL,
- * because NULL means "derive from tags" and legacy rows would spring back).
- */
-export function formatRelabelTarget(newLabel: string | null): string {
-  return normalizeSetupLabel(newLabel) ?? '';
-}
+  /**
+   * Pure target value written to `logged_exercises.setup_label` during
+   * relabel. When `newLabel` normalizes to null, returns `''` (never NULL,
+   * because NULL means "derive from tags" and legacy rows would spring back).
+   */
+  export function formatRelabelTarget(newLabel: string | null): string {
+    return normalizeSetupLabel(newLabel) ?? '';
+  }
+
+  /** The two counts of a matched set of rows: every row, and the rows
+   * that have at least one set. */
+  export function countMatchedRows(
+    matched: ReadonlyArray<{ hasSets: boolean }>,
+  ): RelabelCounts {
+    return {
+      total: matched.length,
+      liftsWithSets: matched.filter((row) => row.hasSets).length,
+    };
+  }
+
+  /** Raw paged row -> snapshot row: `hasSets` is simply "any set rode along". */
+  export function toSnapshotRow(row: RawSnapshotRow): RelabelSnapshotRow {
+    return {
+      id: row.id,
+      setup_label: row.setup_label,
+      tags: row.tags,
+      hasSets: (row.logged_sets?.length ?? 0) > 0,
+    };
+  }
+
+  /**
+   * Pure selection for the TRACKED relabel: every row whose resolved label
+   * equals `oldLabel` (the same comparison `selectRelabelRowIds` makes),
+   * each carrying the label it resolved to — `null` for plain, including
+   * a legacy row whose column is NULL. That resolved label is what the
+   * restore writes back, so an undo is lossless.
+   */
+  export function selectRelabelSnapshotRows(
+    rows: ReadonlyArray<RelabelSnapshotRow>,
+    oldLabel: string | null,
+    resolveLabel: RelabelLabelResolver,
+  ): MatchedRelabelRow[] {
+    const target = normalizeSetupLabel(oldLabel)?.toLowerCase() ?? null;
+    const matched: MatchedRelabelRow[] = [];
+    for (const row of rows) {
+      const resolved = normalizeSetupLabel(resolveLabel(row)) ?? null;
+      if ((resolved?.toLowerCase() ?? null) === target) {
+        matched.push({ ...row, previousLabel: resolved });
+      }
+    }
+    return matched;
+  }
 
 function toSession(row: SessionRow): TrainingSession {
   return {

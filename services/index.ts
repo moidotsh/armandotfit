@@ -158,3 +158,12 @@ export {
   type SlotPrescription,
   type BoardRowItem,
 } from './setupPlan';
+export {
+  setupLabelMatches,
+  relabelDraftSetup,
+  relabelOverrideSetups,
+  relabelQueuedSession,
+  summarizeRelabelCounts,
+  type ContinuityDraftExercise,
+  type ContinuityDraftSession,
+} from './setupContinuity';
