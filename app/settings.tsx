@@ -19,25 +19,43 @@
 // Stored values, handlers, testIDs and routes are untouched.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Check, X } from '@tamagui/lucide-icons-2';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { X } from '@tamagui/lucide-icons-2';
 import {
   MobileInput,
   MobilePrimaryButton,
-  MobileSheet,
 } from '../components/MobilePremium';
-import { BoardShell, RegisterLine } from '../components/composed';
+import {
+  BoardShell,
+  RegisterLine,
+  SetupRelabelResultLine,
+  SetupRelabelSheet,
+  formatMergeSentence,
+  formatUndoSuccessText,
+  type SetupRelabelOutcome,
+  type SetupRelabelRestoredEvent,
+  type SetupSentencePart,
+} from '../components/composed';
 import { useAuth, useAppTheme, type ColorSchemePreference } from '../context';
 import { navigateToPremiumShowcase, replaceWithLogin, safeGoBack } from '../navigation';
 import { useProfile, useUpdateProfile, usePwaPrompt, useSessionHistory } from '../hooks';
-import { useAuthStore } from '../stores';
-import { DAY_OF_WEEK_LABELS, INTERVAL, theme,
-  PRESS_DIP, PRESS_DIP_PLATE
+import {
+  restoreMovedHolders,
+  syncHoldersWithRelabel,
+  useAuthStore,
+  useDeloadStore,
+  useSplitPreferenceStore,
+  type MovedHolders,
+} from '../stores';
+import {
+  DAY_OF_WEEK_LABELS,
+  theme,
+  PRESS_DIP,
+  PRESS_DIP_PLATE,
 } from '../constants';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
 import { useToast } from '../context';
-import { useDeloadStore, useSplitPreferenceStore } from '../stores';
 import {
   getMyPartnerCode,
   getPartner,
@@ -49,10 +67,7 @@ import {
 } from '../utils/supabase/repositories';
 import {
   COPY_MULTIPLY,
-  MAX_SETUP_LABEL_LENGTH,
-  WorkoutService,
   deriveSetupList,
-  normalizeSetupLabel,
   type LoadBasis,
   type PlanSession,
   type SetupSummary,
@@ -72,6 +87,7 @@ export interface SettingsSetupRow {
   displayLabel: string;
   basis: LoadBasis;
   basisCaption: string | null;
+  lastWeightKg: number | null;
   weightReps: string | null;
   recency: string;
   metaLine: string;
@@ -145,6 +161,7 @@ export function formatSettingsSetupRow(
     displayLabel,
     basis: summary.basis,
     basisCaption,
+    lastWeightKg: summary.lastWeightKg,
     weightReps,
     recency,
     metaLine,
@@ -234,14 +251,13 @@ export function deriveSettingsMergeTargets(
   return targets;
 }
 
-/** One plain sentence stating what a setup merge will do (D4). */
+/** Structured sentence parts stating what a setup merge will do (D4). */
 export function formatSettingsMergeSentence(
   oldLabel: string | null,
   targetLabel: string | null,
-): string {
-  const oldName = formatSettingsSetupLabel(oldLabel);
-  const targetName = formatSettingsSetupLabel(targetLabel);
-  return `Every lift logged as "${oldName}" will count as "${targetName}" from now on.`;
+  liftsWithSets?: number | null,
+): SetupSentencePart[] {
+  return formatMergeSentence(oldLabel, targetLabel, liftsWithSets);
 }
 
 // The theme's plain words. The stored keys stay the context's own:
@@ -404,8 +420,9 @@ export default function SettingsScreen() {
     }
   };
 
-  // YOUR SETUPS (D1–D5): grouped per movement from the cached session
-  // history, with rename and merge via WorkoutService.relabelSetup.
+  // YOUR SETUPS (D1–D5, Run B): grouped per movement from the cached
+  // session history, edited through the shared SetupRelabelSheet with
+  // exact DB counts, inline lossless UNDO, and holder write-through (D9).
   const historyQuery = useSessionHistory();
   const setupGroups = useMemo(
     () => deriveSettingsSetupGroups(historyQuery.data ?? [], weightUnit),
@@ -415,125 +432,54 @@ export default function SettingsScreen() {
     group: SettingsSetupGroup;
     row: SettingsSetupRow;
   } | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  const [mergeTarget, setMergeTarget] = useState<SettingsMergeTarget | null>(null);
-  const [relabelBusy, setRelabelBusy] = useState(false);
-  const [setupNote, setSetupNote] = useState<{ text: string; isError: boolean } | null>(null);
-  // The sheet's one error, placed under the control that raised it
-  // (the rename field or the merge confirm).
-  const [sheetError, setSheetError] = useState<{
-    text: string;
-    where: 'rename' | 'merge';
+  const [lastRelabel, setLastRelabel] = useState<{
+    outcome: SetupRelabelOutcome;
+    movedHolders: MovedHolders | null;
   } | null>(null);
+  const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
 
   const openSetupSheet = useCallback(
     (group: SettingsSetupGroup, row: SettingsSetupRow) => {
+      if (authStatus !== 'authenticated') return;
       setActiveSetup({ group, row });
-      setRenameDraft(row.label ?? '');
-      setMergeTarget(null);
-      setSheetError(null);
     },
-    [],
+    [authStatus],
   );
 
   const closeSetupSheet = useCallback(() => {
     setActiveSetup(null);
-    setRenameDraft('');
-    setMergeTarget(null);
-    setSheetError(null);
   }, []);
 
-  const mergeTargets = useMemo(
-    () =>
-      activeSetup
-        ? deriveSettingsMergeTargets(activeSetup.group, activeSetup.row)
-        : [],
-    [activeSetup],
-  );
-
-  const normalizedRename = normalizeSetupLabel(renameDraft);
-  const canRename =
-    activeSetup != null &&
-    normalizedRename !== null &&
-    normalizedRename !== activeSetup.row.label;
-
-  const runRelabel = useCallback(
-    async (
-      exerciseName: string,
-      oldLabel: string | null,
-      targetLabel: string | null,
-      mode: 'rename' | 'merge',
-    ) => {
-      if (relabelBusy) return;
-      const oldDisplay = formatSettingsSetupLabel(oldLabel);
-      const targetDisplay = formatSettingsSetupLabel(targetLabel);
-      setRelabelBusy(true);
-      setSheetError(null);
-      try {
-        const result = await WorkoutService.relabelSetup(
-          exerciseName,
-          oldLabel,
-          targetLabel,
-        );
-        if (!result.success) {
-          const message = result.error.message
-            ? `Could not update "${oldDisplay}": ${result.error.message}`
-            : `Could not update "${oldDisplay}". Please try again.`;
-          setSheetError({ text: message, where: mode });
-          setSetupNote({ text: message, isError: true });
-          return;
-        }
-
-        await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
-        closeSetupSheet();
-
-        if (result.data === 0) {
-          setSetupNote({
-            text: `No logged lifts matched "${oldDisplay}". Nothing changed.`,
-            isError: false,
-          });
-          return;
-        }
-
-        const countWord = result.data === 1 ? 'lift' : 'lifts';
-        setSetupNote({
-          text:
-            mode === 'merge'
-              ? `Merged "${oldDisplay}" into "${targetDisplay}" (${result.data} ${countWord}).`
-              : `Renamed "${oldDisplay}" to "${targetDisplay}" (${result.data} ${countWord}).`,
-          isError: false,
-        });
-      } catch (e) {
-        logger.warn('mutations', 'relabel setup failed:', e);
-        const message = `Could not update "${oldDisplay}". Please try again.`;
-        setSheetError({ text: message, where: mode });
-        setSetupNote({ text: message, isError: true });
-      } finally {
-        setRelabelBusy(false);
-      }
+  const handleSetupRelabeled = useCallback(
+    async (outcome: SetupRelabelOutcome) => {
+      const movedHolders: MovedHolders | null =
+        outcome.result.changed.length > 0
+          ? syncHoldersWithRelabel(
+              outcome.exerciseName,
+              outcome.oldLabel,
+              outcome.targetLabel,
+            )
+          : null;
+      setLastRelabel({ outcome, movedHolders });
+      setRestoredMessage(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
     },
-    [closeSetupSheet, queryClient, relabelBusy],
+    [queryClient],
   );
 
-  const handleConfirmRename = useCallback(async () => {
-    if (!activeSetup || !canRename || normalizedRename === null) return;
-    await runRelabel(
-      activeSetup.row.exerciseName,
-      activeSetup.row.label,
-      normalizedRename,
-      'rename',
-    );
-  }, [activeSetup, canRename, normalizedRename, runRelabel]);
-
-  const handleConfirmMerge = useCallback(async () => {
-    if (!activeSetup || !mergeTarget) return;
-    await runRelabel(
-      activeSetup.row.exerciseName,
-      activeSetup.row.label,
-      mergeTarget.label,
-      'merge',
-    );
-  }, [activeSetup, mergeTarget, runRelabel]);
+  const handleSetupRestored = useCallback(
+    async (event: SetupRelabelRestoredEvent) => {
+      const movedHolders =
+        lastRelabel?.outcome === event.outcome ? lastRelabel.movedHolders : null;
+      if (movedHolders) {
+        restoreMovedHolders(movedHolders, event.outcome.oldLabel);
+      }
+      setLastRelabel(null);
+      setRestoredMessage(formatUndoSuccessText(event.displayCount));
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [lastRelabel, queryClient],
+  );
 
   // The Log plate's disabled state — exactly the tile's old rule: a
   // write in flight, or nothing typed.
@@ -882,18 +828,12 @@ export default function SettingsScreen() {
           rename or merge. */}
       <View style={styles.block} testID="settings-your-setups">
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Your setups</Text>
-        {setupNote ? (
-          <Text
-            style={[
-              styles.note,
-              styles.noteSpaced,
-              { color: setupNote.isError ? colors.brandText : colors.textSecondary },
-            ]}
-            testID="settings-setups-note"
-          >
-            {setupNote.text}
-          </Text>
-        ) : null}
+        <SetupRelabelResultLine
+          outcome={lastRelabel?.outcome ?? null}
+          restoredMessage={restoredMessage}
+          onRestored={handleSetupRestored}
+          testID="settings-setups-note"
+        />
         {setupGroups.length > 0 ? (
           <View style={styles.setupGroups}>
             {setupGroups.map((group, groupIdx) => (
@@ -927,147 +867,19 @@ export default function SettingsScreen() {
         )}
       </View>
 
-      {/* THE SETUP SHEET — the kit's square sheet: the movement is the
-          title, the rename field writes on a rule, the merge options
-          are ruled rows, the confirm is a plate, and the error prints
-          in red under the control that raised it. */}
-      <MobileSheet
-        open={activeSetup != null}
+      {/* THE SETUP SHEET — shared with Exercise Detail (Run B). */}
+      <SetupRelabelSheet
+        open={authStatus === 'authenticated' && activeSetup != null}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen && !relabelBusy) {
-            closeSetupSheet();
-          }
+          if (!nextOpen) closeSetupSheet();
         }}
-        title={activeSetup?.row.exerciseName}
-        showHandle={false}
+        exerciseName={activeSetup?.row.exerciseName ?? ''}
+        setup={activeSetup?.row ?? null}
+        setups={activeSetup?.group.setups ?? []}
+        unit={weightUnit}
+        onRelabeled={handleSetupRelabeled}
         testID="settings-setup-sheet"
-      >
-        {activeSetup ? (
-          <ScrollView
-            style={styles.sheetScroll}
-            contentContainerStyle={styles.sheetContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {/* The row's own line under the heading: the setup and its
-                last fact. */}
-            <Text style={[styles.note, { color: colors.textMuted }]}>
-              {joinFacts([activeSetup.row.displayLabel, activeSetup.row.metaLine])}
-            </Text>
-
-            {/* Rename (D3) */}
-            <View style={styles.sheetSection}>
-              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-                Rename setup
-              </Text>
-              <MobileInput
-                label=""
-                value={renameDraft}
-                onChangeText={(text) => {
-                  setRenameDraft(text);
-                  if (sheetError) setSheetError(null);
-                }}
-                onSubmitEditing={() => void handleConfirmRename()}
-                maxLength={MAX_SETUP_LABEL_LENGTH}
-                placeholder="e.g. dual pulley"
-                editable={!relabelBusy}
-                style={styles.bareField}
-                testID="settings-rename-input"
-              />
-              {sheetError?.where === 'rename' ? (
-                <Text
-                  style={[styles.fieldError, { color: colors.brandText }]}
-                  testID="settings-sheet-error"
-                >
-                  {sheetError.text}
-                </Text>
-              ) : null}
-              <MobilePrimaryButton
-                onPress={() => void handleConfirmRename()}
-                disabled={!canRename || relabelBusy}
-                testID="settings-rename-confirm"
-                style={styles.plate}
-              >
-                {relabelBusy && !mergeTarget ? 'Saving…' : 'Rename'}
-              </MobilePrimaryButton>
-            </View>
-
-            {/* Merge into another setup (D4) */}
-            {mergeTargets.length > 0 ? (
-              <View style={styles.sheetSection}>
-                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-                  Merge into another setup
-                </Text>
-                <View style={[styles.register, { borderTopColor: colors.text }]}>
-                  {mergeTargets.map((target, idx) => {
-                    const isSelected = mergeTarget?.key === target.key;
-                    return (
-                      <Pressable
-                        key={target.key}
-                        disabled={relabelBusy}
-                        onPress={() => {
-                          setMergeTarget(isSelected ? null : target);
-                          if (sheetError) setSheetError(null);
-                        }}
-                        accessibilityRole="radio"
-                        accessibilityState={{
-                          selected: isSelected,
-                          disabled: relabelBusy,
-                        }}
-                        accessibilityLabel={`Merge into ${target.displayLabel}`}
-                        style={({ pressed }) => [
-                          styles.mergeRow,
-                          { borderBottomColor: colors.border },
-                          pressed && !relabelBusy ? { opacity: PRESS_DIP } : null,
-                        ]}
-                        testID={`settings-merge-option-${idx}`}
-                      >
-                        <Text
-                          style={[
-                            styles.mergeRowLabel,
-                            { color: isSelected ? colors.brandText : colors.text },
-                          ]}
-                        >
-                          {target.displayLabel}
-                        </Text>
-                        {isSelected ? <Check size={16} color={colors.text} /> : null}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {mergeTarget ? (
-                  <View style={styles.mergeConfirmBlock}>
-                    <Text
-                      style={[styles.mergeSentence, { color: colors.text }]}
-                      testID="settings-merge-sentence"
-                    >
-                      {formatSettingsMergeSentence(
-                        activeSetup.row.label,
-                        mergeTarget.label,
-                      )}
-                    </Text>
-                    <MobilePrimaryButton
-                      onPress={() => void handleConfirmMerge()}
-                      disabled={relabelBusy}
-                      testID="settings-merge-confirm"
-                    >
-                      {relabelBusy ? 'Merging…' : 'Merge setups'}
-                    </MobilePrimaryButton>
-                  </View>
-                ) : null}
-                {sheetError?.where === 'merge' ? (
-                  <Text
-                    style={[styles.fieldError, { color: colors.brandText }]}
-                    testID="settings-sheet-error"
-                  >
-                    {sheetError.text}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-          </ScrollView>
-        ) : null}
-      </MobileSheet>
+      />
 
       {/* THE VERB — the page's one plate: Sign out, full width, under
           the signed-in line. */}
@@ -1366,33 +1178,6 @@ const styles = StyleSheet.create({
   setupRow: {
     minHeight: 56,
     borderBottomWidth: 1,
-  },
-  sheetScroll: {
-    maxHeight: 560,
-  },
-  sheetContent: {
-    paddingBottom: 4,
-    gap: 24,
-  },
-  sheetSection: {
-    gap: 12,
-  },
-  mergeRow: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderBottomWidth: 1,
-  },
-  mergeRowLabel: {
-    ...theme.typography.mobileItemTitle,
-    flex: 1,
-  },
-  mergeSentence: {
-    ...theme.typography.mobileBody,
-  },
-  mergeConfirmBlock: {
-    gap: 12,
   },
   plate: {
     height: 56,

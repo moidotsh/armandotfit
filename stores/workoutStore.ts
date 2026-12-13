@@ -59,7 +59,8 @@ import {
   programWindows,
   resolveDefaultSetup,
   resolveLiveSlots,
-  relabelDraftSetup,
+  relabelDraftSetupWithIds,
+  restoreDraftSetupByIds,
   type PlanSession,
 } from '../services';
 
@@ -274,15 +275,21 @@ interface WorkoutState {
     overrides?: Readonly<Record<string, ProgramSlotOverride>>;
     edition?: ProgramEdition;
   }) => void;
-  /** SETUP CONTINUITY (Run A): blocks of one movement whose setup
-   *  label is the old one take the new one — after a relabel or a
-   *  restore — so an open workout never saves the retired setup back.
-   *  Nothing else in the draft changes. */
+  /** SETUP CONTINUITY (Run A / exact holders): blocks of one movement
+   *  whose setup label is the old one take the new one so an open
+   *  workout never saves the retired setup back. Returns the `localId`s
+   *  that moved so an UNDO restores only those blocks. */
   relabelDraftSetups: (
     exerciseName: string,
     oldLabel: string | null,
     newLabel: string | null,
-  ) => void;
+  ) => string[];
+  /** Restore ONLY the draft blocks named by `localIds` to `label`
+   *  (null = plain). Removed blocks are skipped without error. */
+  restoreDraftSetups: (
+    localIds: ReadonlyArray<string>,
+    label: string | null,
+  ) => string[];
   /** Set the station's progression rating (single choice). */
   setDraftExerciseRating: (exerciseLocalId: string, rating: EffortRating) => void;
   /**
@@ -903,9 +910,31 @@ export const useWorkoutStore = create<WorkoutState>()(
 
       relabelDraftSetups: (exerciseName, oldLabel, newLabel) => {
         const draft = get().draft;
-        if (!draft) return;
-        const next = relabelDraftSetup(draft, exerciseName, oldLabel, newLabel);
-        if (next !== draft) set({ draft: next });
+        if (!draft) return [];
+        const { draft: next, movedLocalIds } = relabelDraftSetupWithIds(
+          draft,
+          exerciseName,
+          oldLabel,
+          newLabel,
+        );
+        if (movedLocalIds.length > 0 && next && next !== draft) {
+          set({ draft: next });
+        }
+        return movedLocalIds;
+      },
+
+      restoreDraftSetups: (localIds, label) => {
+        const draft = get().draft;
+        if (!draft || localIds.length === 0) return [];
+        const { draft: next, restoredLocalIds } = restoreDraftSetupByIds(
+          draft,
+          localIds,
+          label,
+        );
+        if (restoredLocalIds.length > 0 && next && next !== draft) {
+          set({ draft: next });
+        }
+        return restoredLocalIds;
       },
 
       setDraftExerciseRating: (exerciseLocalId, rating) => {

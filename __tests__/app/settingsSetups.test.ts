@@ -11,6 +11,7 @@ import {
   formatSettingsSetupLabel,
   type SettingsSetupGroup,
 } from '../../app/settings';
+import { joinSetupSentenceParts } from '../../components/composed';
 import type { PlanSession } from '../../services';
 import { fromDisplayWeight, joinFacts } from '../../utils';
 
@@ -252,14 +253,31 @@ describe('deriveSettingsMergeTargets & formatSettingsMergeSentence', () => {
     expect(formatSettingsSetupLabel(null)).toBe('Plain setup');
     expect(formatSettingsSetupLabel('dual pulley')).toBe('dual pulley');
 
-    expect(formatSettingsMergeSentence('station 2', 'dual pulley')).toBe(
-      'Every lift logged as "station 2" will count as "dual pulley" from now on.',
+    const namedToNamed = formatSettingsMergeSentence('station 2', 'dual pulley');
+    expect(joinSetupSentenceParts(namedToNamed)).toBe(
+      'Every lift logged as station 2 will count as dual pulley from now on.',
     );
-    expect(formatSettingsMergeSentence('station 2', null)).toBe(
-      'Every lift logged as "station 2" will count as "Plain setup" from now on.',
+    expect(namedToNamed.filter((p) => p.kind === 'name').map((p) => p.value)).toEqual([
+      'station 2',
+      'dual pulley',
+    ]);
+
+    const namedToPlain = formatSettingsMergeSentence('station 2', null);
+    expect(joinSetupSentenceParts(namedToPlain)).toBe(
+      'Every lift logged as station 2 will count as Plain setup from now on.',
     );
-    expect(formatSettingsMergeSentence(null, 'dual pulley')).toBe(
-      'Every lift logged as "Plain setup" will count as "dual pulley" from now on.',
+    expect(namedToPlain.filter((p) => p.kind === 'name').map((p) => p.value)).toEqual([
+      'station 2',
+      'Plain setup',
+    ]);
+
+    const plainToNamed = formatSettingsMergeSentence(null, 'dual pulley');
+    expect(joinSetupSentenceParts(plainToNamed)).toBe(
+      'Every lift logged as Plain setup will count as dual pulley from now on.',
     );
+    expect(plainToNamed.filter((p) => p.kind === 'name').map((p) => p.value)).toEqual([
+      'Plain setup',
+      'dual pulley',
+    ]);
   });
 });

@@ -7,11 +7,26 @@
 // queued saves) are written through by `stores/setupContinuitySync.ts`.
 
 import type {
+  LiveProgram,
   LogSessionDTO,
   LoggedExerciseInputDTO,
   ProgramSlotOverride,
 } from '../shared/types';
+import {
+  SYSTEM_EXERCISES_BY_SLUG,
+  type ProgramEdition,
+  type StarterProgram,
+} from '../shared/exercises';
 import { normalizeSetupLabel } from './loadBasis';
+import {
+  STARTER_PROGRAM_LABELS,
+  authoredSlotAt,
+  authoredSlotCount,
+  liveProgramKey,
+  liveRotationLength,
+  liveSlotKey,
+  programWindows,
+} from './programService';
 
 /** The draft shape this module needs — a structural subset of
  * `stores/workoutStore`'s DraftSession (just enough to read the blocks
@@ -23,6 +38,23 @@ export interface ContinuityDraftExercise {
 
 export interface ContinuityDraftSession {
   exercises: ReadonlyArray<ContinuityDraftExercise>;
+}
+
+/** Place of one exercise entry inside a queued save payload. */
+export interface QueuedEntryPlace {
+  /** The queued session's id (`PendingSessionSave.id` / `dto.startedAt`). */
+  payloadId: string;
+  /** The exercise entry's `position` within that payload's `exercises`. */
+  position: number;
+}
+
+/** Program context used to map authored slot keys to their coarse lift
+ * name through `programService` without parsing slot key strings. */
+export interface PinLiftContext {
+  /** Active program edition ('upper' | 'lower') for authored editions. */
+  edition?: ProgramEdition;
+  /** Additional live programs to index (e.g. an active generated board). */
+  extraPrograms?: ReadonlyArray<LiveProgram>;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -83,6 +115,130 @@ export function relabelDraftSetup<
 }
 
 /**
+ * Relabel matching draft blocks and return the `localId`s that moved so
+ * an UNDO can put back ONLY those blocks (leaving blocks that already
+ * carried the surviving setup untouched).
+ */
+export function relabelDraftSetupWithIds<
+  TExercise extends ContinuityDraftExercise & { localId: string },
+  TDraft extends { exercises: ReadonlyArray<TExercise> },
+>(
+  draft: TDraft | null,
+  exerciseName: string,
+  oldLabel: string | null,
+  newLabel: string | null,
+): { draft: TDraft | null; movedLocalIds: string[] } {
+  if (!draft) return { draft: null, movedLocalIds: [] };
+  const next = normalizeSetupLabel(newLabel);
+  const movedLocalIds: string[] = [];
+  const exercises = draft.exercises.map((e): TExercise => {
+    if (!sameMovement(e.exerciseName, exerciseName) || !setupLabelMatches(e.setupLabel, oldLabel)) {
+      return e;
+    }
+    movedLocalIds.push(e.localId);
+    return { ...e, setupLabel: next };
+  });
+  if (movedLocalIds.length === 0) return { draft, movedLocalIds };
+  return { draft: { ...draft, exercises }, movedLocalIds };
+}
+
+/**
+ * Restore ONLY the draft blocks identified by `localIds` to `label`
+ * (null = plain). Any `localId` no longer in the draft is skipped
+ * without error. Returns the same draft object when nothing changes.
+ */
+export function restoreDraftSetupByIds<
+  TExercise extends ContinuityDraftExercise & { localId: string },
+  TDraft extends { exercises: ReadonlyArray<TExercise> },
+>(
+  draft: TDraft | null,
+  localIds: ReadonlyArray<string>,
+  label: string | null,
+): { draft: TDraft | null; restoredLocalIds: string[] } {
+  if (!draft || localIds.length === 0) {
+    return { draft, restoredLocalIds: [] };
+  }
+  const targetIds = new Set(localIds);
+  const next = normalizeSetupLabel(label);
+  const restoredLocalIds: string[] = [];
+  const exercises = draft.exercises.map((e): TExercise => {
+    if (!targetIds.has(e.localId)) return e;
+    restoredLocalIds.push(e.localId);
+    return { ...e, setupLabel: next };
+  });
+  if (restoredLocalIds.length === 0) return { draft, restoredLocalIds };
+  return { draft: { ...draft, exercises }, restoredLocalIds };
+}
+
+/**
+ * Build a map from every known program slot key to its authored exercise
+ * name using `programService`'s own key builders and slot resolvers —
+ * never parsing a slot key string by hand (D2).
+ */
+export function buildSlotLiftIndex(context?: PinLiftContext): Map<string, string> {
+  const edition: ProgramEdition = context?.edition ?? 'upper';
+  const programs: LiveProgram[] = [
+    { kind: 'edition', split: 'twoADay' },
+    { kind: 'edition', split: 'oneADay' },
+    ...(Object.keys(STARTER_PROGRAM_LABELS) as StarterProgram[]).map(
+      (program): LiveProgram => ({ kind: 'starter', program }),
+    ),
+  ];
+  const seenKeys = new Set(programs.map(liveProgramKey));
+  if (context?.extraPrograms) {
+    for (const extra of context.extraPrograms) {
+      const k = liveProgramKey(extra);
+      if (seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      programs.push(extra);
+    }
+  }
+
+  const index = new Map<string, string>();
+  for (const program of programs) {
+    const days = liveRotationLength(program, edition);
+    const windows = programWindows(program);
+    for (let day = 1; day <= days; day += 1) {
+      for (const win of windows) {
+        const count = authoredSlotCount(program, day, win, edition);
+        for (let pos = 1; pos <= count; pos += 1) {
+          const slot = authoredSlotAt(program, day, win, pos, edition);
+          if (!slot) continue;
+          const name = SYSTEM_EXERCISES_BY_SLUG[slot.exercise]?.name;
+          if (name) {
+            index.set(liveSlotKey(program, day, win, pos), name);
+          }
+        }
+      }
+    }
+  }
+  return index;
+}
+
+/**
+ * Tell which lift a program override belongs to: a swapped or added slot
+ * carries `name` (or `slug`); an authored-slot edit looks up its slot
+ * key in the `programService`-built index. Returns null when the lift
+ * cannot be told (the pin must not move).
+ */
+export function resolveOverrideLiftName(
+  key: string,
+  override: ProgramSlotOverride,
+  slotLiftIndex: ReadonlyMap<string, string>,
+): string | null {
+  if (override.name !== undefined || override.slug !== undefined) {
+    if (override.name && override.name.trim().length > 0) {
+      return override.name;
+    }
+    if (override.slug) {
+      return SYSTEM_EXERCISES_BY_SLUG[override.slug]?.name ?? null;
+    }
+    return null;
+  }
+  return slotLiftIndex.get(key) ?? null;
+}
+
+/**
  * Pinned program slots after a relabel: a pin naming the old label takes
  * the new one (a merge into an existing setup repoints the pin to the
  * survivor; a rename repoints it to the new name). An ABSENT
@@ -109,6 +265,79 @@ export function relabelOverrideSetups(
 }
 
 /**
+ * Lift-scoped pin relabel (D2): a pin follows a relabel ONLY when its
+ * slot resolves to `exerciseName`. A pin of another lift with the same
+ * setup name — or a pin whose lift cannot be told — never moves.
+ * Returns the updated overrides and the exact slot keys that moved.
+ */
+export function relabelOverrideSetupsForExercise(
+  overrides: Readonly<Record<string, ProgramSlotOverride>>,
+  exerciseName: string,
+  oldLabel: string | null,
+  newLabel: string | null,
+  context?: PinLiftContext,
+): { overrides: Record<string, ProgramSlotOverride>; movedKeys: string[] } {
+  const next = normalizeSetupLabel(newLabel);
+  const movedKeys: string[] = [];
+  let cachedIndex: Map<string, string> | null = null;
+  const getIndex = (): Map<string, string> => {
+    if (!cachedIndex) cachedIndex = buildSlotLiftIndex(context);
+    return cachedIndex;
+  };
+
+  const out: Record<string, ProgramSlotOverride> = {};
+  for (const [key, ov] of Object.entries(overrides)) {
+    if (ov.setupLabel !== undefined && setupLabelMatches(ov.setupLabel, oldLabel)) {
+      const liftName =
+        ov.name !== undefined || ov.slug !== undefined
+          ? resolveOverrideLiftName(key, ov, new Map())
+          : resolveOverrideLiftName(key, ov, getIndex());
+      if (liftName !== null && sameMovement(liftName, exerciseName)) {
+        movedKeys.push(key);
+        out[key] = { ...ov, setupLabel: next };
+        continue;
+      }
+    }
+    out[key] = ov;
+  }
+  return {
+    overrides: movedKeys.length > 0 ? out : { ...overrides },
+    movedKeys,
+  };
+}
+
+/**
+ * Restore ONLY the pinned program slots named by `keys` to `label`
+ * (null = plain). Any key that was removed or unpinned (`setupLabel ===
+ * undefined`) is skipped without error.
+ */
+export function restoreOverrideSetupsByKeys(
+  overrides: Readonly<Record<string, ProgramSlotOverride>>,
+  keys: ReadonlyArray<string>,
+  label: string | null,
+): { overrides: Record<string, ProgramSlotOverride>; restoredKeys: string[] } {
+  if (keys.length === 0) {
+    return { overrides: { ...overrides }, restoredKeys: [] };
+  }
+  const targetKeys = new Set(keys);
+  const next = normalizeSetupLabel(label);
+  const restoredKeys: string[] = [];
+  const out: Record<string, ProgramSlotOverride> = {};
+  for (const [key, ov] of Object.entries(overrides)) {
+    if (targetKeys.has(key) && ov.setupLabel !== undefined) {
+      restoredKeys.push(key);
+      out[key] = { ...ov, setupLabel: next };
+    } else {
+      out[key] = ov;
+    }
+  }
+  return {
+    overrides: restoredKeys.length > 0 ? out : { ...overrides },
+    restoredKeys,
+  };
+}
+
+/**
  * A queued save payload after a relabel: every exercise entry of that
  * movement carrying the old label takes the new one. Order, positions,
  * sets, and every other field are kept; an untouched payload is
@@ -120,21 +349,53 @@ export function relabelQueuedSession<T extends LogSessionDTO>(
   oldLabel: string | null,
   newLabel: string | null,
 ): T {
+  return relabelQueuedSessionWithPositions(dto, exerciseName, oldLabel, newLabel).dto;
+}
+
+/**
+ * Relabel matching entries in a queued save payload and return the
+ * `position`s that moved so an UNDO restores ONLY those entries.
+ */
+export function relabelQueuedSessionWithPositions<T extends LogSessionDTO>(
+  dto: T,
+  exerciseName: string,
+  oldLabel: string | null,
+  newLabel: string | null,
+): { dto: T; movedPositions: number[] } {
   const next = normalizeSetupLabel(newLabel);
-  const relabelEntry = (entry: LoggedExerciseInputDTO): LoggedExerciseInputDTO => {
+  const movedPositions: number[] = [];
+  const exercises = dto.exercises.map((entry): LoggedExerciseInputDTO => {
     if (!sameMovement(entry.exerciseName, exerciseName) || !setupLabelMatches(entry.setupLabel, oldLabel)) {
       return entry;
     }
+    movedPositions.push(entry.position);
     return { ...entry, setupLabel: next };
-  };
-  let changed = false;
-  const exercises = dto.exercises.map((entry) => {
-    const out = relabelEntry(entry);
-    if (out !== entry) changed = true;
-    return out;
   });
-  if (!changed) return dto;
-  return { ...dto, exercises };
+  if (movedPositions.length === 0) return { dto, movedPositions };
+  return { dto: { ...dto, exercises }, movedPositions };
+}
+
+/**
+ * Restore ONLY the queued payload entries at `positions` to `label`
+ * (null = plain). Any position not present in the payload is skipped
+ * without error. Returns the same payload when nothing changes.
+ */
+export function restoreQueuedSessionPositions<T extends LogSessionDTO>(
+  dto: T,
+  positions: ReadonlyArray<number>,
+  label: string | null,
+): { dto: T; restoredPositions: number[] } {
+  if (positions.length === 0) return { dto, restoredPositions: [] };
+  const targetPositions = new Set(positions);
+  const next = normalizeSetupLabel(label);
+  const restoredPositions: number[] = [];
+  const exercises = dto.exercises.map((entry): LoggedExerciseInputDTO => {
+    if (!targetPositions.has(entry.position)) return entry;
+    restoredPositions.push(entry.position);
+    return { ...entry, setupLabel: next };
+  });
+  if (restoredPositions.length === 0) return { dto, restoredPositions };
+  return { dto: { ...dto, exercises }, restoredPositions };
 }
 
 // ──────────────────────────────────────────────────────────────────────

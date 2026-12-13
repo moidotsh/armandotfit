@@ -3,21 +3,33 @@
 // Station verdict row under THE TIMETABLE: asks "How did the weight feel?"
 // (or "How did the set feel?" on a bodyweight station) over a 60px three-cell
 // segment (glyph over word: Too heavy, Just right, Too light). Once rated,
-// the chosen cell fills with red (colors.brand / colors.textOnBrand) and the
-// plain-word consequence replaces the question in place; the segment stays so
-// the verdict can be changed.
+// the chosen cell fills with red (colors.brand / colors.textOnBrand) and a
+// hairline-ruled "Next time" line prints the projected figure and reason
+// from the plan (falling back to the plain-word sentence when nothing can be
+// projected); the segment stays so the verdict can be changed.
 
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../../context';
 import { theme, PRESS_DIP } from '../../constants';
-import type { EffortRating } from '../../services';
+import type { EffortRating, StationCopy } from '../../services';
+
+export type VerdictNextCopy = Pick<
+  StationCopy,
+  'todayFigure' | 'todayReason' | 'todayChanged'
+>;
 
 export interface VerdictRowProps {
   /** Current station rating, or null before a verdict is chosen. */
   rating: EffortRating | null;
   /** Bodyweight station: adjusts the question and heavy consequence copy. */
   bodyweight?: boolean;
+  /**
+   * Projected next-session copy from `derivePlanWithCurrentBlock` +
+   * `buildStationCopy`. When present with a rating, replaces the
+   * fallback sentence with the ruled Next time line.
+   */
+  nextCopy?: VerdictNextCopy | null;
   /** Called with 'heavy' | 'right' | 'light' when a cell is tapped. */
   onRate: (rating: EffortRating) => void;
   /** Container testID (Floor passes `stage-rating-${exercise.localId}`). */
@@ -50,20 +62,63 @@ function consequenceCopy(rating: EffortRating, bodyweight: boolean): string {
 export function VerdictRow({
   rating,
   bodyweight = false,
+  nextCopy = null,
   onRate,
   testID,
 }: VerdictRowProps) {
   const { colors } = useAppTheme();
+  const showNextLine = Boolean(
+    rating &&
+      nextCopy &&
+      nextCopy.todayFigure.length > 0 &&
+      nextCopy.todayReason.length > 0,
+  );
 
   return (
     <View style={styles.root} testID={testID}>
       {rating ? (
-        <Text
-          style={[styles.consequence, { color: colors.textSecondary }]}
-          testID="stage-rating-next"
-        >
-          {consequenceCopy(rating, bodyweight)}
-        </Text>
+        showNextLine && nextCopy ? (
+          <View
+            style={[styles.nextLine, { borderTopColor: colors.border }]}
+            testID="stage-rating-next"
+            accessibilityLabel={`Next time: ${nextCopy.todayFigure}, ${nextCopy.todayReason.toLowerCase()}`}
+          >
+            <Text
+              style={[styles.nextLabel, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
+              Next time
+            </Text>
+            <View style={styles.nextValue}>
+              <Text
+                style={[styles.nextFigure, { color: colors.text }]}
+                testID="stage-rating-next-figure"
+              >
+                {nextCopy.todayFigure}
+              </Text>
+              <Text
+                style={[
+                  styles.nextReason,
+                  {
+                    color: nextCopy.todayChanged
+                      ? colors.brandText
+                      : colors.textSecondary,
+                  },
+                ]}
+                testID="stage-rating-next-reason"
+              >
+                {nextCopy.todayReason}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <Text
+            style={[styles.consequence, { color: colors.textSecondary }]}
+            testID="stage-rating-next"
+          >
+            {consequenceCopy(rating, bodyweight)}
+          </Text>
+        )
       ) : (
         <Text style={[styles.question, { color: colors.textMuted }]}>
           {bodyweight ? 'How did the set feel?' : 'How did the weight feel?'}
@@ -120,6 +175,40 @@ const styles = StyleSheet.create({
   consequence: {
     ...theme.typography.mobileMeta,
     fontWeight: '600',
+  },
+  nextLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    rowGap: 2,
+    borderTopWidth: 1,
+    paddingTop: 8,
+  },
+  nextLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    flexShrink: 0,
+  },
+  nextValue: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'flex-end',
+    columnGap: 8,
+    rowGap: 2,
+    flexShrink: 0,
+    maxWidth: '100%',
+  },
+  nextFigure: {
+    ...theme.typography.mobileFigure,
+    flexShrink: 0,
+  },
+  nextReason: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+    flexShrink: 0,
   },
   segment: {
     flexDirection: 'row',

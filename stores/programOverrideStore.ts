@@ -42,7 +42,9 @@ import { zustandStorage } from './storage';
 import {
   legacySetupFromTags,
   normalizeSetupLabel,
-  relabelOverrideSetups,
+  relabelOverrideSetupsForExercise,
+  restoreOverrideSetupsByKeys,
+  type PinLiftContext,
 } from '../services';
 import type { ProgramSlotOverride } from '../shared/types';
 
@@ -101,14 +103,22 @@ interface ProgramOverrideState {
    * them deliberately). */
   setOverride: (key: string, next: ProgramOverride) => void;
   clearOverride: (key: string) => void;
-  /** SETUP CONTINUITY (Run A): every pin naming the old setup label
-   *  takes the new one — after a relabel or a restore — so a pinned
-   *  slot never rehydrates a retired setup. An absent `setupLabel`
-   *  (the authored setup stands) never follows. */
+  /** SETUP CONTINUITY (Run A / exact holders): every pin whose slot
+   *  resolves to `exerciseName` and names the old setup label takes
+   *  the new one. Pins of other lifts and pins whose lift cannot be
+   *  told never move. Returns the exact slot keys that moved. */
   relabelSetupPins: (
+    exerciseName: string,
     oldLabel: string | null,
     newLabel: string | null,
-  ) => void;
+    context?: PinLiftContext,
+  ) => string[];
+  /** Restore ONLY the pinned slots named by `keys` to `label`
+   *  (null = plain). Cleared or unpinned slots are skipped without error. */
+  restoreSetupPins: (
+    keys: ReadonlyArray<string>,
+    label: string | null,
+  ) => string[];
 }
 
 export const useProgramOverrideStore = create<ProgramOverrideState>()(
@@ -152,16 +162,35 @@ export const useProgramOverrideStore = create<ProgramOverrideState>()(
           delete next[key];
           return { overrides: next };
         }),
-      relabelSetupPins: (oldLabel, newLabel) =>
+      relabelSetupPins: (exerciseName, oldLabel, newLabel, context) => {
+        let moved: string[] = [];
         set((state) => {
-          const next = relabelOverrideSetups(state.overrides, oldLabel, newLabel);
-          // The helper hands back a fresh copy when nothing matched;
-          // only a real change is written so subscribers stay quiet.
-          const changed = Object.keys(state.overrides).some(
-            (key) => state.overrides[key] !== next[key],
+          const { overrides: next, movedKeys } = relabelOverrideSetupsForExercise(
+            state.overrides,
+            exerciseName,
+            oldLabel,
+            newLabel,
+            context,
           );
-          return changed ? { overrides: next } : state;
-        }),
+          moved = movedKeys;
+          return movedKeys.length > 0 ? { overrides: next } : state;
+        });
+        return moved;
+      },
+      restoreSetupPins: (keys, label) => {
+        if (keys.length === 0) return [];
+        let restored: string[] = [];
+        set((state) => {
+          const { overrides: next, restoredKeys } = restoreOverrideSetupsByKeys(
+            state.overrides,
+            keys,
+            label,
+          );
+          restored = restoredKeys;
+          return restoredKeys.length > 0 ? { overrides: next } : state;
+        });
+        return restored;
+      },
     }),
     {
       name: 'armandotfit:program-overrides',
