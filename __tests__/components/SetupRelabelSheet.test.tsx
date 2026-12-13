@@ -9,6 +9,7 @@
 
 import React, { type ReactNode } from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import * as RN from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../context';
 import {
@@ -46,6 +47,26 @@ function typeIntoTextInput(element: Element, text: string) {
   act(() => {
     (onChangeText as (value: string) => void)(text);
   });
+}
+
+function flattenedStyle(el: Element | null): Record<string, unknown> {
+  if (!el) return {};
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+  if (!key) return {};
+  const raw = (el as unknown as Record<string, { style?: unknown }>)[key]?.style;
+  const out: Record<string, unknown> = {};
+  const visit = (item: unknown) => {
+    if (!item) return;
+    if (Array.isArray(item)) {
+      for (const child of item) visit(child);
+      return;
+    }
+    if (typeof item === 'object') {
+      Object.assign(out, item);
+    }
+  };
+  visit(raw);
+  return out;
 }
 
 function makeDeferred<T>() {
@@ -309,6 +330,114 @@ describe('SetupRelabelSheet — count before acting, collision, weight gap, offl
     fireEvent.click(mergeBtn);
 
     expect(relabelSpy).not.toHaveBeenCalled();
+  });
+
+  it('sizes the one scroll container to the viewport on 375x667 and 390x844 and shrinks for the pinned merge footer', async () => {
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(
+      ok({ total: 5, liftsWithSets: 5 }),
+    );
+
+    const checkViewport = async (width: number, height: number, expectedNoMerge: number, expectedWithMergeGap: number) => {
+      const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+        width,
+        height,
+        scale: 2,
+        fontScale: 1,
+      });
+      try {
+        const { container, unmount } = render(
+          <Wrap>
+            <SetupRelabelSheet
+              open
+              onOpenChange={() => {}}
+              exerciseName="Lat Pulldown"
+              setup={DUAL_PULLEY_ROW}
+              setups={ALL_SETUPS}
+              unit="lb"
+              onRelabeled={() => {}}
+              testID="relabel"
+            />
+          </Wrap>,
+        );
+        await waitFor(() => {
+          expect(container.querySelector('[testid="relabel-meta"]')?.textContent).toContain('5 lifts');
+        });
+
+        const scrollers = container.querySelectorAll('scrollview');
+        expect(scrollers.length).toBe(1);
+        const scroll = container.querySelector('[testid="relabel-scroll"]');
+        expect(scroll).not.toBeNull();
+        expect(flattenedStyle(scroll).maxHeight).toBe(expectedNoMerge);
+
+        // Pick option 1 (Plain setup, 45% weight gap) -> pinned footer appears and scroll shrinks.
+        fireEvent.click(container.querySelector('[testid="relabel-merge-option-1"]')!);
+        expect(flattenedStyle(scroll).maxHeight).toBe(expectedWithMergeGap);
+        expect(expectedWithMergeGap).toBeLessThan(expectedNoMerge);
+        unmount();
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    // 375x667 (iPhone SE): 85% = 566 -> 566 - 120 = 446; minus 188 footer reserve = 258
+    await checkViewport(375, 667, 446, 258);
+    // 390x844 (iPhone 14): 85% = 717 -> capped at 560; minus 188 footer reserve from 597 = 409
+    await checkViewport(390, 844, 560, 409);
+  });
+
+  it('pins the merge action footer outside the scroll container when a merge target is picked and removes it when deselected', async () => {
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(
+      ok({ total: 5, liftsWithSets: 5 }),
+    );
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const { container } = render(
+        <Wrap>
+          <SetupRelabelSheet
+            open
+            onOpenChange={() => {}}
+            exerciseName="Lat Pulldown"
+            setup={DUAL_PULLEY_ROW}
+            setups={ALL_SETUPS}
+            unit="lb"
+            onRelabeled={() => {}}
+            testID="relabel"
+          />
+        </Wrap>,
+      );
+      await waitFor(() => {
+        expect(container.querySelector('[testid="relabel-meta"]')?.textContent).toContain('5 lifts');
+      });
+
+      const scroll = container.querySelector('[testid="relabel-scroll"]')!;
+      expect(container.querySelector('[testid="relabel-merge-footer"]')).toBeNull();
+
+      // Pick merge target -> pinned footer mounts as sibling OUTSIDE the scroll container.
+      fireEvent.click(container.querySelector('[testid="relabel-merge-option-1"]')!);
+      const footer = container.querySelector('[testid="relabel-merge-footer"]')!;
+      const confirmBtn = container.querySelector('[testid="relabel-merge-confirm"]')!;
+      const sentence = container.querySelector('[testid="relabel-merge-sentence"]')!;
+      const weightGap = container.querySelector('[testid="relabel-merge-weight-gap"]')!;
+
+      expect(footer).not.toBeNull();
+      expect(scroll.contains(footer)).toBe(false);
+      expect(scroll.contains(confirmBtn)).toBe(false);
+      expect(footer.contains(confirmBtn)).toBe(true);
+      expect(footer.contains(sentence)).toBe(true);
+      expect(footer.contains(weightGap)).toBe(true);
+
+      // Tap the same option again -> deselects target and removes pinned footer.
+      fireEvent.click(container.querySelector('[testid="relabel-merge-option-1"]')!);
+      expect(container.querySelector('[testid="relabel-merge-footer"]')).toBeNull();
+      expect(flattenedStyle(scroll).maxHeight).toBe(446);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

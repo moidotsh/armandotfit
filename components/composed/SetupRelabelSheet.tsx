@@ -8,7 +8,14 @@
 // Reports nothing upward except that a relabel or a restore landed.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { Check } from '@tamagui/lucide-icons-2';
 import {
   MobileInput,
@@ -40,6 +47,20 @@ export const PLAIN_SETUP_DISPLAY_LABEL = 'Plain setup';
 
 /** Relative difference in totalLoadKg at or above which merging warns. */
 export const MERGE_WEIGHT_GAP_RATIO = 0.25;
+
+// MobileSheet caps the panel at 85% of viewport height; reserve space for
+// MobileSheet's top border, header, and vertical padding plus the pinned
+// merge footer (when active) so the scroller never pushes the sheet past
+// the viewport on compact phones (e.g. 375x667) and the MERGE SETUPS
+// button stays whole and reachable on both 390x844 and 375x667.
+const SHEET_VIEWPORT_RATIO = 0.85;
+const SHEET_CHROME_RESERVE = 120;
+const SHEET_SCROLL_CAP = 560;
+const SHEET_SCROLL_MIN = 160;
+const PINNED_FOOTER_BASE_RESERVE = 72;
+const PINNED_FOOTER_SENTENCE_RESERVE = 64;
+const PINNED_FOOTER_WEIGHT_GAP_RESERVE = 52;
+const PINNED_FOOTER_ERROR_RESERVE = 40;
 
 export interface SetupRelabelRow {
   key: string;
@@ -315,6 +336,7 @@ export function SetupRelabelSheet({
   testID = 'setup-relabel-sheet',
 }: SetupRelabelSheetProps) {
   const { colors } = useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const storeOnline = useIsOnline();
   const online = isOnline ?? storeOnline;
 
@@ -474,6 +496,22 @@ export function SetupRelabelSheet({
 
   const isSheetOpen = Boolean(open && setup != null);
 
+  const footerReserve = mergeTarget
+    ? PINNED_FOOTER_BASE_RESERVE +
+      (exactCounts !== null ? PINNED_FOOTER_SENTENCE_RESERVE : 0) +
+      (mergeWeightGap !== null ? PINNED_FOOTER_WEIGHT_GAP_RESERVE : 0) +
+      (sheetError?.where === 'merge' ? PINNED_FOOTER_ERROR_RESERVE : 0)
+    : 0;
+  const scrollMaxHeight = Math.min(
+    SHEET_SCROLL_CAP,
+    Math.max(
+      SHEET_SCROLL_MIN,
+      Math.floor(windowHeight * SHEET_VIEWPORT_RATIO) -
+        SHEET_CHROME_RESERVE -
+        footerReserve,
+    ),
+  );
+
   return (
     <MobileSheet
       open={isSheetOpen}
@@ -487,170 +525,173 @@ export function SetupRelabelSheet({
       testID={testID}
     >
       {setup ? (
-        <ScrollView
-          style={styles.sheetScroll}
-          contentContainerStyle={styles.sheetContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.headerBlock}>
-            <Text style={[styles.eyebrow, { color: colors.textMuted }]}>SETUP</Text>
-            <Text
-              style={[styles.meta, { color: colors.textMuted }]}
-              testID={`${testID}-meta`}
-            >
-              {headerMeta}
-            </Text>
-          </View>
-
-          {!online ? (
-            <Text
-              style={[styles.offlineNotice, { color: colors.textSecondary }]}
-              testID={`${testID}-offline`}
-            >
-              Offline. Reconnect to rename or merge setups.
-            </Text>
-          ) : null}
-
-          {/* RENAME */}
-          <View style={styles.section}>
-            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-              Rename setup
-            </Text>
-            <MobileInput
-              label=""
-              value={renameDraft}
-              onChangeText={(text) => {
-                setRenameDraft(text);
-                if (sheetError) setSheetError(null);
-              }}
-              onSubmitEditing={() => void handleConfirmRename()}
-              maxLength={MAX_SETUP_LABEL_LENGTH}
-              placeholder="e.g. dual pulley"
-              editable={!busy && online}
-              style={styles.bareField}
-              testID={`${testID}-rename-input`}
-            />
-            {canRename && collidingSetup != null ? (
-              <View style={styles.previewStack}>
-                <Text
-                  style={[styles.collisionNotice, { color: colors.brandText }]}
-                  testID={`${testID}-rename-collision`}
-                >
-                  {formatRenameCollisionWarning(
-                    collidingSetup.displayLabel,
-                    exactCounts ? exactCounts.liftsWithSets : null,
-                  )}
-                </Text>
-                {renameCollisionWeightGap != null ? (
-                  <Text
-                    style={[styles.meta, { color: colors.textSecondary }]}
-                    testID={`${testID}-rename-weight-gap`}
-                  >
-                    {renameCollisionWeightGap}
-                  </Text>
-                ) : null}
-              </View>
-            ) : canRename && normalizedRename !== null && exactCounts !== null ? (
+        <View style={styles.sheetBody}>
+          <ScrollView
+            style={[styles.sheetScroll, { maxHeight: scrollMaxHeight }]}
+            contentContainerStyle={styles.sheetContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            testID={`${testID}-scroll`}
+          >
+            <View style={styles.headerBlock}>
+              <Text style={[styles.eyebrow, { color: colors.textMuted }]}>SETUP</Text>
               <Text
-                style={[styles.meta, { color: colors.textSecondary }]}
-                testID={`${testID}-rename-preview`}
+                style={[styles.meta, { color: colors.textMuted }]}
+                testID={`${testID}-meta`}
               >
-                {formatRenamePreview(normalizedRename, exactCounts.liftsWithSets)}
+                {headerMeta}
+              </Text>
+            </View>
+
+            {!online ? (
+              <Text
+                style={[styles.offlineNotice, { color: colors.textSecondary }]}
+                testID={`${testID}-offline`}
+              >
+                Offline. Reconnect to rename or merge setups.
               </Text>
             ) : null}
-            {sheetError?.where === 'rename' ? (
-              <Text
-                style={[styles.fieldError, { color: colors.brandText }]}
-                testID={`${testID}-error`}
-              >
-                {sheetError.text}
-              </Text>
-            ) : null}
-            <MobilePrimaryButton
-              onPress={() => void handleConfirmRename()}
-              disabled={!online || !canRename || busy}
-              testID={`${testID}-rename-confirm`}
-              style={styles.plate}
-            >
-              {busyMode === 'rename' ? 'SAVING' : 'RENAME'}
-            </MobilePrimaryButton>
-          </View>
 
-          {/* MERGE INTO ANOTHER SETUP */}
-          {mergeTargets.length > 0 ? (
+            {/* RENAME */}
             <View style={styles.section}>
               <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-                MERGE INTO ANOTHER SETUP
+                Rename setup
               </Text>
-              <View style={[styles.register, { borderTopColor: colors.text }]}>
-                {mergeTargets.map((target, idx) => {
-                  const isSelected = mergeTarget?.key === target.key;
-                  return (
-                    <Pressable
-                      key={target.key}
-                      disabled={busy}
-                      onPress={() => {
-                        setMergeTarget(isSelected ? null : target);
-                        if (sheetError) setSheetError(null);
-                      }}
-                      accessibilityRole="radio"
-                      accessibilityState={{
-                        selected: isSelected,
-                        disabled: busy,
-                      }}
-                      accessibilityLabel={`Merge into ${target.displayLabel}`}
-                      style={({ pressed }) => [
-                        styles.mergeRow,
-                        { borderBottomColor: colors.border },
-                        pressed && !busy ? { opacity: PRESS_DIP } : null,
-                      ]}
-                      testID={`${testID}-merge-option-${idx}`}
-                    >
-                      <Text
-                        style={[
-                          styles.mergeRowLabel,
-                          { color: isSelected ? colors.brandText : colors.text },
-                        ]}
-                      >
-                        {target.displayLabel}
-                      </Text>
-                      {isSelected ? <Check size={16} color={colors.text} /> : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {mergeTarget ? (
-                <View style={styles.mergeConfirmBlock}>
-                  {exactCounts !== null ? (
-                    <Text
-                      style={[styles.mergeSentence, { color: colors.text }]}
-                      testID={`${testID}-merge-sentence`}
-                    >
-                      {formatMergeSentence(
-                        setup.label,
-                        mergeTarget.label,
-                        exactCounts.liftsWithSets,
-                      )}
-                    </Text>
-                  ) : null}
-                  {mergeWeightGap ? (
+              <MobileInput
+                label=""
+                value={renameDraft}
+                onChangeText={(text) => {
+                  setRenameDraft(text);
+                  if (sheetError) setSheetError(null);
+                }}
+                onSubmitEditing={() => void handleConfirmRename()}
+                maxLength={MAX_SETUP_LABEL_LENGTH}
+                placeholder="e.g. dual pulley"
+                editable={!busy && online}
+                style={styles.bareField}
+                testID={`${testID}-rename-input`}
+              />
+              {canRename && collidingSetup != null ? (
+                <View style={styles.previewStack}>
+                  <Text
+                    style={[styles.collisionNotice, { color: colors.brandText }]}
+                    testID={`${testID}-rename-collision`}
+                  >
+                    {formatRenameCollisionWarning(
+                      collidingSetup.displayLabel,
+                      exactCounts ? exactCounts.liftsWithSets : null,
+                    )}
+                  </Text>
+                  {renameCollisionWeightGap != null ? (
                     <Text
                       style={[styles.meta, { color: colors.textSecondary }]}
-                      testID={`${testID}-merge-weight-gap`}
+                      testID={`${testID}-rename-weight-gap`}
                     >
-                      {mergeWeightGap}
+                      {renameCollisionWeightGap}
                     </Text>
                   ) : null}
-                  <MobilePrimaryButton
-                    onPress={() => void handleConfirmMerge()}
-                    disabled={!online || busy}
-                    testID={`${testID}-merge-confirm`}
-                    style={styles.plate}
-                  >
-                    {busyMode === 'merge' ? 'MERGING' : 'MERGE SETUPS'}
-                  </MobilePrimaryButton>
                 </View>
+              ) : canRename && normalizedRename !== null && exactCounts !== null ? (
+                <Text
+                  style={[styles.meta, { color: colors.textSecondary }]}
+                  testID={`${testID}-rename-preview`}
+                >
+                  {formatRenamePreview(normalizedRename, exactCounts.liftsWithSets)}
+                </Text>
+              ) : null}
+              {sheetError?.where === 'rename' ? (
+                <Text
+                  style={[styles.fieldError, { color: colors.brandText }]}
+                  testID={`${testID}-error`}
+                >
+                  {sheetError.text}
+                </Text>
+              ) : null}
+              <MobilePrimaryButton
+                onPress={() => void handleConfirmRename()}
+                disabled={!online || !canRename || busy}
+                testID={`${testID}-rename-confirm`}
+                style={styles.plate}
+              >
+                {busyMode === 'rename' ? 'SAVING' : 'RENAME'}
+              </MobilePrimaryButton>
+            </View>
+
+            {/* MERGE INTO ANOTHER SETUP */}
+            {mergeTargets.length > 0 ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  MERGE INTO ANOTHER SETUP
+                </Text>
+                <View style={[styles.register, { borderTopColor: colors.text }]}>
+                  {mergeTargets.map((target, idx) => {
+                    const isSelected = mergeTarget?.key === target.key;
+                    return (
+                      <Pressable
+                        key={target.key}
+                        disabled={busy}
+                        onPress={() => {
+                          setMergeTarget(isSelected ? null : target);
+                          if (sheetError) setSheetError(null);
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityState={{
+                          selected: isSelected,
+                          disabled: busy,
+                        }}
+                        accessibilityLabel={`Merge into ${target.displayLabel}`}
+                        style={({ pressed }) => [
+                          styles.mergeRow,
+                          { borderBottomColor: colors.border },
+                          pressed && !busy ? { opacity: PRESS_DIP } : null,
+                        ]}
+                        testID={`${testID}-merge-option-${idx}`}
+                      >
+                        <Text
+                          style={[
+                            styles.mergeRowLabel,
+                            { color: isSelected ? colors.brandText : colors.text },
+                          ]}
+                        >
+                          {target.displayLabel}
+                        </Text>
+                        {isSelected ? <Check size={16} color={colors.text} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+          </ScrollView>
+
+          {mergeTarget ? (
+            <View
+              style={[
+                styles.mergeConfirmBlock,
+                styles.pinnedMergeFooter,
+                { borderTopColor: colors.border },
+              ]}
+              testID={`${testID}-merge-footer`}
+            >
+              {exactCounts !== null ? (
+                <Text
+                  style={[styles.mergeSentence, { color: colors.text }]}
+                  testID={`${testID}-merge-sentence`}
+                >
+                  {formatMergeSentence(
+                    setup.label,
+                    mergeTarget.label,
+                    exactCounts.liftsWithSets,
+                  )}
+                </Text>
+              ) : null}
+              {mergeWeightGap ? (
+                <Text
+                  style={[styles.meta, { color: colors.textSecondary }]}
+                  testID={`${testID}-merge-weight-gap`}
+                >
+                  {mergeWeightGap}
+                </Text>
               ) : null}
               {sheetError?.where === 'merge' ? (
                 <Text
@@ -660,9 +701,17 @@ export function SetupRelabelSheet({
                   {sheetError.text}
                 </Text>
               ) : null}
+              <MobilePrimaryButton
+                onPress={() => void handleConfirmMerge()}
+                disabled={!online || busy}
+                testID={`${testID}-merge-confirm`}
+                style={styles.plate}
+              >
+                {busyMode === 'merge' ? 'MERGING' : 'MERGE SETUPS'}
+              </MobilePrimaryButton>
             </View>
           ) : null}
-        </ScrollView>
+        </View>
       ) : null}
     </MobileSheet>
   );
@@ -782,12 +831,19 @@ export function SetupRelabelResultLine({
 }
 
 const styles = StyleSheet.create({
+  sheetBody: {
+    width: '100%',
+  },
   sheetScroll: {
-    maxHeight: 560,
+    flexShrink: 1,
   },
   sheetContent: {
     paddingBottom: 4,
     gap: 24,
+  },
+  pinnedMergeFooter: {
+    borderTopWidth: 1,
+    paddingTop: 12,
   },
   headerBlock: {
     gap: 4,
