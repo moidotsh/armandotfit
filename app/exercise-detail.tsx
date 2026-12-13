@@ -18,7 +18,7 @@
 // draft session is active, "Add to session" on the kit's plate is the
 // page's one verb.
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -28,16 +28,47 @@ import {
   type ImageStyle,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   MobilePrimaryButton,
   MobileActionFooter,
 } from '../components/MobilePremium';
-import { BoardShell, RegisterLine, SectionWhisper } from '../components/composed';
+import {
+  BoardShell,
+  RegisterLine,
+  SectionWhisper,
+  SetupRelabelResultLine,
+  SetupRelabelSheet,
+  formatRelabelSetupDisplay,
+  formatUndoSuccessText,
+  type SetupRelabelOutcome,
+  type SetupRelabelRestoredEvent,
+  type SetupRelabelRow,
+} from '../components/composed';
 import { useAppTheme, useToast } from '../context';
+import { queryKeys } from '../lib/react-query';
 import { safeGoBack } from '../navigation';
-import { useExerciseDetail, useHydrated, useWeightUnit, useSessionHistory } from '../hooks';
-import { deriveTrajectory, deriveExerciseVolumeByWeek, fromTotalLoadKg } from '../services';
-import { useWorkoutStore } from '../stores';
+import {
+  HISTORY_LIMIT,
+  useExerciseDetail,
+  useHydrated,
+  useSessionHistory,
+  useWeightUnit,
+} from '../hooks';
+import {
+  COPY_MULTIPLY,
+  deriveExerciseVolumeByWeek,
+  deriveTrajectory,
+  fromTotalLoadKg,
+  setupKey,
+} from '../services';
+import {
+  restoreMovedHolders,
+  syncHoldersWithRelabel,
+  useAuthStore,
+  useWorkoutStore,
+  type MovedHolders,
+} from '../stores';
 import {
   EQUIPMENT_DISPLAY_NAMES,
   EXERCISE_TYPE_DISPLAY,
@@ -59,21 +90,43 @@ import type { LoggedCardio } from '../shared/types';
 import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
 import type { ExerciseKey } from '../shared/exercises';
 
+/** Format the quiet split-history plain-lift count line (Setup Continuity, Run C). */
+export function formatPlainLiftHintCount(
+  plainCount: number,
+  windowFull: boolean,
+): string {
+  if (windowFull) return `${plainCount}+ plain lifts`;
+  return plainCount === 1 ? '1 plain lift' : `${plainCount} plain lifts`;
+}
+
+/** Accessibility label for the ASSIGN SETUP trigger on a split lift (Run C). */
+export function formatPlainLiftHintAccessibilityLabel(
+  plainCount: number,
+  windowFull: boolean,
+): string {
+  return `Assign setup to ${formatPlainLiftHintCount(plainCount, windowFull)}`;
+}
+
 export default function ExerciseDetailScreen() {
   const hydrated = useHydrated();
   const { slug: rawSlug } = useLocalSearchParams<{ slug: string }>();
   const slug = hydrated ? rawSlug : undefined;
   const { colors } = useAppTheme();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const query = useExerciseDetail(slug ?? null);
   const historyQuery = useSessionHistory();
   const unit = useWeightUnit();
+  const authStatus = useAuthStore((s) => s.status);
+  const authUserId = useAuthStore((s) => s.userId);
+  const isSignedIn = authStatus === 'authenticated' && !!authUserId;
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   const addExerciseToDraft = useWorkoutStore((s) => s.addExerciseToDraft);
   const addCardioToDraft = useWorkoutStore((s) => s.addCardioToDraft);
 
   const exercise = query.data;
   const sessions = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
+  const historyWindowFull = sessions.length >= HISTORY_LIMIT;
 
   const typeLabel = exercise
     ? (EXERCISE_TYPE_DISPLAY[exercise.exerciseType] ?? '')
@@ -89,8 +142,18 @@ export default function ExerciseDetailScreen() {
     [sessions, exercise],
   );
   const [selectedSetupKey, setSelectedSetupKey] = useState<string | null>(null);
+  const [relabelSheetOpen, setRelabelSheetOpen] = useState(false);
+  const [lastRelabel, setLastRelabel] = useState<{
+    outcome: SetupRelabelOutcome;
+    movedHolders: MovedHolders | null;
+  } | null>(null);
+  const [restoredMessage, setRestoredMessage] = useState<string | null>(null);
+
   useEffect(() => {
     setSelectedSetupKey(null);
+    setRelabelSheetOpen(false);
+    setLastRelabel(null);
+    setRestoredMessage(null);
   }, [slug]);
 
   const activeGroup = useMemo(() => {
@@ -159,6 +222,109 @@ export default function ExerciseDetailScreen() {
   const weeklyMax = useMemo(
     () => (weeklyVolume.length > 0 ? Math.max(...weeklyVolume.map((x) => x.volume)) : 0),
     [weeklyVolume],
+  );
+
+  // SPLIT-HISTORY HINT (Setup Continuity, Run C): one quiet muted/ink
+  // line under the setup chips when a signed-in lifter views a lift
+  // whose history is split across the plain setup and at least one
+  // named setup. Opens the shared SetupRelabelSheet in place.
+  const plainGroup = useMemo(
+    () => trajectory?.groups.find((g) => g.setupLabel === null) ?? null,
+    [trajectory],
+  );
+  const plainLiftCount = plainGroup?.points.length ?? 0;
+  const showPlainHint =
+    isSignedIn &&
+    !stationKey &&
+    trajectory != null &&
+    trajectory.groups.length > 1 &&
+    plainGroup != null &&
+    plainLiftCount > 0;
+
+  const relabelRows = useMemo<SetupRelabelRow[]>(() => {
+    if (!trajectory) return [];
+    return trajectory.groups.map((g) => {
+      const latest = g.points.length > 0 ? g.points[g.points.length - 1] : null;
+      const latestWeightKg =
+        latest && latest.totalWeightKg > 0
+          ? fromTotalLoadKg(latest.totalWeightKg, g.loadBasis)
+          : null;
+      const weightReps =
+        latest && latestWeightKg != null && latest.reps > 0
+          ? `${roundDisplayWeight(toDisplayWeight(latestWeightKg, unit))}${COPY_MULTIPLY}${latest.reps} ${unit}`
+          : null;
+      const loadText =
+        weightReps != null
+          ? g.loadBasis === 'per-side'
+            ? `${weightReps} per side`
+            : weightReps
+          : null;
+      const whenText = latest
+        ? new Date(latest.at).toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+          })
+        : null;
+      return {
+        key: g.signature,
+        label: g.setupLabel,
+        displayLabel: formatRelabelSetupDisplay(g.setupLabel),
+        basis: g.loadBasis,
+        lastWeightKg: latestWeightKg,
+        metaLine: joinFacts([loadText, whenText]),
+      };
+    });
+  }, [trajectory, unit]);
+
+  const plainRelabelRow = useMemo(
+    () => relabelRows.find((r) => r.label === null) ?? null,
+    [relabelRows],
+  );
+
+  const relabelOpen = isSignedIn && relabelSheetOpen && plainRelabelRow != null;
+
+  const openPlainRelabelSheet = useCallback(() => {
+    if (!isSignedIn || !plainRelabelRow) return;
+    setRelabelSheetOpen(true);
+  }, [isSignedIn, plainRelabelRow]);
+
+  const handleSetupRelabeled = useCallback(
+    async (outcome: SetupRelabelOutcome) => {
+      const movedHolders: MovedHolders | null =
+        outcome.result.changed.length > 0
+          ? syncHoldersWithRelabel(
+              outcome.exerciseName,
+              outcome.oldLabel,
+              outcome.targetLabel,
+            )
+          : null;
+      setLastRelabel({ outcome, movedHolders });
+      setRestoredMessage(null);
+      if (outcome.result.changed.length > 0) {
+        const oldKey = setupKey(outcome.exerciseName, outcome.oldLabel);
+        const nextKey = setupKey(outcome.exerciseName, outcome.targetLabel);
+        setSelectedSetupKey((prev) => (prev === oldKey ? nextKey : prev));
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [queryClient],
+  );
+
+  const handleSetupRestored = useCallback(
+    async (event: SetupRelabelRestoredEvent) => {
+      const movedHolders =
+        lastRelabel?.outcome === event.outcome ? lastRelabel.movedHolders : null;
+      if (movedHolders) {
+        restoreMovedHolders(movedHolders, event.outcome.oldLabel);
+      }
+      setLastRelabel(null);
+      setRestoredMessage(formatUndoSuccessText(event.displayCount));
+      const oldKey = setupKey(event.outcome.exerciseName, event.outcome.oldLabel);
+      const targetKey = setupKey(event.outcome.exerciseName, event.outcome.targetLabel);
+      setSelectedSetupKey((prev) => (prev === targetKey ? oldKey : prev));
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [lastRelabel, queryClient],
   );
 
   return (
@@ -338,6 +504,39 @@ export default function ExerciseDetailScreen() {
                   })}
                 </View>
               ) : null}
+              {showPlainHint ? (
+                <View style={styles.plainHintRow} testID="entry-plain-hint">
+                  <Text
+                    style={[styles.plainHintCount, { color: colors.textMuted }]}
+                    testID="entry-plain-hint-count"
+                  >
+                    {formatPlainLiftHintCount(plainLiftCount, historyWindowFull)}
+                  </Text>
+                  <Pressable
+                    onPress={openPlainRelabelSheet}
+                    accessibilityRole="button"
+                    accessibilityLabel={formatPlainLiftHintAccessibilityLabel(
+                      plainLiftCount,
+                      historyWindowFull,
+                    )}
+                    style={({ pressed }) => [
+                      styles.plainHintButton,
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID="entry-plain-hint-action"
+                  >
+                    <Text style={[styles.plainHintActionWord, { color: colors.text }]}>
+                      ASSIGN SETUP
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <SetupRelabelResultLine
+                outcome={lastRelabel?.outcome ?? null}
+                restoredMessage={restoredMessage}
+                onRestored={handleSetupRestored}
+                testID="entry-relabel-result"
+              />
               <View testID="entry-trajectory">
                 {/* The trajectory's own first line — first → last for this
                     setup when two or more sessions exist. */}
@@ -479,6 +678,19 @@ export default function ExerciseDetailScreen() {
         </>
       )}
 
+      {exercise ? (
+        <SetupRelabelSheet
+          open={relabelOpen}
+          onOpenChange={setRelabelSheetOpen}
+          exerciseName={exercise.name}
+          setup={plainRelabelRow}
+          setups={relabelRows}
+          unit={unit}
+          onRelabeled={handleSetupRelabeled}
+          testID="entry-relabel-sheet"
+        />
+      ) : null}
+
       {isSessionActive && exercise ? (
         <View style={styles.block}>
           <MobileActionFooter>
@@ -573,6 +785,30 @@ const styles = StyleSheet.create({
   },
   chipText: {
     ...theme.typography.mobileEyebrow,
+  },
+  // SPLIT-HISTORY HINT — quiet muted/ink line under the setup chips,
+  // never red.
+  plainHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: -4,
+    marginBottom: 8,
+  },
+  plainHintCount: {
+    ...theme.typography.mobileMeta,
+    flexShrink: 1,
+  },
+  plainHintButton: {
+    minHeight: 44,
+    paddingHorizontal: 8,
+    marginRight: -8,
+    justifyContent: 'center',
+  },
+  plainHintActionWord: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
   },
   // THE WEEKLY ROW — a ruled row: the week at the left, the figure
   // with its unit at the right (never yielding space).
