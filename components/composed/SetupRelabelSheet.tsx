@@ -1,0 +1,876 @@
+// components/composed/SetupRelabelSheet.tsx
+// Shared sheet for renaming and merging a setup (Setup Continuity, Run B).
+// Used by Settings now and by Exercise Detail in Run C.
+//
+// Owns its own exact-count read (all time, past the 200-session cache),
+// silent loading state, rename-collision detection, merge weight-gap fact
+// line, offline guard, tracked write, and inline lossless UNDO result line.
+// Reports nothing upward except that a relabel or a restore landed.
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Check } from '@tamagui/lucide-icons-2';
+import {
+  MobileInput,
+  MobilePrimaryButton,
+  MobileSheet,
+} from '../MobilePremium';
+import { useAppTheme } from '../../context';
+import { PRESS_DIP, theme } from '../../constants';
+import {
+  MAX_SETUP_LABEL_LENGTH,
+  WorkoutService,
+  normalizeSetupLabel,
+  totalLoadKg,
+  type LoadBasis,
+} from '../../services';
+import { useIsOnline } from '../../stores';
+import {
+  formatWeight,
+  joinFacts,
+  logger,
+  type WeightUnit,
+} from '../../utils';
+import type {
+  RelabelCounts,
+  TrackedRelabelResult,
+} from '../../utils/supabase/repositories';
+
+export const PLAIN_SETUP_DISPLAY_LABEL = 'Plain setup';
+
+/** Relative difference in totalLoadKg at or above which merging warns. */
+export const MERGE_WEIGHT_GAP_RATIO = 0.25;
+
+export interface SetupRelabelRow {
+  key: string;
+  label: string | null;
+  displayLabel: string;
+  basis: LoadBasis;
+  lastWeightKg: number | null;
+  /** Optional formatted last load + recency (e.g. "300×10 lb · 2D AGO"). */
+  metaLine?: string;
+}
+
+export interface SetupRelabelMergeTarget {
+  key: string;
+  label: string | null;
+  displayLabel: string;
+  basis: LoadBasis;
+  lastWeightKg: number | null;
+}
+
+export interface SetupRelabelOutcome {
+  mode: 'rename' | 'merge';
+  exerciseName: string;
+  oldLabel: string | null;
+  targetLabel: string | null;
+  result: TrackedRelabelResult;
+}
+
+export interface SetupRelabelRestoredEvent {
+  outcome: SetupRelabelOutcome;
+  restoredRows: number;
+  displayCount: number;
+}
+
+export interface SetupRelabelSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Coarse movement name (e.g. "Lat Pulldown"). */
+  exerciseName: string;
+  /** The setup currently being renamed or merged (null when closed). */
+  setup: SetupRelabelRow | null;
+  /** All setups of this movement (for collision detection and merge targets). */
+  setups: ReadonlyArray<SetupRelabelRow>;
+  /** Weight display unit for the merge weight-gap fact line. */
+  unit: WeightUnit;
+  /** Optional connectivity override (defaults to useIsOnline()). */
+  isOnline?: boolean;
+  /** Reported upward once a tracked relabel write lands (complete or partial). */
+  onRelabeled: (outcome: SetupRelabelOutcome) => void | Promise<void>;
+  /** Test ID prefix (default "setup-relabel-sheet"). */
+  testID?: string;
+}
+
+export interface SetupRelabelResultLineProps {
+  outcome: SetupRelabelOutcome | null;
+  /** Shown after a successful undo, until the next relabel replaces it. */
+  restoredMessage?: string | null;
+  /** Optional connectivity override (defaults to useIsOnline()). */
+  isOnline?: boolean;
+  /** Reported upward once a restore write lands. */
+  onRestored: (event: SetupRelabelRestoredEvent) => void | Promise<void>;
+  /** Test ID prefix (default "setup-relabel-result"). */
+  testID?: string;
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Pure helpers
+// ──────────────────────────────────────────────────────────────────────
+
+export function formatRelabelSetupDisplay(label: string | null): string {
+  return label ?? PLAIN_SETUP_DISPLAY_LABEL;
+}
+
+export function formatLiftCount(count: number): string {
+  return count === 1 ? '1 lift' : `${count} lifts`;
+}
+
+/** Find another setup of the same movement whose normalized label matches `candidateLabel`. */
+export function findRenameCollision(
+  setups: ReadonlyArray<SetupRelabelRow>,
+  activeRow: SetupRelabelRow,
+  candidateLabel: string | null,
+): SetupRelabelRow | null {
+  const normalized = normalizeSetupLabel(candidateLabel);
+  if (normalized === null) return null;
+  const needle = normalized.toLowerCase();
+  for (const item of setups) {
+    if (item.key === activeRow.key) continue;
+    if (item.label === null) continue;
+    const other = normalizeSetupLabel(item.label)?.toLowerCase();
+    if (other === needle) return item;
+  }
+  return null;
+}
+
+/** Pure list of merge targets for a selected setup (plain setup always included once). */
+export function deriveRelabelMergeTargets(
+  exerciseName: string,
+  setups: ReadonlyArray<SetupRelabelRow>,
+  activeRow: SetupRelabelRow,
+): SetupRelabelMergeTarget[] {
+  const targets: SetupRelabelMergeTarget[] = [];
+  let hasPlain = activeRow.label === null;
+
+  for (const item of setups) {
+    if (item.key === activeRow.key) continue;
+    if (item.label === null) hasPlain = true;
+    targets.push({
+      key: item.key,
+      label: item.label,
+      displayLabel: item.displayLabel,
+      basis: item.basis,
+      lastWeightKg: item.lastWeightKg,
+    });
+  }
+
+  if (!hasPlain) {
+    targets.push({
+      key: `${exerciseName.trim().toLowerCase()}|`,
+      label: null,
+      displayLabel: PLAIN_SETUP_DISPLAY_LABEL,
+      basis: activeRow.basis,
+      lastWeightKg: null,
+    });
+  }
+
+  return targets;
+}
+
+/** True when both setups have logged weights differing by 25% or more in totalLoadKg. */
+export function hasMergeWeightGap(
+  source: { lastWeightKg: number | null; basis: LoadBasis },
+  target: { lastWeightKg: number | null; basis: LoadBasis },
+): boolean {
+  if (
+    source.lastWeightKg == null ||
+    source.lastWeightKg <= 0 ||
+    target.lastWeightKg == null ||
+    target.lastWeightKg <= 0
+  ) {
+    return false;
+  }
+  const sourceTotal = totalLoadKg(source.lastWeightKg, source.basis);
+  const targetTotal = totalLoadKg(target.lastWeightKg, target.basis);
+  const maxLoad = Math.max(sourceTotal, targetTotal);
+  if (maxLoad <= 0) return false;
+  return Math.abs(sourceTotal - targetTotal) / maxLoad >= MERGE_WEIGHT_GAP_RATIO;
+}
+
+function formatSingleWeightForGap(
+  weightKg: number,
+  basis: LoadBasis,
+  unit: WeightUnit,
+): string {
+  const base = `${formatWeight(weightKg, unit)} ${unit}`;
+  return basis === 'per-side' ? `${base} per side` : base;
+}
+
+/** Quiet honesty line when two setups' last weights differ by a quarter or more. */
+export function formatMergeWeightGapLine(
+  source: { lastWeightKg: number | null; basis: LoadBasis },
+  target: { lastWeightKg: number | null; basis: LoadBasis },
+  unit: WeightUnit,
+): string | null {
+  if (!hasMergeWeightGap(source, target)) return null;
+  const oldWeight = formatSingleWeightForGap(source.lastWeightKg!, source.basis, unit);
+  const targetWeight = formatSingleWeightForGap(target.lastWeightKg!, target.basis, unit);
+  return `Last weights differ (${oldWeight} vs ${targetWeight}). Merging combines their graph and plan.`;
+}
+
+export function formatRenamePreview(
+  targetName: string,
+  liftsWithSets: number,
+): string {
+  if (liftsWithSets === 1) {
+    return `1 logged lift will be renamed to "${targetName}".`;
+  }
+  return `${liftsWithSets} logged lifts will be renamed to "${targetName}".`;
+}
+
+export function formatRenameCollisionWarning(
+  targetName: string,
+  liftsWithSets: number | null,
+): string {
+  if (liftsWithSets === null) {
+    return `"${targetName}" already exists. This will merge into "${targetName}".`;
+  }
+  if (liftsWithSets === 1) {
+    return `"${targetName}" already exists. This will merge 1 logged lift into "${targetName}".`;
+  }
+  return `"${targetName}" already exists. This will merge ${liftsWithSets} logged lifts into "${targetName}".`;
+}
+
+export function formatMergeSentence(
+  oldLabel: string | null,
+  targetLabel: string | null,
+  liftsWithSets?: number | null,
+): string {
+  const oldName = formatRelabelSetupDisplay(oldLabel);
+  const targetName = formatRelabelSetupDisplay(targetLabel);
+  if (liftsWithSets == null) {
+    return `Every lift logged as "${oldName}" will count as "${targetName}" from now on.`;
+  }
+  if (liftsWithSets === 1) {
+    return `1 lift logged as "${oldName}" will count as "${targetName}" from now on.`;
+  }
+  return `${liftsWithSets} lifts logged as "${oldName}" will count as "${targetName}" from now on.`;
+}
+
+export function formatRelabelOutcomeText(outcome: SetupRelabelOutcome): {
+  text: string;
+  isPartial: boolean;
+  canUndo: boolean;
+} {
+  const oldName = formatRelabelSetupDisplay(outcome.oldLabel);
+  const targetName = formatRelabelSetupDisplay(outcome.targetLabel);
+
+  // D10: partial failure is a success with complete: false — report what
+  // landed and how many rows are left, and offer restore of what landed.
+  if (!outcome.result.complete) {
+    const landed = outcome.result.changed.length;
+    const left = outcome.result.failed.length;
+    const liftWord = landed === 1 ? 'lift' : 'lifts';
+    const text =
+      outcome.mode === 'merge'
+        ? `Partially merged "${oldName}" into "${targetName}" (${landed} ${liftWord} updated, ${left} left).`
+        : `Partially renamed "${oldName}" to "${targetName}" (${landed} ${liftWord} updated, ${left} left).`;
+    return {
+      text,
+      isPartial: true,
+      canUndo: landed > 0,
+    };
+  }
+
+  if (outcome.result.total === 0) {
+    return {
+      text: `No logged lifts matched "${oldName}". Nothing changed.`,
+      isPartial: false,
+      canUndo: false,
+    };
+  }
+
+  const count = outcome.result.liftsWithSets;
+  const liftWord = count === 1 ? 'lift' : 'lifts';
+  const text =
+    outcome.mode === 'merge'
+      ? `Merged "${oldName}" into "${targetName}" (${count} ${liftWord}).`
+      : `Renamed "${oldName}" to "${targetName}" (${count} ${liftWord}).`;
+  return {
+    text,
+    isPartial: false,
+    canUndo: outcome.result.changed.length > 0,
+  };
+}
+
+export function formatUndoSuccessText(restoredCount: number): string {
+  const liftWord = restoredCount === 1 ? 'lift' : 'lifts';
+  return `Undid change (${restoredCount} ${liftWord} restored).`;
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Shared sheet
+// ──────────────────────────────────────────────────────────────────────
+
+export function SetupRelabelSheet({
+  open,
+  onOpenChange,
+  exerciseName,
+  setup,
+  setups,
+  unit,
+  isOnline,
+  onRelabeled,
+  testID = 'setup-relabel-sheet',
+}: SetupRelabelSheetProps) {
+  const { colors } = useAppTheme();
+  const storeOnline = useIsOnline();
+  const online = isOnline ?? storeOnline;
+
+  const [renameDraft, setRenameDraft] = useState('');
+  const [mergeTarget, setMergeTarget] = useState<SetupRelabelMergeTarget | null>(null);
+  const [exactCounts, setExactCounts] = useState<RelabelCounts | null>(null);
+  const [busyMode, setBusyMode] = useState<'rename' | 'merge' | null>(null);
+  const [sheetError, setSheetError] = useState<{
+    text: string;
+    where: 'rename' | 'merge';
+  } | null>(null);
+
+  const busy = busyMode !== null;
+  const setupKeyId = setup?.key ?? null;
+  const setupLabel = setup?.label ?? null;
+
+  // Reset form state whenever the sheet opens on a different setup.
+  useEffect(() => {
+    if (!open || setupKeyId === null) {
+      setRenameDraft('');
+      setMergeTarget(null);
+      setExactCounts(null);
+      setSheetError(null);
+      setBusyMode(null);
+      return;
+    }
+    setRenameDraft(setupLabel ?? '');
+    setMergeTarget(null);
+    setExactCounts(null);
+    setSheetError(null);
+  }, [open, setupKeyId, setupLabel]);
+
+  // Fetch the exact all-time DB count when the sheet opens online.
+  // Prints nothing while loading (Pass 13 delta 3 / D4).
+  useEffect(() => {
+    if (!open || setupKeyId === null || !online) return;
+    let cancelled = false;
+    setExactCounts(null);
+    void WorkoutService.countSetupRows(exerciseName, setupLabel)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.success) {
+          setExactCounts(res.data);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          logger.warn('queries', 'countSetupRows failed:', e);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, exerciseName, setupKeyId, setupLabel, online]);
+
+  const mergeTargets = useMemo(
+    () => (setup ? deriveRelabelMergeTargets(exerciseName, setups, setup) : []),
+    [exerciseName, setups, setup],
+  );
+
+  const normalizedRename = normalizeSetupLabel(renameDraft);
+  const canRename =
+    setup != null &&
+    normalizedRename !== null &&
+    normalizedRename !== setup.label;
+
+  const collidingSetup = useMemo(
+    () =>
+      setup && canRename
+        ? findRenameCollision(setups, setup, normalizedRename)
+        : null,
+    [setups, setup, canRename, normalizedRename],
+  );
+
+  const renameCollisionWeightGap = useMemo(
+    () =>
+      setup && collidingSetup
+        ? formatMergeWeightGapLine(setup, collidingSetup, unit)
+        : null,
+    [setup, collidingSetup, unit],
+  );
+
+  const mergeWeightGap = useMemo(
+    () =>
+      setup && mergeTarget
+        ? formatMergeWeightGapLine(setup, mergeTarget, unit)
+        : null,
+    [setup, mergeTarget, unit],
+  );
+
+  const headerMeta = useMemo(() => {
+    if (!setup) return '';
+    if (exactCounts === null) {
+      return joinFacts([setup.displayLabel, setup.metaLine ?? null]);
+    }
+    return joinFacts([
+      setup.displayLabel,
+      formatLiftCount(exactCounts.liftsWithSets),
+      setup.metaLine ?? null,
+    ]);
+  }, [setup, exactCounts]);
+
+  const runTrackedWrite = useCallback(
+    async (
+      targetLabel: string | null,
+      where: 'rename' | 'merge',
+      outcomeMode: 'rename' | 'merge',
+    ) => {
+      if (!setup || !online || busy) return;
+      setBusyMode(where);
+      setSheetError(null);
+      try {
+        const res = await WorkoutService.relabelSetupTracked(
+          exerciseName,
+          setup.label,
+          targetLabel,
+        );
+        if (!res.success) {
+          setSheetError({
+            text: `Could not update "${setup.displayLabel}". Please try again.`,
+            where,
+          });
+          return;
+        }
+        await onRelabeled({
+          mode: outcomeMode,
+          exerciseName,
+          oldLabel: setup.label,
+          targetLabel,
+          result: res.data,
+        });
+        onOpenChange(false);
+      } catch (e) {
+        logger.warn('mutations', 'relabel setup failed:', e);
+        setSheetError({
+          text: `Could not update "${setup.displayLabel}". Please try again.`,
+          where,
+        });
+      } finally {
+        setBusyMode(null);
+      }
+    },
+    [busy, exerciseName, onOpenChange, onRelabeled, online, setup],
+  );
+
+  const handleConfirmRename = useCallback(async () => {
+    if (!setup || !online || !canRename || normalizedRename === null) return;
+    const outcomeMode = collidingSetup ? 'merge' : 'rename';
+    const targetLabel = collidingSetup ? collidingSetup.label : normalizedRename;
+    await runTrackedWrite(targetLabel, 'rename', outcomeMode);
+  }, [canRename, collidingSetup, normalizedRename, online, runTrackedWrite, setup]);
+
+  const handleConfirmMerge = useCallback(async () => {
+    if (!setup || !online || !mergeTarget) return;
+    await runTrackedWrite(mergeTarget.label, 'merge', 'merge');
+  }, [mergeTarget, online, runTrackedWrite, setup]);
+
+  const isSheetOpen = Boolean(open && setup != null);
+
+  return (
+    <MobileSheet
+      open={isSheetOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !busy) {
+          onOpenChange(false);
+        }
+      }}
+      title={exerciseName}
+      showHandle={false}
+      testID={testID}
+    >
+      {setup ? (
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheetContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.headerBlock}>
+            <Text style={[styles.eyebrow, { color: colors.textMuted }]}>SETUP</Text>
+            <Text
+              style={[styles.meta, { color: colors.textMuted }]}
+              testID={`${testID}-meta`}
+            >
+              {headerMeta}
+            </Text>
+          </View>
+
+          {!online ? (
+            <Text
+              style={[styles.offlineNotice, { color: colors.textSecondary }]}
+              testID={`${testID}-offline`}
+            >
+              Offline. Reconnect to rename or merge setups.
+            </Text>
+          ) : null}
+
+          {/* RENAME */}
+          <View style={styles.section}>
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+              Rename setup
+            </Text>
+            <MobileInput
+              label=""
+              value={renameDraft}
+              onChangeText={(text) => {
+                setRenameDraft(text);
+                if (sheetError) setSheetError(null);
+              }}
+              onSubmitEditing={() => void handleConfirmRename()}
+              maxLength={MAX_SETUP_LABEL_LENGTH}
+              placeholder="e.g. dual pulley"
+              editable={!busy && online}
+              style={styles.bareField}
+              testID={`${testID}-rename-input`}
+            />
+            {canRename && collidingSetup != null ? (
+              <View style={styles.previewStack}>
+                <Text
+                  style={[styles.collisionNotice, { color: colors.brandText }]}
+                  testID={`${testID}-rename-collision`}
+                >
+                  {formatRenameCollisionWarning(
+                    collidingSetup.displayLabel,
+                    exactCounts ? exactCounts.liftsWithSets : null,
+                  )}
+                </Text>
+                {renameCollisionWeightGap != null ? (
+                  <Text
+                    style={[styles.meta, { color: colors.textSecondary }]}
+                    testID={`${testID}-rename-weight-gap`}
+                  >
+                    {renameCollisionWeightGap}
+                  </Text>
+                ) : null}
+              </View>
+            ) : canRename && normalizedRename !== null && exactCounts !== null ? (
+              <Text
+                style={[styles.meta, { color: colors.textSecondary }]}
+                testID={`${testID}-rename-preview`}
+              >
+                {formatRenamePreview(normalizedRename, exactCounts.liftsWithSets)}
+              </Text>
+            ) : null}
+            {sheetError?.where === 'rename' ? (
+              <Text
+                style={[styles.fieldError, { color: colors.brandText }]}
+                testID={`${testID}-error`}
+              >
+                {sheetError.text}
+              </Text>
+            ) : null}
+            <MobilePrimaryButton
+              onPress={() => void handleConfirmRename()}
+              disabled={!online || !canRename || busy}
+              testID={`${testID}-rename-confirm`}
+              style={styles.plate}
+            >
+              {busyMode === 'rename' ? 'SAVING' : 'RENAME'}
+            </MobilePrimaryButton>
+          </View>
+
+          {/* MERGE INTO ANOTHER SETUP */}
+          {mergeTargets.length > 0 ? (
+            <View style={styles.section}>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                MERGE INTO ANOTHER SETUP
+              </Text>
+              <View style={[styles.register, { borderTopColor: colors.text }]}>
+                {mergeTargets.map((target, idx) => {
+                  const isSelected = mergeTarget?.key === target.key;
+                  return (
+                    <Pressable
+                      key={target.key}
+                      disabled={busy}
+                      onPress={() => {
+                        setMergeTarget(isSelected ? null : target);
+                        if (sheetError) setSheetError(null);
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityState={{
+                        selected: isSelected,
+                        disabled: busy,
+                      }}
+                      accessibilityLabel={`Merge into ${target.displayLabel}`}
+                      style={({ pressed }) => [
+                        styles.mergeRow,
+                        { borderBottomColor: colors.border },
+                        pressed && !busy ? { opacity: PRESS_DIP } : null,
+                      ]}
+                      testID={`${testID}-merge-option-${idx}`}
+                    >
+                      <Text
+                        style={[
+                          styles.mergeRowLabel,
+                          { color: isSelected ? colors.brandText : colors.text },
+                        ]}
+                      >
+                        {target.displayLabel}
+                      </Text>
+                      {isSelected ? <Check size={16} color={colors.text} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {mergeTarget ? (
+                <View style={styles.mergeConfirmBlock}>
+                  {exactCounts !== null ? (
+                    <Text
+                      style={[styles.mergeSentence, { color: colors.text }]}
+                      testID={`${testID}-merge-sentence`}
+                    >
+                      {formatMergeSentence(
+                        setup.label,
+                        mergeTarget.label,
+                        exactCounts.liftsWithSets,
+                      )}
+                    </Text>
+                  ) : null}
+                  {mergeWeightGap ? (
+                    <Text
+                      style={[styles.meta, { color: colors.textSecondary }]}
+                      testID={`${testID}-merge-weight-gap`}
+                    >
+                      {mergeWeightGap}
+                    </Text>
+                  ) : null}
+                  <MobilePrimaryButton
+                    onPress={() => void handleConfirmMerge()}
+                    disabled={!online || busy}
+                    testID={`${testID}-merge-confirm`}
+                    style={styles.plate}
+                  >
+                    {busyMode === 'merge' ? 'MERGING' : 'MERGE SETUPS'}
+                  </MobilePrimaryButton>
+                </View>
+              ) : null}
+              {sheetError?.where === 'merge' ? (
+                <Text
+                  style={[styles.fieldError, { color: colors.brandText }]}
+                  testID={`${testID}-error`}
+                >
+                  {sheetError.text}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : null}
+    </MobileSheet>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Shared inline result line with exact UNDO (never auto-expires)
+// ──────────────────────────────────────────────────────────────────────
+
+export function SetupRelabelResultLine({
+  outcome,
+  restoredMessage = null,
+  isOnline,
+  onRestored,
+  testID = 'setup-relabel-result',
+}: SetupRelabelResultLineProps) {
+  const { colors } = useAppTheme();
+  const storeOnline = useIsOnline();
+  const online = isOnline ?? storeOnline;
+
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUndoError(null);
+    setUndoBusy(false);
+  }, [outcome]);
+
+  const handleUndo = useCallback(async () => {
+    if (!outcome || undoBusy || !online || outcome.result.changed.length === 0) return;
+    setUndoBusy(true);
+    setUndoError(null);
+    try {
+      const res = await WorkoutService.restoreSetupLabels(outcome.result.changed);
+      if (!res.success) {
+        setUndoError('Could not undo. Please try again.');
+        return;
+      }
+      const displayCount =
+        outcome.result.complete && res.data === outcome.result.changed.length
+          ? outcome.result.liftsWithSets
+          : res.data;
+      await onRestored({
+        outcome,
+        restoredRows: res.data,
+        displayCount,
+      });
+    } catch (e) {
+      logger.warn('mutations', 'restore setup labels failed:', e);
+      setUndoError('Could not undo. Please try again.');
+    } finally {
+      setUndoBusy(false);
+    }
+  }, [onRestored, online, outcome, undoBusy]);
+
+  if (!outcome && !restoredMessage) return null;
+
+  if (!outcome && restoredMessage) {
+    return (
+      <View style={styles.resultWrap} testID={testID}>
+        <Text style={[styles.meta, { color: colors.textSecondary }]}>
+          {restoredMessage}
+        </Text>
+      </View>
+    );
+  }
+
+  const formatted = formatRelabelOutcomeText(outcome!);
+  const undoDisabled = undoBusy || !online;
+
+  return (
+    <View style={styles.resultWrap} testID={testID}>
+      <View style={styles.resultRow}>
+        <Text
+          style={[
+            styles.resultText,
+            { color: formatted.isPartial ? colors.brandText : colors.textSecondary },
+          ]}
+          testID={`${testID}-text`}
+        >
+          {formatted.text}
+        </Text>
+        {formatted.canUndo ? (
+          <Pressable
+            onPress={() => void handleUndo()}
+            disabled={undoDisabled}
+            accessibilityRole="button"
+            accessibilityLabel="Undo setup change"
+            accessibilityState={{ disabled: undoDisabled }}
+            style={({ pressed }) => [
+              styles.undoButton,
+              pressed && !undoDisabled ? { opacity: PRESS_DIP } : null,
+            ]}
+            testID={`${testID}-undo`}
+          >
+            <Text
+              style={[
+                styles.undoWord,
+                { color: undoDisabled ? colors.textMuted : colors.text },
+              ]}
+            >
+              {undoBusy ? 'UNDOING' : 'UNDO'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {undoError ? (
+        <Text
+          style={[styles.fieldError, { color: colors.brandText }]}
+          testID={`${testID}-undo-error`}
+        >
+          {undoError}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheetScroll: {
+    maxHeight: 560,
+  },
+  sheetContent: {
+    paddingBottom: 4,
+    gap: 24,
+  },
+  headerBlock: {
+    gap: 4,
+  },
+  eyebrow: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  meta: {
+    ...theme.typography.mobileMeta,
+  },
+  offlineNotice: {
+    ...theme.typography.mobileMeta,
+  },
+  section: {
+    gap: 12,
+  },
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  bareField: {
+    gap: 0,
+    marginBottom: 0,
+  },
+  previewStack: {
+    gap: 6,
+  },
+  collisionNotice: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+  },
+  fieldError: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+  },
+  register: {
+    borderTopWidth: 2,
+  },
+  mergeRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderBottomWidth: 1,
+  },
+  mergeRowLabel: {
+    ...theme.typography.mobileItemTitle,
+    flex: 1,
+  },
+  mergeSentence: {
+    ...theme.typography.mobileBody,
+  },
+  mergeConfirmBlock: {
+    gap: 12,
+  },
+  plate: {
+    height: 56,
+    width: '100%',
+  },
+  resultWrap: {
+    marginBottom: 8,
+    gap: 4,
+  },
+  resultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  resultText: {
+    ...theme.typography.mobileMeta,
+    flex: 1,
+  },
+  undoButton: {
+    height: 44,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+  },
+  undoWord: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+});
+
+export default SetupRelabelSheet;

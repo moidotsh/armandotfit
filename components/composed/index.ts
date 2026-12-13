@@ -17,6 +17,29 @@ export {
   type SessionTimetableCell,
 } from './SessionTimetable';
 export { SetupSheet, type SetupSheetProps } from './SetupSheet';
+export {
+  SetupRelabelSheet,
+  SetupRelabelResultLine,
+  PLAIN_SETUP_DISPLAY_LABEL,
+  MERGE_WEIGHT_GAP_RATIO,
+  formatRelabelSetupDisplay,
+  formatLiftCount,
+  findRenameCollision,
+  deriveRelabelMergeTargets,
+  hasMergeWeightGap,
+  formatMergeWeightGapLine,
+  formatRenamePreview,
+  formatRenameCollisionWarning,
+  formatMergeSentence,
+  formatRelabelOutcomeText,
+  formatUndoSuccessText,
+  type SetupRelabelRow,
+  type SetupRelabelMergeTarget,
+  type SetupRelabelOutcome,
+  type SetupRelabelRestoredEvent,
+  type SetupRelabelSheetProps,
+  type SetupRelabelResultLineProps,
+} from './SetupRelabelSheet';
 export { InkRail, SwapGlyph, zoneStepFor, type InkRailProps } from './InkRail';
 export {
   EditToggleGlyph,
