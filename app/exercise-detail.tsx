@@ -1,29 +1,40 @@
 // app/exercise-detail.tsx
-// THE SPEC SHEET (docs/architecture/interval-thesis.md §8): "What
-// this lift is?" The NAME is the statement; the number to beat
-// reads as a REGISTER LINE under a red-ink whisper (THE NUMBER TO
-// BEAT — your last top set for this lift, weight × reps in mono,
-// its date beside). The trajectory and the weekly work read as
-// register lines too — aligned tabular lines beat drawn charts for
-// exact lookup (the drawn line and the tonnage bars die with THE
-// GAUGE); the record week's figure carries the red. Instructions
-// read as one body block; the muscle measure reads as two text
-// lines (prime movers / assistants — names carry it, bars are
-// drawing); equipment whispers once. When a draft session is
-// active, ADD TO SESSION is the page's one verb.
+// THE SPEC SHEET (docs/architecture/interval-thesis.md §8; redesign
+// run d10, owner 2026-12-12): "What is this lift?" The NAME is the
+// statement — the hero rank (40/700), wrapping, never cut. THE PLATE
+// is a still box: one 1px border frame, the two figures (start and
+// finish) side by side at equal widths, 4 between them, each printed
+// monochrome — an engraving, not a photo, and nothing loops (the
+// crossfade and its keyframes are gone: THE STILL SYSTEM). Under it,
+// every section opens on a label in plain words, in caps, muted:
+// YOUR BEST (the number to beat — the selected setup's last top set
+// as a register line, the FIGURE in red, the label never), TRAJECTORY
+// (the setup chips, then one register line per session, newest
+// first), WEEKLY WORK (one ruled row per week: "Week of {date}" at
+// the left, the figure with its unit at the right; the record week's
+// figure in red), HOW TO DO IT (one body block) and WHAT IT TRAINS
+// (prime movers / assistants by name, then the equipment line). No
+// name, type line or equipment line is clamped — they wrap. When a
+// draft session is active, "Add to session" on the kit's plate is the
+// page's one verb.
 
 import React, { useMemo, useState, useEffect } from 'react';
-import { Image, Pressable, StyleSheet, Text, View, type ImageStyle } from 'react-native';
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ImageStyle,
+} from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import {
   MobilePrimaryButton,
   MobileActionFooter,
 } from '../components/MobilePremium';
 import { BoardShell, RegisterLine, SectionWhisper } from '../components/composed';
-import { FilterChip, FilterChipGroup } from '../components/MobilePremium';
 import { useAppTheme, useToast } from '../context';
 import { safeGoBack } from '../navigation';
-import { plateOffsetFor } from '../shared/exercises/plateOffsets';
 import { useExerciseDetail, useHydrated, useWeightUnit, useSessionHistory } from '../hooks';
 import { deriveTrajectory, deriveExerciseVolumeByWeek, fromTotalLoadKg } from '../services';
 import { useWorkoutStore } from '../stores';
@@ -48,15 +59,6 @@ import type { LoggedCardio } from '../shared/types';
 import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
 import type { ExerciseKey } from '../shared/exercises';
 
-function injectPlateKeyframes() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('plate-loop-css')) return;
-  const style = document.createElement('style');
-  style.id = 'plate-loop-css';
-  style.textContent = PLATE_LOOP_CSS;
-  document.head.appendChild(style);
-}
-
 export default function ExerciseDetailScreen() {
   const hydrated = useHydrated();
   const { slug: rawSlug } = useLocalSearchParams<{ slug: string }>();
@@ -80,8 +82,8 @@ export default function ExerciseDetailScreen() {
   // THE TRAJECTORY — this lift's top set per block, grouped by setup
   // (`setupKey(exerciseName, rowSetupLabel(row))`), ordered most-recent
   // setup first. Opens on the movement's most recent setup; chips pick
-  // between setups so THE NUMBER TO BEAT, the line, and THE WORK belong
-  // to one setup at a time.
+  // between setups so YOUR BEST, the line, and THE WORK belong to one
+  // setup at a time.
   const trajectory = useMemo(
     () => (exercise ? deriveTrajectory(sessions, exercise.name) : null),
     [sessions, exercise],
@@ -134,13 +136,6 @@ export default function ExerciseDetailScreen() {
     return out.slice(0, 10);
   }, [sessions, stationKey]);
 
-  const [plateFrame] = useState(0);
-  injectPlateKeyframes();
-  // THE PLATE LOOP — pure CSS animation (see plateLoopStyle below).
-  // No JavaScript state, no re-renders — the browser animates.
-  // THE PLATE ALIGNMENT — the B frame's camera offset, applied as a
-  // translate so the crossfade shows only the movement.
-  const plateOffset = plateOffsetFor(exercise?.slug ?? '');
   const visiblePoints = useMemo(
     () => activeGroup?.points ?? [],
     [activeGroup],
@@ -161,6 +156,10 @@ export default function ExerciseDetailScreen() {
         : [],
     [sessions, exercise, activeGroup, excludedSetups],
   );
+  const weeklyMax = useMemo(
+    () => (weeklyVolume.length > 0 ? Math.max(...weeklyVolume.map((x) => x.volume)) : 0),
+    [weeklyVolume],
+  );
 
   return (
     <BoardShell
@@ -175,148 +174,107 @@ export default function ExerciseDetailScreen() {
         </Text>
       ) : (
         <>
-          {/* THE STATEMENT — the name. */}
-          <View>
-            <Text style={[styles.headline, { color: colors.text }]} numberOfLines={2}>
-              {exercise.name}
-            </Text>
-          </View>
+          {/* THE STATEMENT — the name, wrapping. */}
+          <Text style={[styles.headline, { color: colors.text }]}>
+            {exercise.name}
+          </Text>
 
-          {/* THE PLATE (the field-guide pass): the exercise's figure as
-              a PRINT — monochrome (grayscale, a breath of sepia toward
-              the cream ground), square-cut, bounded by hairline rules
-              top and bottom. A field guide's engraving, not a photo
-              grid: one figure per entry, static, the instructions
-              carry the meaning. */}
+          {/* THE PLATE — a still box: one 1px frame, the two figures
+              side by side at equal widths, 4 between them, each printed
+              monochrome. Nothing loops and nothing flips: the two
+              frames are simply both there. */}
           {exercise.image ? (
-            <Pressable
-              
-              accessibilityRole="imagebutton"
+            <View
+              accessibilityRole="image"
               accessibilityLabel={
                 exercise.imageB
-                  ? `Plate: ${exercise.name} — ${plateFrame === 0 ? 'concentric' : 'eccentric'} frame; tap to flip`
+                  ? `Plate: ${exercise.name} — the start and the finish of the lift`
                   : `Plate: ${exercise.name}`
               }
-              style={({ pressed }) => [
-                styles.plate,
-                {
-                  borderTopColor: colors.mobilePremium.hairlineBorder,
-                  borderBottomColor: colors.mobilePremium.hairlineBorder,
-                },
-                pressed ? { opacity: PRESS_DIP } : null,
-              ]}
+              style={[styles.plate, { borderColor: colors.border }]}
               testID="entry-plate"
             >
-              {/* Both frames stay mounted — the B frame pre-loads
-                  (cached by the time you flip) and the exchange is a
-                  pure opacity crossfade: the still system's repaint. */}
-              <View style={styles.plateStack}>
+              <View style={styles.plateFrame}>
                 <Image
                   source={{ uri: plateUrl(exercise.image) }}
-                  style={[
-                    styles.plateImage,
-                    styles.plateFrameA,
-                    { opacity: 1 },
-                  ]}
+                  style={styles.plateImage}
                   accessibilityElementsHidden
                   testID="entry-plate-image-a"
                   resizeMode="contain"
                 />
-                {exercise.imageB ? (
-                  <View
-                    style={[
-                      styles.plateFrameB,
-                      plateLoopStyle,
-                      {
-                        transform: plateOffset
-                          ? ([{ translateX: -plateOffset.dx, translateY: -plateOffset.dy }] as unknown as import('react-native').ViewStyle['transform'])
-                          : undefined,
-                      },
-                    ]}
-                  >
-                    <Image
-                      source={{ uri: plateUrl(exercise.imageB) }}
-                      style={styles.plateImage}
-                      accessibilityElementsHidden
-                      testID="entry-plate-image-b"
-                      resizeMode="contain"
-                    />
-                  </View>
-                ) : null}
               </View>
               {exercise.imageB ? (
-                <Text style={[styles.plateWord, { color: colors.textMuted }]}>
-                  '1 · 2'
-                </Text>
+                <View style={styles.plateFrame}>
+                  <Image
+                    source={{ uri: plateUrl(exercise.imageB) }}
+                    style={styles.plateImage}
+                    accessibilityElementsHidden
+                    testID="entry-plate-image-b"
+                    resizeMode="contain"
+                  />
+                </View>
               ) : null}
-            </Pressable>
-          ) : null}
-
-          {/* THE NUMBER TO BEAT — the last top set as a ruled row
-              under its whisper. The FIGURE is the record (red); the
-              LABEL is furniture — muted ink, never red
-              (interval-thesis §2: furniture never wears the red).
-              CARDIO branches: the last sitting's time is the number to
-              beat (ink, not red — a machine sitting is a fact, and the
-              red stays rationed to barbell records). */}
-          {stationKey && cardioHistory.length > 0 ? (
-            <View style={styles.lastBlock}>
-              <Text style={[styles.lastLabel, { color: colors.textMuted }]}>
-                THE TIME TO BEAT
-              </Text>
-              <RegisterLine
-                monoPrefix={formatCardioDuration(cardioHistory[0].durationSec)}
-                label={CARDIO_STATIONS[cardioHistory[0].station].name}
-                figure={new Date(cardioHistory[0].startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                figureTone="muted"
-                testID="entry-cardio-last"
-              />
-              <Text style={[styles.typeLine, { color: colors.textMuted }]} numberOfLines={1}>
-                {typeLabel}
-              </Text>
             </View>
           ) : null}
-          {!stationKey ? (
-          <View style={styles.lastBlock}>
-            {lastTime ? (
+
+          {/* YOUR BEST — the last top set as a ruled row under its
+              label. The FIGURE is the record (red); the LABEL is
+              furniture — muted ink, never red (interval-thesis §2:
+              furniture never wears the red). CARDIO branches: the last
+              sitting's time is the number to beat (ink, not red — a
+              machine sitting is a fact, and the red stays rationed to
+              barbell records). */}
+          <View style={styles.block}>
+            <SectionWhisper>YOUR BEST</SectionWhisper>
+            {stationKey && cardioHistory.length > 0 ? (
               <>
-                <Text style={[styles.lastLabel, { color: colors.textMuted }]}>
-                  THE NUMBER TO BEAT
-                </Text>
                 <RegisterLine
-                  label={`${lastTime.weight} × ${lastTime.reps}`}
-                  labelTone="record"
-                  figure={lastTime.when}
+                  monoPrefix={formatCardioDuration(cardioHistory[0].durationSec)}
+                  label={CARDIO_STATIONS[cardioHistory[0].station].name}
+                  figure={new Date(cardioHistory[0].startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   figureTone="muted"
-                  testID="entry-last-line"
+                  testID="entry-cardio-last"
                 />
-                <Text style={[styles.typeLine, { color: colors.textMuted }]} testID="entry-last-caption">
-                  {joinFacts([
-                    lastTime.setupLabel,
-                    lastTime.loadBasis === 'per-side' ? `${unit} per side` : null,
-                    `${lastTime.sets} set${lastTime.sets === 1 ? '' : 's'} last time`,
-                    typeLabel || null,
-                  ])}
+                <Text style={[styles.typeLine, { color: colors.textMuted }]}>
+                  {typeLabel}
                 </Text>
               </>
-            ) : (
-              <Text style={[styles.typeLine, { color: colors.textMuted }]} numberOfLines={1}>
-                {typeLabel}
-              </Text>
-            )}
+            ) : null}
+            {!stationKey ? (
+              lastTime ? (
+                <>
+                  <RegisterLine
+                    label={`${lastTime.weight} × ${lastTime.reps}`}
+                    labelTone="record"
+                    figure={lastTime.when}
+                    figureTone="muted"
+                    testID="entry-last-line"
+                  />
+                  <Text style={[styles.typeLine, { color: colors.textMuted }]} testID="entry-last-caption">
+                    {joinFacts([
+                      lastTime.setupLabel,
+                      lastTime.loadBasis === 'per-side' ? `${unit} per side` : null,
+                      `${lastTime.sets} set${lastTime.sets === 1 ? '' : 's'} last time`,
+                      typeLabel || null,
+                    ])}
+                  </Text>
+                </>
+              ) : (
+                <Text style={[styles.typeLine, { color: colors.textMuted }]}>
+                  {typeLabel}
+                </Text>
+              )
+            ) : null}
           </View>
-          ) : null}
 
           {/* THE CARDIO TRAJECTORY — the ladder: every sitting a rung
-              (duration prefix · prescription label → outcomes figure),
-              the Δ duration as the second figure — ink when the time
-              went DOWN (the improvement), muted when it went up. Nothing
-              drawn; the trend is printed. */}
+              (duration prefix · date → outcomes figure), the Δ duration
+              as the second figure — ink when the time went DOWN (the
+              improvement), muted when it went up. Nothing drawn; the
+              trend is printed. */}
           {stationKey && cardioHistory.length >= 1 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {`THE LADDER · ${cardioHistory.length} SITTING${cardioHistory.length === 1 ? '' : 'S'}`}
-              </SectionWhisper>
+              <SectionWhisper>TRAJECTORY</SectionWhisper>
               {cardioHistory.map((row, i) => {
                 const prev = cardioHistory[i + 1];
                 const delta = prev ? formatCardioDelta(row.durationSec, prev.durationSec) : null;
@@ -343,28 +301,41 @@ export default function ExerciseDetailScreen() {
           {/* THE TRAJECTORY — the selected setup's top set per session as
               register lines (newest first). Opens on the movement's most
               recent setup; one chip per setup switches the whole page
-              (number to beat, trajectory, and weekly work). */}
+              (your best, trajectory, and weekly work). */}
           {!stationKey && trajectory && activeGroup && visiblePoints.length >= 1 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {joinFacts([
-                  'THE TRAJECTORY',
-                  `${visiblePoints.length} SESSION${visiblePoints.length === 1 ? '' : 'S'}`,
-                ])}
-              </SectionWhisper>
+              <SectionWhisper>TRAJECTORY</SectionWhisper>
               {trajectory.groups.length > 1 ? (
-                <View style={styles.variantChips}>
-                  <FilterChipGroup>
-                    {trajectory.groups.map((g) => (
-                      <FilterChip
+                <View style={styles.setupChips}>
+                  {trajectory.groups.map((g) => {
+                    const selected = g.signature === activeGroup.signature;
+                    return (
+                      <Pressable
                         key={g.signature}
-                        label={g.label}
-                        selected={g.signature === activeGroup.signature}
                         onPress={() => setSelectedSetupKey(g.signature)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
                         accessibilityLabel={`Select setup ${g.label}`}
-                      />
-                    ))}
-                  </FilterChipGroup>
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? colors.text : colors.background,
+                            borderColor: selected ? colors.text : colors.border,
+                            opacity: pressed ? PRESS_DIP : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: selected ? colors.background : colors.textSecondary },
+                          ]}
+                        >
+                          {g.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
               <View testID="entry-trajectory">
@@ -409,36 +380,50 @@ export default function ExerciseDetailScreen() {
             </View>
           ) : null}
 
-          {/* THE WORK — this lift's tonnage by week as register lines
-              (same variant filter as the trajectory); the record
-              week's figure carries the red. */}
+          {/* WEEKLY WORK — this lift's tonnage by week, one ruled row
+              per week (same setup as the trajectory): "Week of {date}"
+              at the left, the figure with its unit at the right; the
+              record week's figure carries the red. Nothing is drawn. */}
           {weeklyVolume.length >= 2 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {`THE WORK · WEEKLY · ${unit}`}
-              </SectionWhisper>
+              <SectionWhisper>WEEKLY WORK</SectionWhisper>
               <View testID="entry-volume">
                 {weeklyVolume.map((w) => {
-                  const maxV = Math.max(...weeklyVolume.map((x) => x.volume));
-                  const isRecord = w.volume === maxV && w.volume > 0;
+                  const figure = String(Math.round(toDisplayWeight(w.volume, unit)));
+                  const isRecord = w.volume === weeklyMax && w.volume > 0;
                   return (
-                    <RegisterLine
+                    <View
                       key={w.weekStart}
-                      label={w.weekStart}
-                      muted={!isRecord}
-                      figureTone={isRecord ? 'record' : 'ink'}
-                      figure={String(Math.round(toDisplayWeight(w.volume, unit)))}
-                      accessibilityLabel={`Week of ${w.weekStart}: ${Math.round(toDisplayWeight(w.volume, unit))} ${unit}`}
+                      style={[styles.weekRow, { borderBottomColor: colors.border }]}
+                      accessibilityLabel={`Week of ${w.weekStart}: ${figure} ${unit}`}
                       testID={`entry-volume-line-${w.weekStart}`}
-                    />
+                    >
+                      <Text style={[styles.weekLabel, { color: colors.textSecondary }]}>
+                        {`Week of ${w.weekStart}`}
+                      </Text>
+                      <View style={styles.weekFigure}>
+                        <Text
+                          style={[
+                            styles.figure,
+                            { color: isRecord ? colors.brandText : colors.text },
+                          ]}
+                        >
+                          {figure}
+                        </Text>
+                        <Text style={[styles.figureUnit, { color: colors.textMuted }]}>
+                          {unit}
+                        </Text>
+                      </View>
+                    </View>
                   );
                 })}
               </View>
             </View>
           ) : null}
 
-          {/* The reading block. */}
+          {/* HOW TO DO IT — the reading block. */}
           <View style={styles.block}>
+            <SectionWhisper>HOW TO DO IT</SectionWhisper>
             <Text style={[styles.bodyText, { color: colors.text }]}>
               {exercise.instructions || 'No instructions available.'}
             </Text>
@@ -449,43 +434,46 @@ export default function ExerciseDetailScreen() {
             ) : null}
           </View>
 
-          {/* The measure — what the lift trains, as two text lines:
-              the prime movers and the assistants. Names carry it; bars
-              are drawing (the ink bars die with THE GAUGE). */}
-          {exercise.primaryMuscles.length + exercise.secondaryMuscles.length > 0 ? (
+          {/* WHAT IT TRAINS — the muscles by name (prime movers /
+              assistants; names carry it, bars are drawing), then the
+              role + equipment line. The role leads (the program-type
+              axis: what day this lift rides); cardio stations carry
+              no role and speak equipment only. Everything wraps. */}
+          {exercise.primaryMuscles.length + exercise.secondaryMuscles.length > 0 ||
+          exercise.equipment.length > 0 ||
+          exercise.movementRole ? (
             <View style={styles.block}>
-              <View style={styles.measureRow}>
-                <Text style={[styles.measureRole, { color: colors.textMuted }]}>PRIME</Text>
-                <Text style={[styles.measureNames, { color: colors.text }]} numberOfLines={2}>
-                  {exercise.primaryMuscles
-                    .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
-                    .join(', ')}
-                </Text>
-              </View>
-              {exercise.secondaryMuscles.length > 0 ? (
-                <View style={styles.measureRow}>
-                  <Text style={[styles.measureRole, { color: colors.textMuted }]}>ASSIST</Text>
-                  <Text style={[styles.measureNames, { color: colors.textMuted }]} numberOfLines={2}>
-                    {exercise.secondaryMuscles
-                      .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
-                      .join(', ')}
-                  </Text>
-                </View>
+              <SectionWhisper>WHAT IT TRAINS</SectionWhisper>
+              {exercise.primaryMuscles.length + exercise.secondaryMuscles.length > 0 ? (
+                <>
+                  <View style={styles.measureRow}>
+                    <Text style={[styles.measureRole, { color: colors.textMuted }]}>PRIME</Text>
+                    <Text style={[styles.measureNames, { color: colors.text }]}>
+                      {exercise.primaryMuscles
+                        .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
+                        .join(', ')}
+                    </Text>
+                  </View>
+                  {exercise.secondaryMuscles.length > 0 ? (
+                    <View style={styles.measureRow}>
+                      <Text style={[styles.measureRole, { color: colors.textMuted }]}>ASSIST</Text>
+                      <Text style={[styles.measureNames, { color: colors.textMuted }]}>
+                        {exercise.secondaryMuscles
+                          .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
+                          .join(', ')}
+                      </Text>
+                    </View>
+                  ) : null}
+                </>
               ) : null}
-            </View>
-          ) : null}
-
-          {/* The role + equipment — one whisper line. The role leads
-              (the program-type axis: what day this lift rides); cardio
-              stations carry no role and speak equipment only. */}
-          {exercise.equipment.length > 0 || exercise.movementRole ? (
-            <View style={styles.block}>
-              <Text style={[styles.equipmentLine, { color: colors.textMuted }]} numberOfLines={1}>
-                {joinFacts([
-                  exercise.movementRole ? MOVEMENT_ROLE_DISPLAY[exercise.movementRole] : null,
-                  ...equipmentSlugs(exercise).map((slug) => EQUIPMENT_DISPLAY_NAMES[slug]),
-                ])}
-              </Text>
+              {exercise.equipment.length > 0 || exercise.movementRole ? (
+                <Text style={[styles.equipmentLine, { color: colors.textMuted }]}>
+                  {joinFacts([
+                    exercise.movementRole ? MOVEMENT_ROLE_DISPLAY[exercise.movementRole] : null,
+                    ...equipmentSlugs(exercise).map((slug) => EQUIPMENT_DISPLAY_NAMES[slug]),
+                  ])}
+                </Text>
+              ) : null}
             </View>
           ) : null}
         </>
@@ -515,9 +503,7 @@ export default function ExerciseDetailScreen() {
                 safeGoBack();
               }}
             >
-              {/* The verb prints caps — the touch amendment's delta 2,
-                  reached on the last sentence-case call site. */}
-              ADD TO SESSION
+              Add to session
             </MobilePrimaryButton>
           </MobileActionFooter>
         </View>
@@ -526,75 +512,38 @@ export default function ExerciseDetailScreen() {
   );
 }
 
-// THE PLATE LOOP — pure CSS keyframes, no JS animation.
-// 0-40%: frame B hidden (A shows). 50-90%: frame B visible (B shows).
-// 100%: back to hidden. Loops infinitely.
-const PLATE_LOOP_CSS = `@keyframes plateB {
-  0%, 20% { opacity: 0; }
-  50% { opacity: 1; }
-  80%, 100% { opacity: 0; }
-}`;
-const plateLoopStyle = {
-  animation: 'plateB 3s ease-in-out infinite',
-} as unknown as import('react-native').ViewStyle;
-
 const styles = StyleSheet.create({
   bodyContent: { paddingHorizontal: PAGE_GUTTER, paddingTop: 4, paddingBottom: 40 },
   block: {
     ...INTERVAL.block,
   },
+  // THE STATEMENT — the hero rank, wrapping.
   headline: {
-    ...INTERVAL.statement,
+    ...theme.typography.mobileHero,
   },
-  // THE PLATE — a figure between rules: full column width, contained,
-  // monochrome print (the filter tints toward the ground — the image
-  // reads as an engraving on the cream card, not a photo on a screen).
-  // RN does not type `filter`; RN-web renders it (the grain/grain cast).
+  // THE PLATE — one bordered box, the frames side by side at equal
+  // widths with 4 between them; each figure prints monochrome (RN
+  // does not type `filter`; RN-web renders it — the cast keeps the
+  // literal out of ImageStyle).
   plate: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    paddingVertical: 12,
+    borderWidth: 1,
+    borderRadius: 0,
+    padding: 4,
+    gap: 4,
     marginTop: 12,
+    flexDirection: 'row',
   },
-  plateWord: {
-    ...theme.typography.mobileEyebrow,
-    marginTop: 4,
-    textAlign: 'center',
+  plateFrame: {
+    flex: 1,
   },
   plateImage: {
     width: '100%',
-    height: 220,
-    // RN does not type `filter`; RN-web renders it — the monochrome
-    // print treatment (the cast keeps the literal out of ImageStyle).
+    height: 200,
     filter: 'grayscale(1) sepia(0.22) contrast(1.04) brightness(1.03)',
   } as unknown as ImageStyle,
-  // THE PLATE STACK — both frames share the frame; opacity exchanges.
-  plateStack: {
-    position: 'relative' as const,
-    height: 220,
-  },
-  plateFrameA: {
-    position: 'absolute' as const,
-    top: 0,
-    left: 0,
-    right: 0,
-    transition: 'opacity 180ms ease',
-  } as unknown as ImageStyle,
-  plateFrameB: {
-    position: 'absolute' as const,
-    top: 0,
-    left: 0,
-    right: 0,
-    transition: 'opacity 180ms ease',
-  } as unknown as ImageStyle,
-  // The number-to-beat block sits in the statement's halo.
-  lastBlock: {
-    marginTop: 20,
-    gap: 6,
-  },
-  lastLabel: {
-    ...theme.typography.mobileEyebrow,
-    marginBottom: 2,
+  typeLine: {
+    ...INTERVAL.whisperLine,
+    marginTop: 2,
   },
   // The trajectory's trend line — the summary before the entries.
   trendLine: {
@@ -603,14 +552,59 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     marginBottom: 2,
   },
-  typeLine: {
-    ...INTERVAL.whisperLine,
-    marginTop: 2,
+  // THE SETUP CHIPS — 32 tall, wrapping; the chosen setup an ink
+  // field with paper text.
+  setupChips: {
+    marginTop: 4,
+    marginBottom: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 8,
+  },
+  chip: {
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 0,
+  },
+  chipText: {
+    ...theme.typography.mobileEyebrow,
+  },
+  // THE WEEKLY ROW — a ruled row: the week at the left, the figure
+  // with its unit at the right (never yielding space).
+  weekRow: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    borderBottomWidth: 1,
+  },
+  weekLabel: {
+    ...theme.typography.mobileMeta,
+    flexShrink: 1,
+  },
+  weekFigure: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  figure: {
+    ...theme.typography.mobileFigure,
+  },
+  figureUnit: {
+    ...theme.typography.mobileLedger,
   },
   bodyText: { ...theme.typography.mobileBody },
   tips: { ...theme.typography.mobileMeta, marginTop: 10 },
   missing: { ...theme.typography.mobileMeta },
-  // The measure — role furniture + names, one line each.
+  // The measure — role furniture + names, wrapping.
   measureRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -627,8 +621,6 @@ const styles = StyleSheet.create({
   },
   equipmentLine: {
     ...theme.typography.mobileLedger,
-  },
-  variantChips: {
-    marginBottom: 12,
+    marginTop: 8,
   },
 });

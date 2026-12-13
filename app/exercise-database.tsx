@@ -1,26 +1,38 @@
 // app/exercise-database.tsx
-// THE DIRECTORY (docs/architecture/interval-thesis.md §8): "Find a
-// lift." The search field IS the statement (display
-// scale, one hairline beneath — the page's spent rule); the ZONE
-// chips ride under it as the instrument's second row; the catalog
-// scans beneath in air-separated rows grouped by EQUIPMENT ZONE —
-// the gym's geography: browsing the list walks the floor, free
-// weights first, the mats last. The nameplate, the catalog-count
-// shout, and the result-count whisper are gone — the results answer
-// the query by existing. Unfiltered browse leads with a "Recently
-// logged" section (distinct names, recency order). During a live
-// session the custom adder sits one tap open (progressive
-// disclosure).
+// THE DIRECTORY (docs/architecture/interval-thesis.md §8; redesign run
+// d10, owner 2026-12-12): "Find a lift." The SEARCH FIELD IS THE
+// HEADLINE — its placeholder printed in ink at the 40 rank over one
+// hairline (the rule thickens to 2px ink while armed, the rule
+// field's law); once it holds text the query prints at the row rank
+// (17/600), still in ink. Under it the ZONE CHIPS speak in whole
+// words (Barbell, Dumbbell, …): 32 tall, wrapping onto a second row
+// rather than scrolling, the chosen zone an INK FIELD with paper
+// text. The catalog beneath is a ruled list grouped by EQUIPMENT ZONE
+// — the gym's geography, free weights first, the mats last. Each
+// SECTION HEAD is a label in caps, muted, closed by a rule — 2px ink
+// under the first head on the page, a hairline under the rest — and
+// the zone tick is gone (the word carries the zone; furniture never
+// wore the red). A ROW is 56 tall under a hairline: the name wraps at
+// the left, one meta line under it (muscles · the equipment in plain
+// words · the setup when the lift has one), and at the right the
+// lift's last figure with its unit on one line — nothing at the right
+// for a lift never logged. Unfiltered browse leads with "Recently
+// logged" (distinct names, recency order) and ends on an honest end
+// line ("End of the library · N lifts"; a filtered list ends on
+// "End of the results"). During a live session the custom adder sits
+// one tap open in sentence case (the kit's rule field).
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { SectionList, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  MobileInput,
-  EmptyState,
-  FilterChip,
-  FilterChipGroup,
-} from '../components/MobilePremium';
-import { BoardShell, ExerciseListItem, SearchStatement } from '../components/composed';
+  SectionList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { MobileInput, EmptyState } from '../components/MobilePremium';
+import { BoardShell } from '../components/composed';
 import { useAppTheme, useToast } from '../context';
 import { navigateToExerciseDetail, safeGoBack } from '../navigation';
 import { useExercises, useSessionHistory, useWeightUnit } from '../hooks';
@@ -31,33 +43,45 @@ import {
 } from '../services';
 import { SYSTEM_EXERCISES as FULL_CATALOG } from '../shared/exercises';
 import { useExerciseStore, useWorkoutStore } from '../stores';
-import { SYSTEM_EXERCISES, ZONES, type SystemExerciseData } from '../shared/exercises';
+import {
+  SYSTEM_EXERCISES,
+  ZONES,
+  MUSCLE_DISPLAY_NAMES,
+  type MuscleSlug,
+  type SystemExerciseData,
+} from '../shared/exercises';
 import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
-import { INTERVAL, BLOCK_GAP, ROW_GAP, PAGE_GUTTER, theme } from '../constants';
-import type { MeterStep } from '../constants';
+import { BLOCK_GAP, PAGE_GUTTER, ROW_GAP, PRESS_DIP, theme } from '../constants';
 
-/** The zone line map: equipment modality → the meter ramp's step (the
- *  gym's geography colored on the zone ramp — interval-thesis §4.2;
- *  the zone ramp is data encoding, not identity). */
-const ZONE_STEP: Record<string, MeterStep> = {
-  barbell: 'step1',
-  dumbbell: 'step2',
-  cable: 'step3',
-  machine: 'step4',
-  bodyweight: 'step5',
+type Modality = NonNullable<SystemExerciseData['modality']>;
+
+/** The zone's whole word — the chips and the section heads print it.
+ *  The ZONES table carries caps furniture and short codes (BB, DB);
+ *  the screen speaks in words. The floor zone is the bodyweight
+ *  shelf; the sixth zone in this catalog is cardio (there is no band
+ *  zone in the data). */
+const ZONE_WORD: Record<Modality, string> = {
+  barbell: 'Barbell',
+  dumbbell: 'Dumbbell',
+  cable: 'Cable',
+  machine: 'Machine',
+  floor: 'Bodyweight',
+  cardio: 'Cardio',
 };
-const STEEL: MeterStep = 'step6';
 
-/** Group the catalog by equipment zone, in walk order (shared ZONES). */
+/** Group the catalog by equipment zone, in walk order (shared ZONES).
+ *  The section KEY stays the zone table's label (it rides the head's
+ *  testID, `library-zone-head-{key}`); the head PRINTS the word. */
 function groupedByZone(entries: SystemExerciseData[]) {
   return ZONES.map(({ modality, zone }) => ({
     key: zone,
-    category: zone,
+    category: ZONE_WORD[modality],
     data: entries.filter((e) => (e.modality ?? 'machine') === modality),
   })).filter((s) => s.data.length > 0);
 }
 
 const RECENT_SECTION_KEY = '__recent';
+const RECENT_SECTION_LABEL = 'Recently logged';
 
 /** Distinct recently-logged catalog entries, recency order (a logged
  *  exercise joins identity by NAME — custom names don't resolve). */
@@ -88,6 +112,7 @@ export default function ExerciseDatabaseScreen() {
   const addExerciseToDraft = useWorkoutStore((s) => s.addExerciseToDraft);
   const [customName, setCustomName] = useState('');
   const [adderOpen, setAdderOpen] = useState(false);
+  const [searchArmed, setSearchArmed] = useState(false);
   const filter = useExerciseStore((s) => s.filter);
   const setFilter = useExerciseStore((s) => s.setFilter);
   const resetFilters = useExerciseStore((s) => s.resetFilters);
@@ -101,8 +126,8 @@ export default function ExerciseDatabaseScreen() {
   // through `rowSetupLabel`.
   const setupIndex = useMemo(() => buildSetupSearchIndex(sessions), [sessions]);
   // YOUR NUMBERS — the movement's most recent setup figure (digits only),
-  // with its setup label when non-plain and its basis as the caption.
-  // Untouched lifts stay clean (null figure).
+  // with its setup label when non-plain and its basis as the unit.
+  // Untouched lifts stay clean (no figure at the right).
   const recentNumbers = useMemo(() => deriveMostRecentSetupNumbers(sessions), [sessions]);
   const unit = useWeightUnit();
 
@@ -132,7 +157,7 @@ export default function ExerciseDatabaseScreen() {
     const recent = isUnfiltered ? recentCatalogEntries(sessions.slice(0, 10)) : [];
     const recentSection =
       recent.length > 0
-        ? [{ category: 'Recently logged', data: recent, key: RECENT_SECTION_KEY }]
+        ? [{ category: RECENT_SECTION_LABEL, data: recent, key: RECENT_SECTION_KEY }]
         : [];
     return [...recentSection, ...groupedByZone(matchedEntries)];
   }, [isUnfiltered, sessions, matchedEntries]);
@@ -144,40 +169,98 @@ export default function ExerciseDatabaseScreen() {
   }, [resetFilters]);
 
   const resultCount = matchedEntries.length;
+  const searchText = filter.search ?? '';
+  const firstSectionKey = sections[0]?.key;
 
   return (
     <BoardShell surface="training" onBack={safeGoBack} noScroll testID="library-body">
       <View style={styles.body}>
-        {/* The instrument: the search statement + the zone chips. The
+        {/* The instrument: the search headline + the zone chips. The
             RAW text rides the store — trimming in onChangeText ate every
             trailing space the instant it was typed (a controlled input
             round-trips), making multi-word searches untypeable.
             Matching trims at use (the `q` above). */}
         <View>
-          <SearchStatement
-            value={filter.search ?? ''}
-            onChangeText={(text: string) => setFilter({ search: text || undefined })}
-            placeholder="Find a lift"
-            accessibilityLabel="Search exercises"
-            testID="exercise-search-field"
+          {/* THE SEARCH IS THE HEADLINE. The placeholder is an
+              overlaid text node at the 40 rank in ink, so the page
+              states its purpose before the first keystroke; the typed
+              query takes the row rank in the same slot. One hairline
+              under the field is the page's spent rule — 2px ink while
+              armed. */}
+          <View style={styles.searchLine}>
+            {searchText.length === 0 ? (
+              <Text
+                style={[styles.searchPlaceholder, styles.searchFill, { color: colors.text }]}
+                pointerEvents="none"
+              >
+                Find a lift
+              </Text>
+            ) : null}
+            <TextInput
+              value={searchText}
+              onChangeText={(text: string) => setFilter({ search: text || undefined })}
+              accessibilityLabel="Search exercises"
+              style={[
+                styles.searchInput,
+                styles.searchFill,
+                { color: colors.text },
+              ]}
+              autoCorrect={false}
+              autoCapitalize="none"
+              onFocus={() => setSearchArmed(true)}
+              onBlur={() => setSearchArmed(false)}
+              testID="exercise-search-field"
+              underlineColorAndroid="transparent"
+            />
+          </View>
+          <View
+            style={[
+              styles.searchRule,
+              searchArmed ? styles.searchRuleArmed : null,
+              { backgroundColor: searchArmed ? colors.text : colors.border },
+            ]}
           />
+          {/* THE ZONE CHIPS — whole words, 32 tall, wrapping. The
+              chosen zone is an ink field with paper text; the rest are
+              hairline-framed cells on the ground. */}
           <View style={styles.chips}>
-            <FilterChipGroup>
-              {ZONES.map((z) => (
-                <FilterChip
+            {ZONES.map((z) => {
+              const selected = filter.modality === z.modality;
+              const word = ZONE_WORD[z.modality];
+              return (
+                <Pressable
                   key={z.modality}
-                  label={z.chip}
-                  selected={filter.modality === z.modality}
                   onPress={() =>
                     setFilter({ modality: filter.modality === z.modality ? undefined : z.modality })
                   }
-                  accessibilityLabel={`Filter by ${z.zone}`}
-                />
-              ))}
-            </FilterChipGroup>
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`Filter by ${word}`}
+                  style={({ pressed }) => [
+                    styles.chip,
+                    {
+                      backgroundColor: selected ? colors.text : colors.background,
+                      borderColor: selected ? colors.text : colors.border,
+                      opacity: pressed ? PRESS_DIP : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: selected ? colors.background : colors.textSecondary },
+                    ]}
+                  >
+                    {word}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
           {/* The custom adder — one tap open, only while a session
-              runs (progressive disclosure; the browse is the page). */}
+              runs (progressive disclosure; the browse is the page).
+              Its input is the kit's rule field; its words are
+              sentence case. */}
           {isSessionActive ? (
             adderOpen ? (
               <View style={styles.adder}>
@@ -185,7 +268,7 @@ export default function ExerciseDatabaseScreen() {
                   label=""
                   value={customName}
                   onChangeText={setCustomName}
-                  placeholder="Exercise name…"
+                  placeholder="Exercise name"
                   autoFocus
                 />
                 <Pressable
@@ -202,10 +285,13 @@ export default function ExerciseDatabaseScreen() {
                   }}
                   accessibilityRole="button"
                   accessibilityLabel="Add custom exercise to session"
-                  style={styles.adderVerb}
+                  style={({ pressed }) => [
+                    styles.adderVerb,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
                 >
                   <Text style={[styles.adderVerbText, { color: colors.text }]}>
-                    ADD TO SESSION
+                    Add to session
                   </Text>
                 </Pressable>
               </View>
@@ -214,10 +300,13 @@ export default function ExerciseDatabaseScreen() {
                 onPress={() => setAdderOpen(true)}
                 accessibilityRole="button"
                 accessibilityLabel="Add a custom exercise"
-                style={styles.adderToggle}
+                style={({ pressed }) => [
+                  styles.adderToggle,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
               >
-                <Text style={[styles.adderToggleText, { color: colors.textMuted }]}>
-                  + ADD A CUSTOM LIFT
+                <Text style={[styles.adderToggleText, { color: colors.text }]}>
+                  + Add a custom lift
                 </Text>
               </Pressable>
             )
@@ -227,17 +316,21 @@ export default function ExerciseDatabaseScreen() {
         {/* The catalog — the gym's floor plan. The read is local and
             synchronous (the TS catalog is the sole display source), so
             a zero count is always a TRUE miss — the empty state never
-            impersonates a load. */}
+            impersonates a load. It says it once: the kit's empty
+            state, the miss in one line, the query echoed in one
+            sentence. */}
         {resultCount === 0 ? (
           <EmptyState
             compact
-            // THE EMPTY STATE SAYS IT ONCE (revision 2027-03, delta 5):
-            // a present query gets one line that carries the miss and
-            // echoes the query; no title restating it above.
-            title={
+            title="No lift matches."
+            message={
               filter.search
-                ? `Nothing matches “${filter.search}”.`
-                : 'No exercises found'
+                ? `Nothing in the library matches “${filter.search}”.`
+                : `Nothing in the library sits in the ${
+                    ZONE_WORD[
+                      ZONES.find((z) => z.modality === filter.modality)?.modality ?? 'machine'
+                    ]
+                  } zone.`
             }
             testID="exercise-database-empty"
           />
@@ -259,54 +352,88 @@ export default function ExerciseDatabaseScreen() {
               const figure = hasWeight
                 ? String(roundDisplayWeight(toDisplayWeight(recent.weightKg, unit)))
                 : null;
-              const basisCaption =
+              // The unit rides the figure; a per-side load says so.
+              const unitCaption =
                 recent?.loadBasis === 'per-side' ? `${unit} per side` : unit;
-              const caption = hasWeight
-                ? joinFacts([recent.setupLabel, basisCaption])
-                : null;
+              const muscles = item.primaryMuscles
+                .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
+                .filter(Boolean)
+                .join(', ');
+              const word = ZONE_WORD[item.modality ?? 'machine'];
+              // ONE META LINE: the muscles · the equipment in plain
+              // words · the setup when the lift has one.
+              const meta = joinFacts([muscles, word, hasWeight ? recent.setupLabel : null]);
               return (
-                <View>
-                  <ExerciseListItem
-                    exercise={item}
-                    onPress={navigateToExerciseDetail}
-                    figure={figure}
-                  />
-                  {caption ? (
-                    <Text
-                      style={[styles.numberCaption, { color: colors.textMuted }]}
-                      testID={`library-number-caption-${item.slug}`}
-                    >
-                      {caption}
+                <Pressable
+                  onPress={() => navigateToExerciseDetail(item.slug)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    meta ? `${item.name} — ${meta}` : item.name
+                  }
+                  style={({ pressed }) => [
+                    styles.row,
+                    { borderBottomColor: colors.border },
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                >
+                  <View style={styles.rowText}>
+                    <Text style={[styles.rowName, { color: colors.text }]}>
+                      {item.name}
                     </Text>
+                    {meta ? (
+                      <Text
+                        style={[styles.rowMeta, { color: colors.textSecondary }]}
+                        testID={hasWeight ? `library-number-caption-${item.slug}` : undefined}
+                      >
+                        {meta}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {figure != null ? (
+                    <View style={styles.rowFigure}>
+                      <Text style={[styles.figure, { color: colors.text }]}>{figure}</Text>
+                      <Text style={[styles.figureUnit, { color: colors.textMuted }]}>
+                        {unitCaption}
+                      </Text>
+                    </View>
                   ) : null}
-                </View>
+                </Pressable>
               );
             }}
             renderSectionHeader={({ section }) => {
-              // THE ZONE LINE — the head carries its zone's hue tick
-              // (the meter ramp); the word stays printed ink.
-              const modality = ZONES.find((z) => z.zone === section.key)?.modality;
-              const step: MeterStep =
-                section.key === RECENT_SECTION_KEY
-                  ? STEEL
-                  : ZONE_STEP[modality ?? 'machine'] ?? 'step6';
+              // THE SECTION HEAD — a label in caps, muted, closed by a
+              // rule: 2px ink under the first head on the page (the
+              // section's opening rule), a hairline under the rest.
+              const isFirst = section.key === firstSectionKey;
               return (
                 <View
-                  style={[styles.sectionHeader, { backgroundColor: colors.backgroundDeep }]}
+                  style={[styles.sectionHeader, { backgroundColor: colors.background }]}
                   testID={`library-zone-head-${section.key}`}
                 >
-                  <View style={styles.zoneLine}>
-                    <View
-                      style={[styles.zoneTick, { backgroundColor: colors.meter[step] }]}
-                      testID={`library-zone-tick-${section.key}`}
-                    />
-                    <Text style={[styles.zoneWord, { color: colors.text }]}>
-                      {section.key === RECENT_SECTION_KEY ? 'RECENTLY LOGGED' : section.category.toUpperCase()}
-                    </Text>
-                  </View>
+                  <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                    {section.category}
+                  </Text>
+                  <View
+                    style={[
+                      styles.sectionRule,
+                      isFirst ? styles.sectionRuleFirst : null,
+                      { backgroundColor: isFirst ? colors.text : colors.border },
+                    ]}
+                  />
                 </View>
               );
             }}
+            ListFooterComponent={
+              /* THE HONEST END LINE — the list ends on a word, never
+                 on a cut row. The unfiltered browse ends the library; a
+                 search or a zone filter ends its own results. */
+              <Text style={[styles.endLine, { color: colors.textMuted }]}>
+                {joinFacts([
+                  isUnfiltered ? 'End of the library' : 'End of the results',
+                  `${resultCount} ${resultCount === 1 ? 'lift' : 'lifts'}`,
+                ])}
+              </Text>
+            }
             stickySectionHeadersEnabled
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
@@ -323,36 +450,121 @@ const styles = StyleSheet.create({
     paddingHorizontal: PAGE_GUTTER,
     paddingTop: 4,
   },
+  // THE SEARCH HEADLINE — a fixed 48 line: the placeholder (40 rank)
+  // sizes it while empty, the absolute input keeps it once typing
+  // begins. Nothing moves when the first character lands.
+  searchLine: {
+    height: 48,
+    justifyContent: 'center',
+  },
+  searchFill: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+  },
+  searchPlaceholder: {
+    ...theme.typography.mobileHero,
+  },
+  searchInput: {
+    ...theme.typography.mobileItemTitle,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    opacity: 1,
+  },
+  searchRule: {
+    height: 1,
+    marginTop: 6,
+  },
+  searchRuleArmed: {
+    height: 2,
+  },
+  // THE ZONE CHIPS — 32 tall, wrapping onto a second row rather than
+  // scrolling; 8 between chips.
   chips: {
     marginTop: 16,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 8,
+  },
+  chip: {
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 0,
+  },
+  chipText: {
+    ...theme.typography.mobileEyebrow,
   },
   // The air law between the instrument block and the catalog.
   listGap: {
     marginTop: BLOCK_GAP,
   },
-  listContent: { paddingBottom: 40 },
+  listContent: { paddingBottom: 0 },
+  // THE SECTION HEAD — a page-colored sticky band (zIndex keeps the
+  // pinned head above the rows painting over it; the label in caps,
+  // muted, closed by its rule).
   sectionHeader: {
-    // Page-colored sticky band. zIndex keeps the pinned header above
-    // the rows painting over it (RN-web sticky paint order; same fix
-    // as the program chapter heads).
     paddingTop: 8,
-    paddingBottom: 8,
+    paddingBottom: 0,
     zIndex: 10,
   },
-  // THE ZONE LINE — the hue tick carries the zone; the word is
-  // printed ink (furniture shouts, color maps geography).
-  zoneLine: {
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  sectionRule: {
+    height: 1,
+  },
+  sectionRuleFirst: {
+    height: 2,
+  },
+  // THE ROW — 56 tall under a hairline: the name wraps at the left,
+  // the meta line sits under it, the figure and its unit share one
+  // line at the right and never yield space.
+  row: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
   },
-  zoneTick: {
-    width: 3,
-    height: 14,
-    borderRadius: 0,
+  rowText: {
+    flex: 1,
   },
-  zoneWord: {
+  rowName: {
+    ...theme.typography.mobileItemTitle,
+  },
+  rowMeta: {
+    ...theme.typography.mobileMeta,
+  },
+  rowFigure: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  figure: {
+    ...theme.typography.mobileFigure,
+  },
+  figureUnit: {
+    ...theme.typography.mobileLedger,
+  },
+  // THE END LINE — the label style, 16 above and 24 below.
+  endLine: {
     ...theme.typography.mobileEyebrow,
+    marginTop: 16,
+    marginBottom: 24,
   },
   adder: {
     marginTop: ROW_GAP,
@@ -363,23 +575,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   adderToggleText: {
-    ...INTERVAL.whisper,
+    ...theme.typography.mobileBody,
   },
   adderVerb: {
     minHeight: 44,
     justifyContent: 'center',
   },
   adderVerbText: {
-    // THE VERB PRINTS CAPS, IN INK (revision 2027-03, delta 2) — the
-    // one voice, and never the brand slot.
-    ...INTERVAL.whisperLine,
-    fontWeight: '600',
-    letterSpacing: 0.8,
-  },
-  numberCaption: {
-    ...theme.typography.mobileLedger,
-    textAlign: 'right',
-    marginTop: -6,
-    paddingBottom: 6,
+    // The verb is the heaviest ink on its row — sentence case.
+    ...theme.typography.mobileItemTitle,
+    fontWeight: '700',
   },
 });

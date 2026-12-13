@@ -170,7 +170,10 @@ describe('WorkoutDetailScreen mid-session reload (D6)', () => {
     await act(async () => {
       root?.unmount();
     });
-  });
+    // Timing pin (d10 §C): passes alone in ~2s, but the whole suite on a
+    // busy machine overran vitest's 5s default (2 of 3 full runs). No
+    // assertion changed.
+  }, 20_000);
 
   it('redirects to /split-selection once persist finishes when no draft exists', async () => {
     vi.resetModules();
