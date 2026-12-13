@@ -9,8 +9,9 @@
 // Morning"), followed by the long-gap note when relevant.
 //
 // "Today's plan" pairs with the session size above a 2px ink rule and
-// 56px ruled station rows (wrapping name, plain-word change from
-// prescribeSlot or "No history yet", right-aligned tabular figure).
+// 56px ruled station rows (wrapping name, optional wrapping setup name,
+// plain-word change from prescribeSlot or "No history yet", right-aligned
+// tabular figure with per-side load-basis caption when applicable).
 // The ink plate reads "Start session" or "Resume session". "This week"
 // pairs with the session count over a 7-column 44px bar chart
 // (WeekLine, one bar per session, today in brand red). Three 56px
@@ -290,6 +291,14 @@ export default function HomeScreen() {
                   <Text style={[styles.stationName, { color: colors.text }]}>
                     {name}
                   </Text>
+                  {rx.setupLabel ? (
+                    <Text
+                      style={[styles.stationMeta, { color: colors.textSecondary }]}
+                      testID={`home-board-setup-${i}`}
+                    >
+                      {rx.setupLabel}
+                    </Text>
+                  ) : null}
                   <Text
                     style={[
                       styles.stationMeta,
@@ -300,16 +309,27 @@ export default function HomeScreen() {
                     {metaText}
                   </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.stationFigure,
-                    { color: rx.figureMuted ? colors.textMuted : colors.text },
-                  ]}
-                  testID={`home-board-figure-${i}`}
-                  numberOfLines={1}
-                >
-                  {rx.figure}
-                </Text>
+                <View style={styles.stationRight}>
+                  <Text
+                    style={[
+                      styles.stationFigure,
+                      { color: rx.figureMuted ? colors.textMuted : colors.text },
+                    ]}
+                    testID={`home-board-figure-${i}`}
+                    numberOfLines={1}
+                  >
+                    {rx.figure}
+                  </Text>
+                  {rx.loadBasis === 'per-side' ? (
+                    <Text
+                      style={[styles.stationBasis, { color: colors.textMuted }]}
+                      testID={`home-board-basis-${i}`}
+                      numberOfLines={1}
+                    >
+                      {rx.copy.basisCaption}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
             );
           })
@@ -553,10 +573,19 @@ const styles = StyleSheet.create({
   stationMeta: {
     ...theme.typography.mobileMeta,
   },
+  stationRight: {
+    alignItems: 'flex-end',
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   stationFigure: {
     ...theme.typography.mobileFigure,
     flexGrow: 0,
     flexShrink: 0,
+  },
+  stationBasis: {
+    ...theme.typography.mobileMeta,
+    textAlign: 'right',
   },
   weekCaption: {
     ...theme.typography.mobileEyebrow,
