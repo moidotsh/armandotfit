@@ -1,28 +1,37 @@
 // app/couple.tsx
 //
-// THE COUPLES PAGE — both editions side by side, so two people
-// training the same rotation can see where they meet (the shared
-// positions, marked) and where each runs their own exercise.
-// Toggles between the two-a-day (AM/PM) and one-a-day editions
-// with the same two-tile grammar as the split selector.
+// THE COUPLES PAGE — THE TIMETABLE's side-by-side view of both
+// editions so two lifters sharing a rotation can see where they meet
+// (the shared positions, marked by an 8×8 brand-red square at the
+// row's right) and where each runs their own lift. Toggles between
+// Two-a-day and One-a-day via the kit's ruled SegmentedControl (red
+// selection fill). Each day opens with a 40/700 hero heading and a
+// secondary-ink shared count, Morning and Evening window labels for
+// two-a-day, Male and Female label-style column heads over a 2px ink
+// rule, and 56px hairline-ruled rows (wrapping mobileItemTitle names
+// over mobileFigure prescriptions). Followed by partner recent
+// sessions (when linked) and The Work muscle balance comparison.
 
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { SegmentedControl } from '../components/MobilePremium';
 import { BoardShell } from '../components/composed';
 import { useAppTheme } from '../context';
 import { useHydrated } from '../hooks';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
 import { getPartner, getPartnerRecentSessions } from '../utils/supabase/repositories';
-import { INTERVAL, ROW_GAP, HALO, BLOCK_GAP, theme, PAGE_GUTTER, PRESS_DIP } from '../constants';
+import { BLOCK_GAP, HALO, PAGE_GUTTER, PRESS_DIP, ROW_GAP, theme } from '../constants';
+import { joinFacts } from '../utils';
 import {
   TWO_A_DAY_SPLITS,
   FEMALE_TWO_A_DAY_SPLITS,
   ONE_A_DAY_SPLITS,
   FEMALE_ONE_A_DAY_SPLITS,
-} from '../shared/exercises/splits';
-import { SYSTEM_EXERCISES_BY_SLUG, MUSCLE_DISPLAY_NAMES } from '../shared/exercises/data';
+  SYSTEM_EXERCISES_BY_SLUG,
+  MUSCLE_DISPLAY_NAMES,
+} from '../shared/exercises';
 import { navigateToExerciseDetail, safeGoBack } from '../navigation';
 
 type Mode = 'twoADay' | 'oneADay';
@@ -36,7 +45,7 @@ const displayName = (slug: string): string =>
 const rxLabel = (sets: [number, number], reps: [number, number]): string => {
   const s = sets[0] === sets[1] ? `${sets[0]}` : `${sets[0]}–${sets[1]}`;
   const r = reps[0] === reps[1] ? `${reps[0]}` : `${reps[0]}–${reps[1]}`;
-  return `${s}×${r}`;
+  return `${s} × ${r}`;
 };
 
 /** Primary set-credits per muscle — THE WORK's math, compact. */
@@ -65,6 +74,19 @@ const countShared = (
   femaleSlots: { exercise: string }[],
 ): number =>
   maleSlots.filter((m, i) => femaleSlots[i]?.exercise === m.exercise).length;
+
+const MODE_SEGMENTS = [
+  {
+    value: 'twoADay' as const,
+    label: joinFacts(['Two-a-day', '64 lifts']),
+    accessibilityLabel: 'Two a day',
+  },
+  {
+    value: 'oneADay' as const,
+    label: joinFacts(['One-a-day', '28 lifts']),
+    accessibilityLabel: 'One a day',
+  },
+] as const;
 
 export default function CoupleScreen() {
   const { colors } = useAppTheme();
@@ -145,125 +167,152 @@ export default function CoupleScreen() {
   const styles = useMemo(
     () =>
       StyleSheet.create({
-        scroll: { flex: 1 },
-        scrollContent: { paddingHorizontal: PAGE_GUTTER, paddingBottom: HALO * 2 },
         statement: {
-          ...INTERVAL.statement,
+          ...theme.typography.mobileHero,
+          textWrap: 'balance',
           color: colors.text,
-          marginTop: ROW_GAP * 2,
-          marginBottom: PAGE_GUTTER,
-        } as const,
-        whisper: {
-          ...INTERVAL.whisper,
-          color: colors.textMuted,
-          marginBottom: ROW_GAP * 2,
-        } as const,
-        modeRow: { flexDirection: 'row', marginBottom: PAGE_GUTTER },
-        modeTile: {
-          flex: 1,
-          paddingVertical: ROW_GAP * 2,
-          alignItems: 'center' as const,
-          borderWidth: 1,
-          borderColor: colors.mobilePremium.hairlineBorder,
+          marginTop: ROW_GAP,
+        } as unknown as TextStyle,
+        fact: {
+          ...theme.typography.mobileMeta,
+          color: colors.textSecondary,
+          marginTop: 8,
+          marginBottom: 20,
         },
-        modeTileFirst: { marginRight: ROW_GAP * 2 },
-        modeTileActive: { backgroundColor: colors.text },
-        modeTileLabel: {
-          ...INTERVAL.whisper,
-          color: colors.text,
-        } as const,
-        modeTileLabelActive: { color: colors.background },
-        dayHead: {
-          ...INTERVAL.statement,
-          color: colors.text,
+        modeRow: {
+          marginBottom: 8,
+        },
+        segment: {
+          height: 48,
+        },
+        dayBlock: {
           marginTop: BLOCK_GAP,
-          marginBottom: ROW_GAP * 2,
-        } as const,
-        windowWhisper: {
-          ...INTERVAL.whisper,
+        },
+        dayHead: {
+          ...theme.typography.mobileHero,
+          textWrap: 'balance',
+          color: colors.text,
+        } as unknown as TextStyle,
+        dayFact: {
+          ...theme.typography.mobileMeta,
+          color: colors.textSecondary,
+          marginTop: 6,
+          marginBottom: 12,
+        },
+        windowLabel: {
+          ...theme.typography.mobileEyebrow,
+          textTransform: 'uppercase',
           color: colors.textMuted,
-          marginTop: ROW_GAP * 2,
-          marginBottom: ROW_GAP / 2,
-        } as const,
+          marginTop: 12,
+          marginBottom: 4,
+        },
+        windowLabelNotFirst: {
+          marginTop: 20,
+        },
         headerRow: {
           flexDirection: 'row',
-          paddingVertical: ROW_GAP / 2,
+          paddingVertical: 6,
           borderBottomWidth: 2,
           borderBottomColor: colors.text,
         },
         headerCell: {
-          ...INTERVAL.whisper,
+          ...theme.typography.mobileEyebrow,
+          textTransform: 'uppercase',
           flex: 1,
           color: colors.text,
-        } as const,
+        },
+        headerCellLeft: {
+          paddingRight: 8,
+        },
         workHeaderRow: {
           flexDirection: 'row',
           alignItems: 'center',
-          paddingVertical: ROW_GAP / 2,
           borderBottomWidth: 2,
           borderBottomColor: colors.text,
         },
-        workHeaderGutter: { width: 88 },
+        workHeaderGutter: { width: 96 },
+        workHeadButton: {
+          flex: 1,
+          minHeight: 44,
+          justifyContent: 'center',
+        },
         workHeadLabel: {
-          ...INTERVAL.whisper,
-        } as const,
+          ...theme.typography.mobileEyebrow,
+          textTransform: 'uppercase',
+        },
         row: {
-          position: 'relative' as const,
+          position: 'relative',
           flexDirection: 'row',
-          paddingVertical: ROW_GAP,
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: colors.mobilePremium.hairlineBorder,
+          minHeight: 56,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
           alignItems: 'center',
         },
-        cell: { flex: 1, paddingRight: ROW_GAP / 2 },
+        cell: {
+          flex: 1,
+          minWidth: 0,
+          minHeight: 44,
+          justifyContent: 'center',
+          paddingRight: 8,
+        },
+        cellRight: {
+          paddingRight: 16,
+        },
         exerciseName: {
-          ...INTERVAL.row,
+          ...theme.typography.mobileItemTitle,
           color: colors.text,
-        } as const,
+        },
         rx: {
-          ...INTERVAL.figure,
-          color: colors.textMuted,
+          ...theme.typography.mobileFigure,
+          color: colors.textSecondary,
           marginTop: 2,
-        } as const,
+        },
         sharedMark: {
-          position: 'absolute' as const,
-          right: ROW_GAP,
-          top: '50%' as const,
+          position: 'absolute',
+          right: 0,
+          top: '50%',
           marginTop: -4,
           width: 8,
           height: 8,
-          backgroundColor: colors.brandText,
+          backgroundColor: colors.brand,
         },
         // THE WORK — muscle share bars, side by side
         workBarRow: {
           flexDirection: 'row',
           alignItems: 'center',
-          paddingVertical: ROW_GAP / 2,
+          minHeight: 32,
+          paddingVertical: 6,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
         },
         workBarLabel: {
-          ...INTERVAL.whisper,
-          width: 88,
-          color: colors.text,
-        } as const,
+          ...theme.typography.mobileMeta,
+          width: 96,
+          paddingRight: 8,
+          flexShrink: 0,
+          color: colors.textSecondary,
+        },
         workCol: {
           flex: 1,
           flexDirection: 'row',
           alignItems: 'center',
         },
-        workColGap: { width: ROW_GAP * 2 },
+        workColGap: { width: 12 },
         workBarTrack: {
           flex: 1,
           height: 8,
-          backgroundColor: colors.mobilePremium.hairlineBorder,
+          backgroundColor: colors.mobilePremium.railTrack,
         },
         workBarFill: { height: 8 },
         workBarPct: {
-          ...INTERVAL.figure,
-          width: 40,
-          marginLeft: ROW_GAP / 2,
-          textAlign: 'right' as const,
+          ...theme.typography.mobileMeta,
+          minWidth: 36,
+          marginLeft: 6,
+          textAlign: 'right',
+          flexShrink: 0,
           color: colors.textMuted,
-        } as const,
+        },
       }),
     [colors],
   );
@@ -293,11 +342,13 @@ export default function CoupleScreen() {
         >
           {maleSlug ? (
             <>
-              <Text style={styles.exerciseName} numberOfLines={2}>
+              <Text style={styles.exerciseName}>
                 {displayName(maleSlug)}
               </Text>
               {maleRx && maleReps ? (
-                <Text style={styles.rx}>{rxLabel(maleRx, maleReps)}</Text>
+                <Text style={styles.rx} numberOfLines={1}>
+                  {rxLabel(maleRx, maleReps)}
+                </Text>
               ) : null}
             </>
           ) : null}
@@ -305,6 +356,7 @@ export default function CoupleScreen() {
         <Pressable
           style={({ pressed }) => [
             styles.cell,
+            styles.cellRight,
             pressed ? { opacity: PRESS_DIP } : null,
           ]}
           onPress={femaleSlug ? () => navigateToExerciseDetail(femaleSlug) : undefined}
@@ -313,11 +365,13 @@ export default function CoupleScreen() {
         >
           {femaleSlug ? (
             <>
-              <Text style={styles.exerciseName} numberOfLines={2}>
+              <Text style={styles.exerciseName}>
                 {displayName(femaleSlug)}
               </Text>
               {femaleRx && femaleReps ? (
-                <Text style={styles.rx}>{rxLabel(femaleRx, femaleReps)}</Text>
+                <Text style={styles.rx} numberOfLines={1}>
+                  {rxLabel(femaleRx, femaleReps)}
+                </Text>
               ) : null}
             </>
           ) : null}
@@ -336,41 +390,24 @@ export default function CoupleScreen() {
     >
       <>
         <Text style={styles.statement}>Two lifters, one rotation.</Text>
-        <Text style={styles.whisper}>
-          {sharedStats.shared} of {sharedStats.total} lifts together ·{' '}
-          {sharedStats.pct}%
+        <Text style={styles.fact}>
+          {joinFacts([
+            `${sharedStats.shared} of ${sharedStats.total} lifts together`,
+            `${sharedStats.pct}%`,
+          ])}
         </Text>
 
-        {/* THE MODE TOGGLE — two-a-day vs one-a-day */}
+        {/* THE MODE TOGGLE — kit's ruled segment: red field on active pick. */}
         <View style={styles.modeRow}>
-          {(['twoADay', 'oneADay'] as const).map((m) => {
-            const isActive = mode === m;
-            return (
-              <Pressable
-                key={m}
-                onPress={() => setMode(m)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isActive }}
-                accessibilityLabel={m === 'twoADay' ? 'Two a day' : 'One a day'}
-                style={({ pressed }) => [
-                  styles.modeTile,
-                  isActive ? styles.modeTileActive : null,
-                  m === 'twoADay' ? styles.modeTileFirst : null,
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`couple-mode-${m}`}
-              >
-                <Text
-                  style={[
-                    styles.modeTileLabel,
-                    isActive ? styles.modeTileLabelActive : null,
-                  ]}
-                >
-                  {m === 'twoADay' ? 'AM / PM · 64 LIFTS' : 'ONE A DAY · 28 LIFTS'}
-                </Text>
-              </Pressable>
-            );
-          })}
+          <SegmentedControl<Mode>
+            variant="selection"
+            segments={MODE_SEGMENTS}
+            value={mode}
+            onChange={setMode}
+            accessibilityLabel="Split mode"
+            testID="couple-mode"
+            style={styles.segment}
+          />
         </View>
 
         {/* THE DAYS */}
@@ -384,14 +421,13 @@ export default function CoupleScreen() {
             };
             const maxLen = Math.max(d.male.length, d.female.length);
             return (
-              <View key={`d${d.day}`}>
+              <View key={`d${d.day}`} style={styles.dayBlock}>
                 <Text style={styles.dayHead}>{d.title}</Text>
-                <Text style={styles.whisper}>
-                  {countShared(d.male, d.female)} of{' '}
-                  {Math.max(d.male.length, d.female.length)} together
+                <Text style={styles.dayFact}>
+                  {`${countShared(d.male, d.female)} of ${maxLen} together`}
                 </Text>
                 <View style={styles.headerRow}>
-                  <Text style={[styles.headerCell, { paddingRight: ROW_GAP / 2 }]}>
+                  <Text style={[styles.headerCell, styles.headerCellLeft]}>
                     Male
                   </Text>
                   <Text style={styles.headerCell}>Female</Text>
@@ -421,17 +457,15 @@ export default function CoupleScreen() {
             femalePm: { exercise: string; sets: [number, number]; reps: [number, number] }[];
           };
           return (
-            <View key={`d${d.day}`}>
+            <View key={`d${d.day}`} style={styles.dayBlock}>
               <Text style={styles.dayHead}>{d.title}</Text>
-              <Text style={styles.whisper}>
-                {countShared(d.male, d.female) +
-                  countShared(d.malePm, d.femalePm)}{' '}
-                of 8 together
+              <Text style={styles.dayFact}>
+                {`${countShared(d.male, d.female) + countShared(d.malePm, d.femalePm)} of 8 together`}
               </Text>
 
-              <Text style={styles.windowWhisper}>AM</Text>
+              <Text style={styles.windowLabel}>Morning</Text>
               <View style={styles.headerRow}>
-                <Text style={[styles.headerCell, { paddingRight: ROW_GAP / 2 }]}>
+                <Text style={[styles.headerCell, styles.headerCellLeft]}>
                   Male
                 </Text>
                 <Text style={styles.headerCell}>Female</Text>
@@ -448,9 +482,9 @@ export default function CoupleScreen() {
                 ),
               )}
 
-              <Text style={styles.windowWhisper}>PM</Text>
+              <Text style={[styles.windowLabel, styles.windowLabelNotFirst]}>Evening</Text>
               <View style={styles.headerRow}>
-                <Text style={[styles.headerCell, { paddingRight: ROW_GAP / 2 }]}>
+                <Text style={[styles.headerCell, styles.headerCellLeft]}>
                   Male
                 </Text>
                 <Text style={styles.headerCell}>Female</Text>
@@ -473,15 +507,18 @@ export default function CoupleScreen() {
         {/* THE LIVE SECTION — the partner's recent sessions (only
             when connected; the static plan above is public). */}
         {partnerQuery.data ? (
-          <>
+          <View style={styles.dayBlock}>
             <Text style={styles.dayHead}>The Training</Text>
-            <Text style={styles.whisper}>
-              {partnerQuery.data.partnerDisplayName || 'Partner'} — recent sessions
+            <Text style={styles.dayFact}>
+              {joinFacts([
+                partnerQuery.data.partnerDisplayName || 'Partner',
+                'Recent sessions',
+              ])}
             </Text>
             {(partnerSessionsQuery.data ?? []).map((sess) => (
               <View key={sess.sessionId} style={styles.row}>
                 <View style={styles.cell}>
-                  <Text style={styles.exerciseName} numberOfLines={1}>
+                  <Text style={styles.exerciseName}>
                     {new Date(sess.startedAt).toLocaleDateString(undefined, {
                       weekday: 'short',
                       month: 'short',
@@ -493,7 +530,7 @@ export default function CoupleScreen() {
                   </Text>
                 </View>
                 <View style={styles.cell}>
-                  <Text style={styles.exerciseName} numberOfLines={1}>
+                  <Text style={styles.exerciseName}>
                     {sess.totalSets} sets
                   </Text>
                   <Text style={styles.rx}>{sess.tonnageKg} kg</Text>
@@ -501,129 +538,136 @@ export default function CoupleScreen() {
               </View>
             ))}
             {(partnerSessionsQuery.data ?? []).length === 0 ? (
-              <Text style={styles.whisper}>No sessions yet</Text>
+              <Text style={styles.dayFact}>No sessions yet</Text>
             ) : null}
-          </>
+          </View>
         ) : null}
 
         {/* THE WORK — both editions' muscle distribution, side by side */}
-        <Text style={styles.dayHead}>The Work</Text>
-        <Text style={styles.whisper}>Where the volume lands — tap a column to sort.</Text>
-        <View style={styles.workHeaderRow}>
-          <View style={styles.workHeaderGutter} />
-          <Pressable
-            style={styles.workCol}
-            onPress={() => setSortBy('male')}
-            accessibilityRole="button"
-            accessibilityLabel="Sort by male percentage"
-          >
-            <Text
-              style={[
-                styles.workHeadLabel,
-                sortBy === 'male' ? { color: colors.text } : { color: colors.textMuted },
+        <View style={styles.dayBlock}>
+          <Text style={styles.dayHead}>The Work</Text>
+          <Text style={styles.dayFact}>Where the volume lands — tap a column to sort.</Text>
+          <View style={styles.workHeaderRow}>
+            <View style={styles.workHeaderGutter} />
+            <Pressable
+              style={({ pressed }) => [
+                styles.workHeadButton,
+                pressed ? { opacity: PRESS_DIP } : null,
               ]}
+              onPress={() => setSortBy('male')}
+              accessibilityRole="button"
+              accessibilityLabel="Sort by male percentage"
             >
-              Male
-            </Text>
-          </Pressable>
-          <View style={styles.workColGap} />
-          <Pressable
-            style={styles.workCol}
-            onPress={() => setSortBy('female')}
-            accessibilityRole="button"
-            accessibilityLabel="Sort by female percentage"
-          >
-            <Text
-              style={[
-                styles.workHeadLabel,
-                sortBy === 'female' ? { color: colors.text } : { color: colors.textMuted },
+              <Text
+                style={[
+                  styles.workHeadLabel,
+                  sortBy === 'male' ? { color: colors.text } : { color: colors.textMuted },
+                ]}
+              >
+                Male
+              </Text>
+            </Pressable>
+            <View style={styles.workColGap} />
+            <Pressable
+              style={({ pressed }) => [
+                styles.workHeadButton,
+                pressed ? { opacity: PRESS_DIP } : null,
               ]}
+              onPress={() => setSortBy('female')}
+              accessibilityRole="button"
+              accessibilityLabel="Sort by female percentage"
             >
-              Female
-            </Text>
-          </Pressable>
-        </View>
-        {(() => {
-          const maleSlots =
-            mode === 'oneADay'
-              ? ONE_A_DAY_SPLITS.flatMap((d) => d.session)
-              : TWO_A_DAY_SPLITS.flatMap((d) => [...d.am, ...d.pm]);
-          const femaleSlots =
-            mode === 'oneADay'
-              ? FEMALE_ONE_A_DAY_SPLITS.flatMap((d) => d.session)
-              : FEMALE_TWO_A_DAY_SPLITS.flatMap((d) => [...d.am, ...d.pm]);
-          const maleShare = muscleShare(maleSlots);
-          const femaleShare = muscleShare(femaleSlots);
-          const maxPct = Math.max(
-            maleShare[0]?.pct ?? 1,
-            femaleShare[0]?.pct ?? 1,
-          );
-
-          const byMuscle = new Map<string, { male: number; female: number }>();
-          for (const s of maleShare) {
-            byMuscle.set(s.muscle, { male: s.pct, female: 0 });
-          }
-          for (const s of femaleShare) {
-            const cur = byMuscle.get(s.muscle);
-            byMuscle.set(s.muscle, { male: cur?.male ?? 0, female: s.pct });
-          }
-          const sorted = [...byMuscle.entries()].sort(
-            ([, a], [, b]) =>
-              (sortBy === 'male' ? b.male - a.male : b.female - a.female) ||
-              (sortBy === 'male' ? b.female - a.female : b.male - a.male),
-          );
-
-          return sorted.map(([muscle, pcts]) => {
-            const label =
-              MUSCLE_DISPLAY_NAMES[muscle as keyof typeof MUSCLE_DISPLAY_NAMES] ??
-              muscle;
-            return (
-              <View key={muscle} style={styles.workBarRow}>
-                <Text style={styles.workBarLabel} numberOfLines={1}>
-                  {label}
-                </Text>
-                <View style={styles.workCol}>
-                  <View style={styles.workBarTrack}>
-                    {pcts.male > 0 ? (
-                      <View
-                        style={[
-                          styles.workBarFill,
-                          {
-                            width: `${(pcts.male / maxPct) * 100}%`,
-                            backgroundColor: colors.text,
-                          },
-                        ]}
-                      />
-                    ) : null}
-                  </View>
-                  <Text style={styles.workBarPct}>
-                    {pcts.male > 0 ? `${pcts.male}%` : '—'}
-                  </Text>
-                </View>
-                <View style={styles.workColGap} />
-                <View style={styles.workCol}>
-                  <View style={styles.workBarTrack}>
-                    {pcts.female > 0 ? (
-                      <View
-                        style={[
-                          styles.workBarFill,
-                          {
-                            width: `${(pcts.female / maxPct) * 100}%`,
-                            backgroundColor: colors.text,
-                          },
-                        ]}
-                      />
-                    ) : null}
-                  </View>
-                  <Text style={styles.workBarPct}>
-                    {pcts.female > 0 ? `${pcts.female}%` : '—'}
-                  </Text>
-                </View>
-              </View>
+              <Text
+                style={[
+                  styles.workHeadLabel,
+                  sortBy === 'female' ? { color: colors.text } : { color: colors.textMuted },
+                ]}
+              >
+                Female
+              </Text>
+            </Pressable>
+          </View>
+          {(() => {
+            const maleSlots =
+              mode === 'oneADay'
+                ? ONE_A_DAY_SPLITS.flatMap((d) => d.session)
+                : TWO_A_DAY_SPLITS.flatMap((d) => [...d.am, ...d.pm]);
+            const femaleSlots =
+              mode === 'oneADay'
+                ? FEMALE_ONE_A_DAY_SPLITS.flatMap((d) => d.session)
+                : FEMALE_TWO_A_DAY_SPLITS.flatMap((d) => [...d.am, ...d.pm]);
+            const maleShare = muscleShare(maleSlots);
+            const femaleShare = muscleShare(femaleSlots);
+            const maxPct = Math.max(
+              maleShare[0]?.pct ?? 1,
+              femaleShare[0]?.pct ?? 1,
             );
-          });
-        })()}
 
+            const byMuscle = new Map<string, { male: number; female: number }>();
+            for (const s of maleShare) {
+              byMuscle.set(s.muscle, { male: s.pct, female: 0 });
+            }
+            for (const s of femaleShare) {
+              const cur = byMuscle.get(s.muscle);
+              byMuscle.set(s.muscle, { male: cur?.male ?? 0, female: s.pct });
+            }
+            const sorted = [...byMuscle.entries()].sort(
+              ([, a], [, b]) =>
+                (sortBy === 'male' ? b.male - a.male : b.female - a.female) ||
+                (sortBy === 'male' ? b.female - a.female : b.male - a.male),
+            );
+
+            return sorted.map(([muscle, pcts]) => {
+              const label =
+                MUSCLE_DISPLAY_NAMES[muscle as keyof typeof MUSCLE_DISPLAY_NAMES] ??
+                muscle;
+              return (
+                <View key={muscle} style={styles.workBarRow}>
+                  <Text style={styles.workBarLabel}>
+                    {label}
+                  </Text>
+                  <View style={styles.workCol}>
+                    <View style={styles.workBarTrack}>
+                      {pcts.male > 0 ? (
+                        <View
+                          style={[
+                            styles.workBarFill,
+                            {
+                              width: `${(pcts.male / maxPct) * 100}%`,
+                              backgroundColor: colors.text,
+                            },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <Text style={styles.workBarPct} numberOfLines={1}>
+                      {pcts.male > 0 ? `${pcts.male}%` : '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.workColGap} />
+                  <View style={styles.workCol}>
+                    <View style={styles.workBarTrack}>
+                      {pcts.female > 0 ? (
+                        <View
+                          style={[
+                            styles.workBarFill,
+                            {
+                              width: `${(pcts.female / maxPct) * 100}%`,
+                              backgroundColor: colors.text,
+                            },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <Text style={styles.workBarPct} numberOfLines={1}>
+                      {pcts.female > 0 ? `${pcts.female}%` : '—'}
+                    </Text>
+                  </View>
+                </View>
+              );
+            });
+          })()}
+        </View>
       </>
     </BoardShell>
   );
