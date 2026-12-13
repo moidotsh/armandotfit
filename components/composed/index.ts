@@ -63,9 +63,7 @@ export {
   type AddExerciseSheetProps,
   type SlotBench,
 } from './ProgramEdit';
-export { ExerciseListItem, type ExerciseListItemProps } from './ExerciseListItem';
 export { EditionLine, type EditionLineProps } from './EditionLine';
-export { SearchStatement, type SearchStatementProps } from './SearchStatement';
 export { NextStation, type NextStationProps } from './NextStation';
 export { WorkoutListSkeleton } from './WorkoutListSkeleton';
 export { Floor } from './Floor';
@@ -74,7 +72,7 @@ export { BoardHead, type BoardHeadProps } from './BoardHead';
 export { SectionWhisper, type SectionWhisperProps } from './SectionWhisper';
 export { WeekLine, buildWeekLineDays, type WeekLineProps, type WeekDay } from './WeekLine';
 export { QueryErrorNote, type QueryErrorNoteProps } from './QueryErrorNote';
-export { TrendGraph, SharePie, type TrendGraphProps, type SharePieProps, type PieSlice, type TrendPoint } from './TheCharts';
+export { TrendGraph, type TrendGraphProps, type TrendPoint } from './TheCharts';
 
 // Shell composed layer (synced from arqavellum)
 export { RootGestureProvider } from './RootGestureProvider';

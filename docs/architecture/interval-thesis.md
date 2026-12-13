@@ -1,4 +1,10 @@
-# THE INTERVAL — the live figure owns the counter
+# THE INTERVAL — the live figure owns the counter (RETIRED)
+
+> **RETIRED (2026-12-12) — superseded by `docs/design/DESIGN.md` (THE TIMETABLE).**
+> This file survives as history; `constants/theme.ts`, the MobilePremium kit, and the
+> routes now build to `docs/design/DESIGN.md` (where the Board and the receipt render
+> on one session timetable grid and the full-bleed red rest band replaces the Floor's
+> ledger of ruled rows).
 
 > **REVISION 2026-12-12 — THE SETUP MODEL AMENDMENT (owner decision).**
 > Per-setup memory (`setup_label` ≤48 chars + `load_basis` `'total' |
@@ -620,7 +626,8 @@
 > contract with the re-weight event, the rest instrument recomposed,
 > and the per-screen map with its budgets and measurement spec.
 > `constants/theme.ts`, `constants/interval.ts`, the MobilePremium
-> kit, and the routes build to THIS doc. It supersedes
+> kit, and the routes built to this doc until `docs/design/DESIGN.md`
+> (THE TIMETABLE) superseded it. It supersedes
 > `scoreboard-thesis.md` (retired with thanks — whatever survives
 > below survives on its own argument, not THE SCOREBOARD's
 > authority). The succession: logbook → signal → count → broadsheet

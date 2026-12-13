@@ -1,6 +1,6 @@
 # armandotfit
 
-> A personal fitness PWA — the AM/PM hypertrophy program, raw-fact workout logging with per-setup memory, computed-at-read progression. Built on [arqavellum](../arqavellum) (public starter shell). Theme: **THE INTERVAL — the live figure owns the counter** (`docs/architecture/interval-thesis.md`).
+> A personal fitness PWA — the AM/PM hypertrophy program, raw-fact workout logging with per-setup memory, computed-at-read progression. Built on [arqavellum](../arqavellum) (public starter shell). Theme: **THE TIMETABLE — the logbook as a Swiss timetable** (`docs/design/DESIGN.md`).
 
 ## What armandotfit is
 
@@ -9,7 +9,7 @@ A gym logbook for one to a few serious lifters. You train a fixed 4-day AM/PM fu
 - **Raw facts only** — logging core (`users`, `exercises`, `sessions`, `logged_exercises` with nullable `setup_label` and `load_basis` promoted 2026-12-12 by owner decision — legacy `tags` kept as raw history and never written with content again — and `logged_sets`, where a logged row is a done set), plus `logged_cardio`, `training_partners`, `body_weight_log`, and `music_picks` (unused since 2027-01).
 - **Coarse identity + setups** (2026-12-12, owner decision). "Lat Pulldown" is one exercise; underhand grip, rope attachment, which machine — those live in a **setup** (a short free label ≤48 chars + load basis `total` or `per-side`), named once at the rack and picked from your own list after that. Optional authored setup labels ride the program slots (`SplitSlot.setupLabel`), and slots can be pinned from the Program bench (`SetupPinSheet`). Rename and merge live in Settings ("Your setups") as the sole carve-out to immutable history.
 - **The program is TypeScript** (`shared/exercises/splits.ts`) — 4 days × AM/PM × 4 slots with programmed sets/reps ranges, plus a one-a-day compression. Never modeled in the database.
-- **THE GAUGE theme** — loads render as pin rails (a printed tick scale with the pin at the working weight), set counts as pip groups, digits on rolling counters, statuses on flip tiles; the rest countdown is a first-class instrument after every logged set. One signal hue; the verb is the heaviest ink. Light (ENAMEL) default, dark (NIGHT GYM) opt-in.
+- **THE TIMETABLE theme** (`docs/design/`) — one grotesk (Archivo), two inks and one red on flat paper (zero shadows, no gradients, no textures, radius 0). The Board during a live session and the receipt after it share one session timetable grid (stations down, sets across); logging a set raises a full-bleed red rest band; and while a session runs, a pinned live ticker sits under every Desk header instead of a tab bar so the Floor stays one tap away. Light is the default, with Light, Dark, and Auto theme choices in Settings.
 - **Offline-resilient** — the live session draft persists locally (a reload or OS kill mid-gym loses nothing) and FINISH while offline queues the save, syncing on reconnect.
 - **PWA-first** — installable from the browser (per-route injected manifest/fonts), native export is a consumer extension.
 - **Email/password auth**, guard on — history is per-user.
@@ -61,14 +61,14 @@ The full 47-pattern constitution lives in `ARCHITECTURE.md`. The 13-audit pre-co
 
 | Route | Role |
 |---|---|
-| `/` | Home — the day's prescription (prefill × rep range), the week line, recent sessions |
-| `/split-selection` | Pick split (one-a-day / AM-PM) + day + AM/PM → start session |
-| `/workout-detail` | The Floor (live session) or the Receipt (read-only `?id=`) |
-| `/program` | The timetable — the full AM/PM split, slots, Rx, and setup pins |
-| `/exercise-database`, `/exercise-detail` | The directory (zone lines) + spec sheet (per-setup trajectory chart, number to beat) |
-| `/progression` | The records — streak, per-setup bests, PR timeline |
-| `/analytics` | The ledger — share donut, per-setup top-lift lines, weekly volume, the lifetime calendar, bodyweight trend (7/30/90 ranges) |
-| `/login`, `/register`, `/forgot-password`, `/settings` | Shell auth + preferences (theme, weight unit kg/lb, rest default, rest days, Your setups rename/merge, install) |
+| `/` | Home — the day's prescription (weight × rep range), the week bars, index rows to Desk destinations (with the live ticker pinned under every Desk header while a session runs, instead of a tab bar), and recent sessions |
+| `/split-selection` | Pick split (one-a-day / AM-PM), day tiles, and AM/PM → start session |
+| `/workout-detail` | The Floor (live session with one-field logger, full-bleed red rest band, and the Board as a session timetable grid) or the Receipt (read-only `?id=` on the same session timetable grid) |
+| `/program` | The program — day chapters with morning and evening tables, Rx, and setup pins |
+| `/exercise-database`, `/exercise-detail` | The library (plain-word search and full zone names) + spec sheet (still two-frame plate, per-setup trajectory, number to beat) |
+| `/progression` | Progress — streak in ink, per-setup bests, PR timeline |
+| `/analytics` | Analytics — ranked muscle-share bars, per-setup top-lift trends, weekly volume, the lifetime calendar, bodyweight trend (7/30/90 ranges) |
+| `/login`, `/register`, `/forgot-password`, `/settings` | Shell auth + preferences (theme Light, Dark, or Auto, weight unit kg/lb, rest default, rest days, Your setups rename/merge, install) |
 | `/dev/premium` | Design-system showcase (dev only) |
 
 ## Plate hosting (TEMPORARY static project — see docs/architecture/plate-hosting.md)
@@ -97,7 +97,7 @@ return to Blob (~2026-10-24, when the ops window drains) live in
 | `CLAUDE.md` | Repo operating context (invariants, 13-audit gate, shell-sync procedure). Auto-loads. |
 | `ARCHITECTURE.md` | The 47-pattern constitution. |
 | `docs/OWNERSHIP.md` | Claim-type → canonical-owner map. |
-| `docs/architecture/gauge-thesis.md` | The active design thesis (THE GAUGE). |
+| `docs/design/` | The design system of record (`DESIGN.md`, `design.json`, `README.md`) — THE TIMETABLE. |
 | `docs/architecture/exercise-logging-governance.md` | Identity test, setup model, plan derivation, rename/merge. |
 | `docs/architecture/mobile-premium-design-system.md` | The MobilePremium kit. |
 | `docs/architecture/pwa-installability.md` | PWA delivery contract. |

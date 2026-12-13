@@ -144,13 +144,15 @@ for (const mode of ['light', 'dark'] as const) {
 
 // ── 6c. THE CALL-SITE LAW, RED-RATION SCAN & PRESS SCAN ──────────────
 // No ad-hoc type or rounded plates in the consumer-authored layer or
-// rendered kit primitives. During the d01–d05 migration off the old
-// harmonic ramp, existing untouched screens still carry legacy literals
-// (18, 0, 0.8), so the call-site allowlist carries the union of THE
-// TIMETABLE ramp/tracking and the prior harmonic set until d02–d05
-// migrate those call sites.
-const CALL_SITE_RAMP = new Set([...RAMP, 18, 36, 72]);
-const CALL_SITE_TRACKING = new Set([...TRACKING_SET, -1.5, -0.5, 0, 0.8]);
+// rendered kit primitives. The call-site allowlist keeps THE TIMETABLE
+// ramp and tracking defined in constants/theme.ts plus the two system
+// text sizes without a named typography token (13 for text-button, 16
+// for cell-figure). Two legacy values remain temporarily because
+// existing call sites have no matching timetable token: 18
+// (theme-free AppErrorBoundary fallback) and tracking 0 (split-lab
+// glyph bars and RouteCurtain stamp).
+const CALL_SITE_RAMP = new Set([...RAMP, 13, 16, 18]);
+const CALL_SITE_TRACKING = new Set([...TRACKING_SET, 0]);
 
 const SCRIPT_DIR = new URL('.', import.meta.url).pathname;
 const REPO_ROOT = join(SCRIPT_DIR, '..');

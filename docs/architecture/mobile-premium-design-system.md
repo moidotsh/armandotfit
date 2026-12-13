@@ -1,6 +1,6 @@
 # MobilePremium Design System
 
-> **armandotfit consumer note.** This doc is the shell's design-system reference, synced from arqavellum. armandotfit runs it in the **ink dialect** (`DIALECT = 'ink'` in `constants/theme.ts`) with the ember palette — every dialect-relative statement ('the starter default', glass-vs-ink contrasts) reads with ink as the active family. Canonical hex values live in armandotfit's `constants/theme.ts`, not here.
+> **armandotfit consumer note.** This doc is the shell's design-system reference, synced from arqavellum. armandotfit runs it in the **ink dialect** (`DIALECT = 'ink'` in `constants/theme.ts`) with THE TIMETABLE palette (`docs/design/DESIGN.md`) — every dialect-relative statement ('the starter default', glass-vs-ink contrasts) reads with ink as the active family. Canonical hex values live in armandotfit's `constants/theme.ts`, not here.
 
 **Canonical location:** `docs/architecture/mobile-premium-design-system.md`
 **Kit source:** `components/MobilePremium/`
@@ -222,7 +222,7 @@ via the path alias, or `../MobilePremium` relatively).
 | `MobileAbsorbBar` (`AbsorbProvider` / `AbsorbTopBar` / `AbsorbSpacer` / `AbsorbStation` / `AbsorbChromeNeutral`) | The absorbing top bar — a paper strip pinned over the scroll whose colour rises like dye as strong surfaces (STATIONS) cross it: damped fill + live SVG-wave meniscus (born flat, growing with the fill), chrome flipping to its readable companion (a host renders chrome three times — neutral base + two inert contrast copies, each masked to one of the meniscus's two counter-drifting waves: one CSS animation drives one `mask-position-x`, so no single mask tracks both curves, and the copies' union is the true visible crest — a single-wave mask lets the base copy show through wherever the second wave crests above the first; each mask's solid field repeats in x so the drift can never bare the clip's right edge, each mask band anchors where its own wave's squashed box sits (a clip-top anchor floated the shorter wave's mask above its crest — the fill's colour riding the humps over opaque chrome), and the engine seeks each clip's running animation to its strip's live phase at engagement and every station handoff (animations start at mount and the strips' mounts never coincide with the clips', so an unaligned mask is x-shifted off its crest); `MobileHomeHeader.textColorOverride` is the single-copy seam and the showcase's `AbsorbBarDemo` hosts the full pattern), docking corners squaring as cards submerge. Stations register the colour a card READS (`compositeWash`/`dimmedOver` flatten alpha tints and dimmed cards). Web-only motion (rAF engine, never re-rendering React on scroll); reduced motion stills the waves; jsdom/native collapse to the static strip. The showcase demos a scroll container with wash/ink/brand/paper stations. |
 | `RouteCurtain` | The ink dialect's navigation transition (§5.5) — root-mounted, driven by `theme.transition.style = 'curtain'` through `utils/routeTransition.ts`'s phase machine + NavigationHelper's `withRouteCurtain` seam. Not a per-screen primitive: it mounts once above the stack and never renders inside a scaffold, so it has no showcase section (the visual source of truth is declaring the dialect and navigating). Unmounted entirely under the 'none' default; `data-testid="route-curtain"` for walkers. |
 | `MobileNavDrawerGlassCap` | Glass cap rendered by the consumer's home header (via `MobileHomeHeader.drawerGlassCap`) over the nav drawer's brand cutout. Crossfades in AND slides with the panel using the same 300ms iOS-sheet easing so the cutout reads as one continuous drawer surface. Replicates the scrim treatment (backgroundDeep at scrim alpha + backdrop blur + right hairline; Android Chrome fallback included). `anchor`/`columnWidth`/`width`/`height` props must match the drawer's so the cap lands exactly over the panel's cutout. `pointerEvents: 'none'` — taps reach the hamburger/X behind it. |
-| `MobileTabBar` | Bottom chrome for apps whose primary verb deserves a permanent home in the thumb arc: four flanking tabs + a raised center action. Bar = card surface with a 1px hairline top edge + bottom safe-area inset (flat — no blur, no floating dock). Active tab: ink label + a 2px signal notch centered on the top edge; inactive: muted; labels ride `theme.fonts.mono` tracked caps (instrument markings). The center action is a 56px signal circle raised past the bar top (`alignSelf: 'stretch'` on its slot — a content-height slot sinks the button into the bar, measured), ink glyph, road-sign contrast; `centerAction.active` runs the one ambient animation in the system — a 1.6s opacity/scale breath on a ring — collapsed to static under reduced motion. The bar owns no routing: consumers pass onPress callbacks. |
+| `MobileTabBar` | Retired and unwired in armandotfit (no tab bar — the session stays one tap from every Desk screen through the ticker; kept shell-synced and demoed in the showcase). Bottom chrome for apps whose primary verb deserves a permanent home in the thumb arc: four flanking tabs + a raised center action. Bar = card surface with a 1px hairline top edge + bottom safe-area inset (flat — no blur, no floating dock). Active tab: ink label + a 2px signal notch centered on the top edge; inactive: muted; labels ride `theme.fonts.mono` tracked caps (instrument markings). The center action is a 56px signal circle raised past the bar top (`alignSelf: 'stretch'` on its slot — a content-height slot sinks the button into the bar, measured), ink glyph, road-sign contrast; `centerAction.active` runs the one ambient animation in the system — a 1.6s opacity/scale breath on a ring — collapsed to static under reduced motion. The bar owns no routing: consumers pass onPress callbacks. |
 | `MobileAnnouncementBar` | Owner-authored announcement strip — the one-line broadcast surface ("Pickup Friday 17–19h", "Drop 004 opens Friday"). Purely presentational like `OfflineBanner`: the consumer owns the message, mount/unmount, and any dismissed-once persistence. Optional inline action (`actionLabel` + `onAction`) and optional dismiss control (`onDismiss` — the X only renders when the handler is provided; `dismissA11yLabel` localizes it). `tone="strong"` inverts the strip onto the mode's ink — for the one fact that outranks everything else on the page; caller owns when it applies. `accessibilityLiveRegion="polite"`. The message picks up `fonts.mono` when a mono face is declared. |
 | `MobileFootnote` | Page-tail colophon: hairline top rule, centered muted small-print `lines`, optional `children` slot above them for link rows (policies, contact, hours). Purely presentational — the quiet close of a surface. |
 | `LangToggle` | The i18n seam's one-gesture pill (see CLAUDE.md invariant 14): a segmented two-language chip reading/writing the persisted lang store — the active language inverted (ink segment, paper type), tablist semantics, `labels` overrides for consumers whose chrome says more than a code, mono face when one is declared. One tap re-renders every mounted catalog surface in place. |
@@ -492,33 +492,23 @@ write ad-hoc `fontSize`/`fontWeight` values. The current slots:
 | `mobileEyebrow` | 12/500, lh 18, ls +0.8, mono | Printed furniture (CAPS), whisper figures |
 | `mobileLedger`/`mobileTag` | 12/500, lh 18, mono | Ledger lines, tags |
 
-THE HARMONIC RAMP (this consumer's law, scoreboard-thesis §3.2): every
-size ∈ {12, 18, 36, 72} — each an exact divisor of the counter — and
-every lineHeight = size + 6.
-| `mobileBody` | 15/400, lh 22 | Prose |
-| `mobileFieldLabel` | 13/600, ls +0.2 | Input labels |
-| `mobileLedger` | 15/600, lh 20, tabular, mono face | In-row numeric facts (set rows, dates, Rx) |
-| `mobileMeta` | 13/400, lh 18, tabular | Caption / meta lines |
-| `mobileTag` | 12/600, ls +0.2 | Chip text |
-| `mobileEyebrow` | 11/700, lh 16, ls +1.6, mono face | Uppercase section + micro labels |
-
-The two-ramp logic (words 11·13·15·18·28, figures 15·28·44·72 — a
-number is always one step louder than the words around it) and the
-self-hosted face pair live in `docs/architecture/logbook-thesis.md`,
-this consumer's design thesis.
+armandotfit's active type ramp is **THE TIMETABLE** (`docs/design/DESIGN.md`
+and `constants/theme.ts`): one typeface (Archivo, with Archivo Condensed at
+88% width on the two 12px label tokens) across nine named sizes
+`{112, 40, 28, 22, 17, 15, 14, 12, 11}`, exact per-token lineHeight and
+tracking, and `tabular-nums` on every figure token (`mobileCounter`,
+`mobileFigure`, `mobileLedger`, `mobileMeta`). The prior harmonic-ramp and
+logbook-thesis tables above are historical shell notes; `constants/theme.ts`
+and `scripts/verify-design.ts` are canonical.
 
 Every figure token carries `fontVariant: ['tabular-nums']` by
 construction — a call site cannot forget it.
 
-**The counter's condensed cut (the sight amendment, 2027-02).**
-Martian Mono's regular cut at 72 is wider than the 350px mobile
-column — the counter rank's tokens (`mobileCounter` and its
-demotions through `Figure`/`StatCard`) ride `TypeFaces.monoCondensed`
-(`'Martian Mono Condensed'`): a SECOND `@font-face` over the SAME
-variable woff2 pinning `font-stretch: 75%` — one download, two cuts.
-Tabular figures hold (a monospace's advance stays uniform at any
-width); the harmonic ramp is untouched; the row/statement/ledger
-ranks stay on the regular cut (`fonts.mono`). Gated by
+**The condensed label cut (THE TIMETABLE).**
+Under THE TIMETABLE, `Archivo` is the sole typeface (`constants/theme.ts`),
+and the two 12px label tokens (`mobileEyebrow`, `mobileFieldLabel`) ride
+`'Archivo Condensed'` — a second `@font-face` over the same variable woff2
+pinning `font-stretch: 88%` (one download, two cuts). Gated by
 `scripts/verify-design.ts`.
 
 Self-hosting recipe (web): font files in `public/fonts/` (woff2 first),
@@ -928,20 +918,16 @@ A consumer needing a desktop admin surface builds it separately and
 does not try to force `MobileSurface` / `MobileHeader` to work at
 desktop breakpoints.
 
-### Consumer note — THE QUIET PAGE composed layer (armandotfit)
+### Consumer note — THE TIMETABLE composed layer (armandotfit)
 
-THE QUIET PAGE (docs/architecture/quiet-page-thesis.md — the active
-design thesis) retuned the shared tokens (five sizes: 48 · 34 · 22 ·
-15 · 12; the `Figure` unit whispers at 12 on every size) and added
-consumer-owned composed primitives the inventory records here:
-
-| Component | Purpose |
-|---|---|
-| `EditionLine` (composed) | The recent-edition row: one session as ONE whisper line (date · day-of-split · window · tonnage), full facts on the accessibility label; `lead` renders the archive's head at figure scale in full ink — hierarchy by scale, not extra elements. Replaced `WorkoutSessionItem`. |
-| `SearchStatement` (composed) | The library's instrument-as-statement: the query rides the statement scale in the display face with an overlaid placeholder node at the same scale (so the hierarchy law measures the page before the first keystroke); ONE hairline beneath — the blank-line counter-field pattern. |
-| `CallBoard` (composed, reworked) | The Floor's docked instrument: the armed set as ONE CENTERED line (the numerals meet at the ×, each side's stepper row under its numeral, the set ordinal + target centered in the kicker, blank-line rule when unset, LOG SET the one verb). Rides the five-size ramp — no ad-hoc sizes. |
-| `NextStation` (composed) | The Floor's way-forward row: the NEXT label in the record-mark read (the next position is the living position — same brandText as the set ordinal), the station's name at row scale in full ink, a chevron, isolated by 24px air above. Apparent without a second verb: no new size, ink, or fill. |
-| `QUIET` (constants/quiet.ts) | The one declaration point for every quiet-page pattern — the air-law numbers (gutter 20 / block 40 / row 16 / halo 24) plus the named style table (statement, fact-with-halo, row, whisper, whisperLine, figure, block, blockFirst). Screens spread these like `theme.typography.*`; the dialect layer presets surfaces, this presets the page law. |
+armandotfit's active design system of record lives in `docs/design/DESIGN.md`
+(`docs/design/design.json`) with canonical tokens in `constants/theme.ts`.
+Retired composed pieces (`SearchStatement`, `ExerciseListItem`, `CallBoard`,
+`constants/quiet.ts`) have been deleted; the current composed layer in
+`components/composed/` includes `BoardShell`, `SessionStrip` (the live
+ticker), `SessionTimetable` (the shared Board and receipt grid), `TheLogger`,
+`StationLines`, `StationSets`, `VerdictRow`, `Floor`, `Receipt`,
+`RegisterLine`, `EditionLine`, and `NextStation`.
 
 ---
 
