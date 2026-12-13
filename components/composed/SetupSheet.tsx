@@ -8,7 +8,14 @@
 // square ruled segment treatment, and inputs use the rule fields.
 
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {
   MobileInput,
   MobilePrimaryButton,
@@ -18,6 +25,8 @@ import { useAppTheme } from '../../context';
 import { theme, PRESS_DIP, PRESS_DIP_PLATE } from '../../constants';
 import {
   COPY_MULTIPLY,
+  MAX_SETUP_LABEL_LENGTH,
+  WorkoutService,
   isLoadBasisLocked,
   normalizeSetupLabel,
   setupKey,
@@ -25,20 +34,188 @@ import {
   type LoadBasis,
   type SetupSummary,
 } from '../../services';
+import { useAuthStore, useIsOnline } from '../../stores';
 import {
   joinFacts,
+  logger,
   roundDisplayWeight,
   toDisplayWeight,
   type WeightUnit,
 } from '../../utils';
+import type {
+  RelabelCounts,
+  TrackedRelabelResult,
+} from '../../utils/supabase/repositories';
+import { SetupSentenceText, type SetupSentencePart } from './SetupRelabelSheet';
 
 const MS_PER_DAY = 86_400_000;
-const MAX_SETUP_LABEL_LENGTH = 48;
+const SHEET_VIEWPORT_RATIO = 0.85;
+const SHEET_CHROME_RESERVE = 120;
+const SHEET_SCROLL_CAP = 560;
+const SHEET_SCROLL_MIN = 160;
 const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const SHORT_MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ] as const;
+
+export const OFFLINE_FIRST_SETUP_MESSAGE =
+  'Offline. Earlier plain lifts stay plain until Settings.';
+
+export interface FirstSetupTransitionGuardArgs {
+  isAuthenticated: boolean;
+  isOnline: boolean;
+  loggedSetsCount: number;
+  setups: ReadonlyArray<SetupSummary>;
+  newSetupLabel: string | null;
+}
+
+export interface FirstSetupRelabelOutcome {
+  choice: 'same_setup' | 'name_old';
+  exerciseName: string;
+  /** The newly created setup applied to today's station. */
+  newSetup: { setupLabel: string; loadBasis: LoadBasis };
+  /** The label written onto earlier plain lifts in history. */
+  relabelTarget: string;
+  result: TrackedRelabelResult;
+}
+
+/** True when a movement's history has zero named setups and at least one plain lift with sets. */
+export function hasPlainOnlyHistory(setups: ReadonlyArray<SetupSummary>): boolean {
+  const namedCount = setups.filter((item) => item.label !== null).length;
+  if (namedCount > 0) return false;
+  const plainSummary = setups.find((item) => item.label === null);
+  return (plainSummary?.instanceCount ?? 0) > 0;
+}
+
+/**
+ * Exact guard for the first-setup transition step (D1):
+ * signed in, online, 0 sets logged on the lift, plain-only history, and a valid new setup name.
+ */
+export function shouldPromptFirstSetupTransition(
+  args: FirstSetupTransitionGuardArgs,
+): boolean {
+  if (!args.isAuthenticated) return false;
+  if (!args.isOnline) return false;
+  if (args.loggedSetsCount > 0) return false;
+  if (normalizeSetupLabel(args.newSetupLabel) === null) return false;
+  return hasPlainOnlyHistory(args.setups);
+}
+
+/** True when the offline honest-line notice should print on Floor instead of the step (D4). */
+export function shouldNotifyOfflineFirstSetup(
+  args: FirstSetupTransitionGuardArgs,
+): boolean {
+  if (!args.isAuthenticated) return false;
+  if (args.isOnline) return false;
+  if (args.loggedSetsCount > 0) return false;
+  if (normalizeSetupLabel(args.newSetupLabel) === null) return false;
+  return hasPlainOnlyHistory(args.setups);
+}
+
+export function formatEarlierLiftsPrompt(liftsWithSets: number): string {
+  return liftsWithSets === 1
+    ? '1 earlier lift has no setup.'
+    : `${liftsWithSets} earlier lifts have no setup.`;
+}
+
+export function formatLastPlainFact(
+  plainSummary: SetupSummary | null,
+  unit: WeightUnit,
+): string | null {
+  if (
+    !plainSummary ||
+    plainSummary.lastWeightKg == null ||
+    plainSummary.lastWeightKg <= 0 ||
+    plainSummary.lastReps <= 0
+  ) {
+    return null;
+  }
+  const weight = roundDisplayWeight(toDisplayWeight(plainSummary.lastWeightKg, unit));
+  const unitSuffix = plainSummary.basis === 'per-side' ? `${unit} per side` : unit;
+  return `Last plain: ${weight}${COPY_MULTIPLY}${plainSummary.lastReps} ${unitSuffix}`;
+}
+
+export function formatSameSetupSubline(newLabel: string): SetupSentencePart[] {
+  return [
+    { kind: 'text', value: 'Earlier plain lifts count as ' },
+    { kind: 'name', value: newLabel },
+    { kind: 'text', value: '. Plan and graph continue.' },
+  ];
+}
+
+export function formatFirstSetupFloorNote(outcome: FirstSetupRelabelOutcome): {
+  parts: SetupSentencePart[];
+  isPartial: boolean;
+  canUndo: boolean;
+} {
+  if (!outcome.result.complete) {
+    const landed = outcome.result.changed.length;
+    const left = outcome.result.failed.length;
+    const parts: SetupSentencePart[] =
+      outcome.choice === 'same_setup'
+        ? [
+            {
+              kind: 'text',
+              value:
+                landed === 1
+                  ? 'Partially moved 1 plain lift to '
+                  : `Partially moved ${landed} plain lifts to `,
+            },
+            { kind: 'name', value: outcome.relabelTarget },
+            { kind: 'text', value: ` (${left} left).` },
+          ]
+        : [
+            {
+              kind: 'text',
+              value:
+                landed === 1
+                  ? 'Partially named 1 earlier lift '
+                  : `Partially named ${landed} earlier lifts `,
+            },
+            { kind: 'name', value: outcome.relabelTarget },
+            { kind: 'text', value: ` (${left} left).` },
+          ];
+    return {
+      parts,
+      isPartial: true,
+      canUndo: landed > 0,
+    };
+  }
+
+  if (outcome.result.total === 0) {
+    return {
+      parts: [{ kind: 'text', value: 'No earlier plain lifts matched. Nothing changed.' }],
+      isPartial: false,
+      canUndo: false,
+    };
+  }
+
+  const count = outcome.result.liftsWithSets;
+  const parts: SetupSentencePart[] =
+    outcome.choice === 'same_setup'
+      ? [
+          {
+            kind: 'text',
+            value: count === 1 ? 'Moved 1 plain lift to ' : `Moved ${count} plain lifts to `,
+          },
+          { kind: 'name', value: outcome.relabelTarget },
+          { kind: 'text', value: '.' },
+        ]
+      : [
+          {
+            kind: 'text',
+            value: count === 1 ? 'Named 1 earlier lift ' : `Named ${count} earlier lifts `,
+          },
+          { kind: 'name', value: outcome.relabelTarget },
+          { kind: 'text', value: '.' },
+        ];
+  return {
+    parts,
+    isPartial: false,
+    canUndo: outcome.result.changed.length > 0,
+  };
+}
 
 export interface SetupSheetProps {
   open: boolean;
@@ -60,8 +237,18 @@ export interface SetupSheetProps {
   nowMs?: number;
   /** Logged set count on the current station (informs D6 new-block note). */
   loggedSetsCount?: number;
+  /** Logged set count across all draft blocks of this movement (defaults to loggedSetsCount). */
+  movementLoggedSetsCount?: number;
+  /** Optional auth override (defaults to useAuthStore authenticated + userId). */
+  isAuthenticated?: boolean;
+  /** Optional connectivity override (defaults to useIsOnline()). */
+  isOnline?: boolean;
   /** Called when the user selects an existing, plain, or newly typed setup. */
   onSelectSetup: (next: { setupLabel: string | null; loadBasis: LoadBasis }) => void;
+  /** Called after SAME SETUP or NAME OLD LIFTS completes a tracked relabel write. */
+  onFirstSetupRelabeled?: (outcome: FirstSetupRelabelOutcome) => void | Promise<void>;
+  /** Called when offline prevents the first-setup transition step on a plain-only lift (D4). */
+  onOfflineFirstSetup?: (next: { setupLabel: string; loadBasis: LoadBasis }) => void;
   /** Called when the user switches load basis (disabled when barbell locked). */
   onChangeLoadBasis: (basis: LoadBasis) => void;
   /** Called when the user edits the station note. */
@@ -110,24 +297,102 @@ export function SetupSheet({
   unit,
   nowMs,
   loggedSetsCount = 0,
+  movementLoggedSetsCount,
+  isAuthenticated,
+  isOnline,
   onSelectSetup,
+  onFirstSetupRelabeled,
+  onOfflineFirstSetup,
   onChangeLoadBasis,
   onChangeNote,
   testID,
 }: SetupSheetProps) {
   const { colors } = useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const storeAuthStatus = useAuthStore((s) => s.status);
+  const storeUserId = useAuthStore((s) => s.userId);
+  const storeOnline = useIsOnline();
+  const authenticated =
+    isAuthenticated ?? (storeAuthStatus === 'authenticated' && Boolean(storeUserId));
+  const online = isOnline ?? storeOnline;
+  const effectiveLoggedSetsCount = movementLoggedSetsCount ?? loggedSetsCount;
+
   const tid = testID ?? 'setup-sheet';
   const [newLabel, setNewLabel] = useState('');
+  const [step, setStep] = useState<'list' | 'earlier_lifts'>('list');
+  const [pendingSetup, setPendingSetup] = useState<{
+    setupLabel: string;
+    loadBasis: LoadBasis;
+  } | null>(null);
+  const [exactCounts, setExactCounts] = useState<RelabelCounts | null>(null);
+  const [nameOldExpanded, setNameOldExpanded] = useState(false);
+  const [oldNameDraft, setOldNameDraft] = useState('');
+  const [busyChoice, setBusyChoice] = useState<'same_setup' | 'name_old' | null>(null);
+  const [stepError, setStepError] = useState<string | null>(null);
+
+  const busy = busyChoice !== null;
+
+  const resetTransitionState = () => {
+    setStep('list');
+    setPendingSetup(null);
+    setExactCounts(null);
+    setNameOldExpanded(false);
+    setOldNameDraft('');
+    setBusyChoice(null);
+    setStepError(null);
+  };
 
   useEffect(() => {
-    if (open) setNewLabel('');
+    if (open) {
+      setNewLabel('');
+      setStep('list');
+      setPendingSetup(null);
+      setExactCounts(null);
+      setNameOldExpanded(false);
+      setOldNameDraft('');
+      setBusyChoice(null);
+      setStepError(null);
+    }
   }, [open, exerciseName]);
+
+  // Fetch exact all-time plain lift count once the transition step enters.
+  // Prints nothing for the count while loading (Pass 13 delta 3).
+  useEffect(() => {
+    if (!open || step !== 'earlier_lifts' || !online) return;
+    let cancelled = false;
+    setExactCounts(null);
+    void WorkoutService.countSetupRows(exerciseName, null)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.success) {
+          setExactCounts(res.data);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          logger.warn('queries', 'countSetupRows for first-setup step failed:', e);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, step, online, exerciseName]);
 
   const referenceNow = nowMs ?? Date.now();
   const basisLocked = isLoadBasisLocked(modality);
   const currentKey = setupKey(exerciseName, currentSetupLabel);
   const hasPlainInHistory = setups.some((item) => item.label === null);
+  const plainSummary = setups.find((item) => item.label === null) ?? null;
   const normalizedDraft = normalizeSetupLabel(newLabel);
+  const normalizedOldName = normalizeSetupLabel(oldNameDraft);
+  const lastPlainFact = formatLastPlainFact(plainSummary, unit);
+  const scrollMaxHeight = Math.max(
+    SHEET_SCROLL_MIN,
+    Math.min(
+      SHEET_SCROLL_CAP,
+      Math.floor(windowHeight * SHEET_VIEWPORT_RATIO) - SHEET_CHROME_RESERVE,
+    ),
+  );
 
   const handleChoose = (label: string | null, basis: LoadBasis) => {
     const resolvedBasis: LoadBasis = basisLocked ? 'total' : basis;
@@ -142,224 +407,501 @@ export function SetupSheet({
     const basis: LoadBasis = basisLocked
       ? 'total'
       : (existing?.basis ?? currentLoadBasis);
-    onSelectSetup({ setupLabel: normalizedDraft, loadBasis: basis });
+
+    const guardArgs: FirstSetupTransitionGuardArgs = {
+      isAuthenticated: authenticated,
+      isOnline: online,
+      loggedSetsCount: effectiveLoggedSetsCount,
+      setups,
+      newSetupLabel: normalizedDraft,
+    };
+
+    if (shouldPromptFirstSetupTransition(guardArgs)) {
+      setPendingSetup({ setupLabel: normalizedDraft, loadBasis: basis });
+      setStep('earlier_lifts');
+      setNameOldExpanded(false);
+      setOldNameDraft('');
+      setStepError(null);
+      setExactCounts(null);
+      setNewLabel('');
+      return;
+    }
+
+    const next = { setupLabel: normalizedDraft, loadBasis: basis };
+    onSelectSetup(next);
+    if (shouldNotifyOfflineFirstSetup(guardArgs)) {
+      onOfflineFirstSetup?.(next);
+    }
     setNewLabel('');
     onOpenChange(false);
+  };
+
+  const handleLeavePlain = () => {
+    if (busy) return;
+    const chosen = pendingSetup;
+    resetTransitionState();
+    if (chosen) {
+      onSelectSetup(chosen);
+    }
+    onOpenChange(false);
+  };
+
+  const handleSheetOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      if (busy) return;
+      if (step === 'earlier_lifts' && pendingSetup !== null) {
+        handleLeavePlain();
+        return;
+      }
+      resetTransitionState();
+    }
+    onOpenChange(nextOpen);
+  };
+
+  const handleSameSetup = async () => {
+    if (!pendingSetup || busy || !online) return;
+    setBusyChoice('same_setup');
+    setStepError(null);
+    try {
+      const res = await WorkoutService.relabelSetupTracked(
+        exerciseName,
+        null,
+        pendingSetup.setupLabel,
+      );
+      if (!res.success) {
+        setStepError('Could not update earlier lifts. Please try again.');
+        return;
+      }
+      const outcome: FirstSetupRelabelOutcome = {
+        choice: 'same_setup',
+        exerciseName,
+        newSetup: pendingSetup,
+        relabelTarget: pendingSetup.setupLabel,
+        result: res.data,
+      };
+      if (onFirstSetupRelabeled) {
+        await onFirstSetupRelabeled(outcome);
+      } else {
+        onSelectSetup(pendingSetup);
+      }
+      resetTransitionState();
+      onOpenChange(false);
+    } catch (e) {
+      logger.warn('mutations', 'first-setup same_setup relabel failed:', e);
+      setStepError('Could not update earlier lifts. Please try again.');
+    } finally {
+      setBusyChoice(null);
+    }
+  };
+
+  const handleSaveOldName = async () => {
+    if (!pendingSetup || !normalizedOldName || busy || !online) return;
+    setBusyChoice('name_old');
+    setStepError(null);
+    try {
+      const res = await WorkoutService.relabelSetupTracked(
+        exerciseName,
+        null,
+        normalizedOldName,
+      );
+      if (!res.success) {
+        setStepError('Could not update earlier lifts. Please try again.');
+        return;
+      }
+      const outcome: FirstSetupRelabelOutcome = {
+        choice: 'name_old',
+        exerciseName,
+        newSetup: pendingSetup,
+        relabelTarget: normalizedOldName,
+        result: res.data,
+      };
+      if (onFirstSetupRelabeled) {
+        await onFirstSetupRelabeled(outcome);
+      } else {
+        onSelectSetup(pendingSetup);
+      }
+      resetTransitionState();
+      onOpenChange(false);
+    } catch (e) {
+      logger.warn('mutations', 'first-setup name_old relabel failed:', e);
+      setStepError('Could not update earlier lifts. Please try again.');
+    } finally {
+      setBusyChoice(null);
+    }
   };
 
   return (
     <MobileSheet
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleSheetOpenChange}
       showHandle={false}
       showCloseButton={false}
       testID={tid}
     >
       <ScrollView
-        style={[styles.plate, { backgroundColor: colors.card }]}
+        style={[styles.plate, { backgroundColor: colors.card, maxHeight: scrollMaxHeight }]}
         contentContainerStyle={styles.plateContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        testID={`${tid}-scroll`}
       >
-        <Text style={[styles.eyebrow, { color: colors.textMuted }]}>SETUP</Text>
-        <Text style={[styles.movementName, { color: colors.text }]}>
-          {exerciseName}
-        </Text>
-        {loggedSetsCount > 0 ? (
-          <Text style={[styles.splitHint, { color: colors.textMuted }]}>
-            Switching setup starts a new station block. Logged sets stay on the current block.
-          </Text>
-        ) : null}
-
-        {/* Existing setups from history + plain choice */}
-        <View style={styles.section}>
-          <Text style={[styles.eyebrow, { color: colors.textMuted }]}>YOUR SETUPS</Text>
-          {setups.map((item, i) => {
-            const isCurrent = item.key === currentKey;
-            const displayName = item.label ?? 'Plain';
-            const weightToken =
-              item.lastWeightKg != null && item.lastReps > 0
-                ? item.lastWeightKg > 0
-                  ? `${roundDisplayWeight(toDisplayWeight(item.lastWeightKg, unit))} ${COPY_MULTIPLY} ${item.lastReps}`
-                  : `${COPY_MULTIPLY} ${item.lastReps}`
-                : null;
-            const metaLine = joinFacts([
-              weightToken,
-              formatVerdictToken(item.lastRating),
-              formatRecencyToken(item.lastAt, referenceNow),
-            ]);
-            return (
-              <Pressable
-                key={item.key}
-                onPress={() => handleChoose(item.label, item.basis)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isCurrent }}
-                accessibilityLabel={`${displayName}${isCurrent ? ', current' : ''}, ${metaLine}`}
-                style={({ pressed }) => [
-                  styles.setupRow,
-                  isCurrent
-                    ? [styles.setupRowCurrent, { borderColor: colors.brand }]
-                    : [styles.setupRowIdle, { borderBottomColor: colors.border }],
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID={`${tid}-option-${i}`}
-              >
-                <View style={styles.setupRowHead}>
-                  <Text
-                    style={[styles.setupRowName, { color: colors.text }]}
-                  >
-                    {displayName}
-                  </Text>
-                  {isCurrent ? (
-                    <Text
-                      style={[styles.currentMark, { color: colors.brandText }]}
-                      testID={`${tid}-current-mark`}
-                    >
-                      CURRENT
-                    </Text>
-                  ) : null}
-                </View>
-                <Text style={[styles.setupRowMeta, { color: colors.textSecondary }]}>
-                  {metaLine}
-                </Text>
-              </Pressable>
-            );
-          })}
-
-          {hasPlainInHistory ? null : (
-            <Pressable
-              onPress={() => handleChoose(null, currentLoadBasis)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: currentSetupLabel === null }}
-              accessibilityLabel={`Plain setup${currentSetupLabel === null ? ', current' : ''}`}
-              style={({ pressed }) => [
-                styles.setupRow,
-                currentSetupLabel === null
-                  ? [styles.setupRowCurrent, { borderColor: colors.brand }]
-                  : [styles.setupRowIdle, { borderBottomColor: colors.border }],
-                pressed ? { opacity: PRESS_DIP } : null,
-              ]}
-              testID={`${tid}-option-plain`}
-            >
-              <View style={styles.setupRowHead}>
-                <Text style={[styles.setupRowName, { color: colors.text }]}>
-                  Plain
-                </Text>
-                {currentSetupLabel === null ? (
-                  <Text
-                    style={[styles.currentMark, { color: colors.brandText }]}
-                    testID={`${tid}-current-mark`}
-                  >
-                    CURRENT
-                  </Text>
-                ) : null}
-              </View>
-              <Text style={[styles.setupRowMeta, { color: colors.textSecondary }]}>
-                No setup label
+        {step === 'earlier_lifts' && pendingSetup !== null ? (
+          <View style={styles.transitionBody} testID={`${tid}-earlier-step`}>
+            <View style={styles.transitionHeader}>
+              <Text style={[styles.eyebrow, { color: colors.textMuted }]}>
+                EARLIER LIFTS
               </Text>
-            </Pressable>
-          )}
-        </View>
+              <Text style={[styles.movementName, { color: colors.text }]}>
+                {exerciseName}
+              </Text>
+            </View>
 
-        {/* New setup input (rule field from run 2; same 48-char cap + normalization) */}
-        <View style={styles.section}>
-          <MobileInput
-            label="New setup"
-            value={newLabel}
-            onChangeText={setNewLabel}
-            onSubmitEditing={handleCreateNew}
-            maxLength={MAX_SETUP_LABEL_LENGTH}
-            placeholder="e.g. dual pulley, rope"
-            testID={`${tid}-new-input`}
-          />
-          <View style={styles.actionGap} />
-          <MobilePrimaryButton
-            onPress={handleCreateNew}
-            disabled={normalizedDraft === null}
-            testID={`${tid}-new-submit`}
-          >
-            USE NEW SETUP
-          </MobilePrimaryButton>
-        </View>
-
-        {/* Load basis switch (D7 — restyled segment control; locked on barbell) */}
-        <View style={styles.section}>
-          <Text style={[styles.eyebrow, { color: colors.textMuted }]}>LOAD BASIS</Text>
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel="Load basis"
-            style={[
-              styles.basisTrack,
-              {
-                borderColor: colors.border,
-                backgroundColor: 'transparent',
-              },
-              basisLocked ? styles.basisDisabled : null,
-            ]}
-            testID={`${tid}-basis-switch`}
-          >
-            {([
-              { value: 'total' as const, label: 'Total' },
-              { value: 'per-side' as const, label: 'Per side' },
-            ]).map((opt, idx) => {
-              const selected = currentLoadBasis === opt.value;
-              const disabled = basisLocked;
-              return (
-                <Pressable
-                  key={opt.value}
-                  disabled={disabled}
-                  onPress={() => {
-                    if (disabled || selected) return;
-                    onChangeLoadBasis(opt.value);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected, disabled }}
-                  accessibilityLabel={
-                    disabled
-                      ? `${opt.label}, locked for barbell`
-                      : `Load basis ${opt.label}${selected ? ', selected' : ''}`
-                  }
-                  style={({ pressed }) => [
-                    styles.basisCell,
-                    {
-                      backgroundColor: selected ? colors.brand : 'transparent',
-                      borderLeftWidth: idx > 0 ? 1 : 0,
-                      borderLeftColor: colors.border,
-                    },
-                    pressed && !disabled ? { opacity: PRESS_DIP_PLATE } : null,
-                  ]}
-                  testID={`${tid}-basis-${opt.value}`}
+            <View style={styles.transitionFacts}>
+              {exactCounts !== null ? (
+                <Text
+                  style={[styles.promptLine, { color: colors.text }]}
+                  testID={`${tid}-earlier-count`}
                 >
-                  <Text
-                    style={[
-                      styles.basisCellText,
-                      { color: selected ? colors.textOnBrand : colors.text },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {opt.label}
+                  {formatEarlierLiftsPrompt(exactCounts.liftsWithSets)}
+                </Text>
+              ) : null}
+              {lastPlainFact !== null ? (
+                <Text
+                  style={[styles.lastPlainLine, { color: colors.textSecondary }]}
+                  testID={`${tid}-earlier-last`}
+                >
+                  {lastPlainFact}
+                </Text>
+              ) : null}
+            </View>
+
+            {!online ? (
+              <Text
+                style={[styles.stepNotice, { color: colors.textSecondary }]}
+                testID={`${tid}-earlier-offline`}
+              >
+                Offline. Reconnect to update earlier lifts.
+              </Text>
+            ) : null}
+
+            {stepError !== null ? (
+              <Text
+                style={[styles.stepError, { color: colors.brandText }]}
+                testID={`${tid}-earlier-error`}
+              >
+                {stepError}
+              </Text>
+            ) : null}
+
+            <View style={styles.choiceList} testID={`${tid}-earlier-choices`}>
+              {/* Option 1: SAME SETUP */}
+              <Pressable
+                onPress={() => void handleSameSetup()}
+                disabled={busy || !online}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy || !online }}
+                accessibilityLabel={`Same setup. Earlier plain lifts count as ${pendingSetup.setupLabel}. Plan and graph continue.`}
+                style={({ pressed }) => [
+                  styles.choiceCard,
+                  { borderColor: colors.border },
+                  busy || !online ? styles.choiceDisabled : null,
+                  pressed && !busy && online ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID={`${tid}-choice-same`}
+              >
+                <Text style={[styles.choiceTitle, { color: colors.text }]}>
+                  {busyChoice === 'same_setup' ? 'SAVING' : 'SAME SETUP'}
+                </Text>
+                <SetupSentenceText
+                  parts={formatSameSetupSubline(pendingSetup.setupLabel)}
+                  style={[styles.choiceSubline, { color: colors.textSecondary }]}
+                  testID={`${tid}-choice-same-subline`}
+                />
+              </Pressable>
+
+              {/* Option 2: NAME OLD LIFTS */}
+              <View style={styles.choiceGroup}>
+                <Pressable
+                  onPress={() => {
+                    if (busy || !online) return;
+                    setNameOldExpanded((prev) => !prev);
+                    setStepError(null);
+                  }}
+                  disabled={busy || !online}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    expanded: nameOldExpanded,
+                    disabled: busy || !online,
+                  }}
+                  accessibilityLabel="Name old lifts. Give the earlier lifts their own name."
+                  style={({ pressed }) => [
+                    styles.choiceCard,
+                    { borderColor: colors.border },
+                    busy || !online ? styles.choiceDisabled : null,
+                    pressed && !busy && online ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID={`${tid}-choice-name-old`}
+                >
+                  <Text style={[styles.choiceTitle, { color: colors.text }]}>
+                    NAME OLD LIFTS
+                  </Text>
+                  <Text style={[styles.choiceSubline, { color: colors.textSecondary }]}>
+                    Give the earlier lifts their own name.
                   </Text>
                 </Pressable>
-              );
-            })}
-          </View>
-          {basisLocked ? (
-            <Text style={[styles.basisLockNote, { color: colors.textMuted }]}>
-              Barbell exercises always log total weight.
-            </Text>
-          ) : null}
-        </View>
 
-        {/* Station note (D10 — rule field from run 2) */}
-        <View style={styles.section}>
-          <MobileInput
-            label="Station note"
-            value={note ?? ''}
-            onChangeText={(text) => onChangeNote(text.length > 0 ? text : null)}
-            placeholder="Seat height, pin hole, cues"
-            testID={`${tid}-note-input`}
-          />
-        </View>
+                {nameOldExpanded ? (
+                  <View
+                    style={[styles.nameOldPanel, { borderColor: colors.border }]}
+                    testID={`${tid}-name-old-panel`}
+                  >
+                    <MobileInput
+                      label="Old setup name"
+                      value={oldNameDraft}
+                      onChangeText={(text) => {
+                        setOldNameDraft(text);
+                        if (stepError) setStepError(null);
+                      }}
+                      onSubmitEditing={() => void handleSaveOldName()}
+                      maxLength={MAX_SETUP_LABEL_LENGTH}
+                      placeholder="e.g. single pulley"
+                      testID={`${tid}-old-name-input`}
+                    />
+                    <MobilePrimaryButton
+                      onPress={() => void handleSaveOldName()}
+                      disabled={!online || busy || normalizedOldName === null}
+                      testID={`${tid}-old-name-submit`}
+                    >
+                      {busyChoice === 'name_old' ? 'SAVING' : 'SAVE OLD NAME'}
+                    </MobilePrimaryButton>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Option 3: LEAVE PLAIN (safe skip, equal weight) */}
+              <Pressable
+                onPress={handleLeavePlain}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                accessibilityLabel="Leave plain"
+                style={({ pressed }) => [
+                  styles.choiceCard,
+                  { borderColor: colors.border },
+                  busy ? styles.choiceDisabled : null,
+                  pressed && !busy ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID={`${tid}-choice-leave-plain`}
+              >
+                <Text style={[styles.choiceTitle, { color: colors.text }]}>
+                  LEAVE PLAIN
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <>
+            <Text style={[styles.eyebrow, { color: colors.textMuted }]}>SETUP</Text>
+            <Text style={[styles.movementName, { color: colors.text }]}>
+              {exerciseName}
+            </Text>
+            {loggedSetsCount > 0 ? (
+              <Text style={[styles.splitHint, { color: colors.textMuted }]}>
+                Switching setup starts a new station block. Logged sets stay on the current block.
+              </Text>
+            ) : null}
+
+            {/* Existing setups from history + plain choice */}
+            <View style={styles.section}>
+              <Text style={[styles.eyebrow, { color: colors.textMuted }]}>YOUR SETUPS</Text>
+              {setups.map((item, i) => {
+                const isCurrent = item.key === currentKey;
+                const displayName = item.label ?? 'Plain';
+                const weightToken =
+                  item.lastWeightKg != null && item.lastReps > 0
+                    ? item.lastWeightKg > 0
+                      ? `${roundDisplayWeight(toDisplayWeight(item.lastWeightKg, unit))} ${COPY_MULTIPLY} ${item.lastReps}`
+                      : `${COPY_MULTIPLY} ${item.lastReps}`
+                    : null;
+                const metaLine = joinFacts([
+                  weightToken,
+                  formatVerdictToken(item.lastRating),
+                  formatRecencyToken(item.lastAt, referenceNow),
+                ]);
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => handleChoose(item.label, item.basis)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isCurrent }}
+                    accessibilityLabel={`${displayName}${isCurrent ? ', current' : ''}, ${metaLine}`}
+                    style={({ pressed }) => [
+                      styles.setupRow,
+                      isCurrent
+                        ? [styles.setupRowCurrent, { borderColor: colors.brand }]
+                        : [styles.setupRowIdle, { borderBottomColor: colors.border }],
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID={`${tid}-option-${i}`}
+                  >
+                    <View style={styles.setupRowHead}>
+                      <Text
+                        style={[styles.setupRowName, { color: colors.text }]}
+                      >
+                        {displayName}
+                      </Text>
+                      {isCurrent ? (
+                        <Text
+                          style={[styles.currentMark, { color: colors.brandText }]}
+                          testID={`${tid}-current-mark`}
+                        >
+                          CURRENT
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={[styles.setupRowMeta, { color: colors.textSecondary }]}>
+                      {metaLine}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+
+              {hasPlainInHistory ? null : (
+                <Pressable
+                  onPress={() => handleChoose(null, currentLoadBasis)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: currentSetupLabel === null }}
+                  accessibilityLabel={`Plain setup${currentSetupLabel === null ? ', current' : ''}`}
+                  style={({ pressed }) => [
+                    styles.setupRow,
+                    currentSetupLabel === null
+                      ? [styles.setupRowCurrent, { borderColor: colors.brand }]
+                      : [styles.setupRowIdle, { borderBottomColor: colors.border }],
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID={`${tid}-option-plain`}
+                >
+                  <View style={styles.setupRowHead}>
+                    <Text style={[styles.setupRowName, { color: colors.text }]}>
+                      Plain
+                    </Text>
+                    {currentSetupLabel === null ? (
+                      <Text
+                        style={[styles.currentMark, { color: colors.brandText }]}
+                        testID={`${tid}-current-mark`}
+                      >
+                        CURRENT
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={[styles.setupRowMeta, { color: colors.textSecondary }]}>
+                    No setup label
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+
+            {/* New setup input (rule field from run 2; same 48-char cap + normalization) */}
+            <View style={styles.section}>
+              <MobileInput
+                label="New setup"
+                value={newLabel}
+                onChangeText={setNewLabel}
+                onSubmitEditing={handleCreateNew}
+                maxLength={MAX_SETUP_LABEL_LENGTH}
+                placeholder="e.g. dual pulley, rope"
+                testID={`${tid}-new-input`}
+              />
+              <View style={styles.actionGap} />
+              <MobilePrimaryButton
+                onPress={handleCreateNew}
+                disabled={normalizedDraft === null}
+                testID={`${tid}-new-submit`}
+              >
+                USE NEW SETUP
+              </MobilePrimaryButton>
+            </View>
+
+            {/* Load basis switch (D7 — restyled segment control; locked on barbell) */}
+            <View style={styles.section}>
+              <Text style={[styles.eyebrow, { color: colors.textMuted }]}>LOAD BASIS</Text>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Load basis"
+                style={[
+                  styles.basisTrack,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: 'transparent',
+                  },
+                  basisLocked ? styles.basisDisabled : null,
+                ]}
+                testID={`${tid}-basis-switch`}
+              >
+                {([
+                  { value: 'total' as const, label: 'Total' },
+                  { value: 'per-side' as const, label: 'Per side' },
+                ]).map((opt, idx) => {
+                  const selected = currentLoadBasis === opt.value;
+                  const disabled = basisLocked;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      disabled={disabled}
+                      onPress={() => {
+                        if (disabled || selected) return;
+                        onChangeLoadBasis(opt.value);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected, disabled }}
+                      accessibilityLabel={
+                        disabled
+                          ? `${opt.label}, locked for barbell`
+                          : `Load basis ${opt.label}${selected ? ', selected' : ''}`
+                      }
+                      style={({ pressed }) => [
+                        styles.basisCell,
+                        {
+                          backgroundColor: selected ? colors.brand : 'transparent',
+                          borderLeftWidth: idx > 0 ? 1 : 0,
+                          borderLeftColor: colors.border,
+                        },
+                        pressed && !disabled ? { opacity: PRESS_DIP_PLATE } : null,
+                      ]}
+                      testID={`${tid}-basis-${opt.value}`}
+                    >
+                      <Text
+                        style={[
+                          styles.basisCellText,
+                          { color: selected ? colors.textOnBrand : colors.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {basisLocked ? (
+                <Text style={[styles.basisLockNote, { color: colors.textMuted }]}>
+                  Barbell exercises always log total weight.
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Station note (D10 — rule field from run 2) */}
+            <View style={styles.section}>
+              <MobileInput
+                label="Station note"
+                value={note ?? ''}
+                onChangeText={(text) => onChangeNote(text.length > 0 ? text : null)}
+                placeholder="Seat height, pin hole, cues"
+                testID={`${tid}-note-input`}
+              />
+            </View>
+          </>
+        )}
       </ScrollView>
     </MobileSheet>
   );
@@ -367,7 +909,7 @@ export function SetupSheet({
 
 const styles = StyleSheet.create({
   plate: {
-    maxHeight: 560,
+    flexShrink: 1,
   },
   plateContent: {
     paddingHorizontal: 20,
@@ -447,6 +989,61 @@ const styles = StyleSheet.create({
   },
   basisLockNote: {
     ...theme.typography.mobileLedger,
+  },
+  transitionBody: {
+    gap: 16,
+  },
+  transitionHeader: {
+    gap: 4,
+  },
+  transitionFacts: {
+    gap: 4,
+  },
+  promptLine: {
+    ...theme.typography.mobileBody,
+  },
+  lastPlainLine: {
+    ...theme.typography.mobileMeta,
+    fontVariant: ['tabular-nums'],
+  },
+  stepNotice: {
+    ...theme.typography.mobileMeta,
+  },
+  stepError: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+  },
+  choiceList: {
+    gap: 12,
+  },
+  choiceGroup: {
+    gap: 10,
+  },
+  choiceCard: {
+    minHeight: 56,
+    borderWidth: 1,
+    borderRadius: theme.shapes.control,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: 'transparent',
+  },
+  choiceDisabled: {
+    opacity: 0.45,
+  },
+  choiceTitle: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  choiceSubline: {
+    ...theme.typography.mobileMeta,
+  },
+  nameOldPanel: {
+    borderWidth: 1,
+    borderRadius: theme.shapes.control,
+    padding: 12,
+    gap: 12,
   },
 });
 

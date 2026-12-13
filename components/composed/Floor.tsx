@@ -38,21 +38,34 @@ import {
   type NativeScrollEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Plus } from '@tamagui/lucide-icons-2';
 import {
   MobilePrimaryButton,
   MobileDialog,
 } from '../MobilePremium';
 import { useToast, useAppTheme } from '../../context';
+import { queryKeys } from '../../lib/react-query';
 import {
   navigateToExerciseDatabase,
   navigateToWorkoutDetail,
   replaceWithHome,
 } from '../../navigation';
 import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit } from '../../hooks';
-import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts } from '../../utils';
-import { useWorkoutStore, useIsOnline, useDeloadStore, useSplitPreferenceStore, useProgramOverrideStore } from '../../stores';
+import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts, logger } from '../../utils';
 import {
+  useAuthStore,
+  useWorkoutStore,
+  useIsOnline,
+  useDeloadStore,
+  useSplitPreferenceStore,
+  useProgramOverrideStore,
+  syncHoldersWithRelabel,
+  restoreMovedHolders,
+  type MovedHolders,
+} from '../../stores';
+import {
+  WorkoutService,
   sessionSaveQueue,
   resolveLiveSlots,
   programWindows,
@@ -103,7 +116,13 @@ import {
   type SessionTimetableRow,
 } from './SessionTimetable';
 import { VerdictRow } from './VerdictRow';
-import { SetupSheet } from './SetupSheet';
+import {
+  SetupSheet,
+  OFFLINE_FIRST_SETUP_MESSAGE,
+  formatFirstSetupFloorNote,
+  type FirstSetupRelabelOutcome,
+} from './SetupSheet';
+import { SetupSentenceText, formatUndoSuccessText } from './SetupRelabelSheet';
 import { InkRail, SwapGlyph } from './InkRail';
 import { NextStation } from './NextStation';
 
@@ -112,6 +131,24 @@ interface Armed {
   weight: number | null;
   reps: number | null;
 }
+
+type FloorContinuityNote =
+  | {
+      kind: 'relabeled';
+      stationLocalId: string;
+      outcome: FirstSetupRelabelOutcome;
+      movedHolders: MovedHolders | null;
+    }
+  | {
+      kind: 'restored';
+      stationLocalId: string;
+      message: string;
+    }
+  | {
+      kind: 'offline';
+      stationLocalId: string;
+      message: string;
+    };
 
 /** Split a session board row into its movement name and optional setup sublabel. */
 export function floorBoardRowParts(
@@ -346,7 +383,14 @@ export function Floor() {
     Record<string, Armed>
   >({});
   const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [continuityNote, setContinuityNote] = useState<FloorContinuityNote | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
 
+  const queryClient = useQueryClient();
+  const authStatus = useAuthStore((s) => s.status);
+  const authUserId = useAuthStore((s) => s.userId);
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(authUserId);
   const logMutation = useLogWorkout();
   const isSaving = storeSaving || logMutation.isPending;
   const isOnline = useIsOnline();
@@ -719,11 +763,127 @@ export function Floor() {
         delete copy[exercise.localId];
         return copy;
       });
+      setContinuityNote((prev) =>
+        prev && prev.stationLocalId === exercise.localId ? null : prev,
+      );
+      setUndoError(null);
       return;
     }
 
     insertSetupBlockAfter(exercise.localId, next);
     setStationIndex(index + 1);
+  };
+
+  const movementLoggedSetsCount = useMemo(() => {
+    if (!exercise) return 0;
+    const target = exercise.exerciseName.trim().toLowerCase();
+    return exercises.reduce(
+      (sum, item) =>
+        item.exerciseName.trim().toLowerCase() === target
+          ? sum + item.sets.length
+          : sum,
+      0,
+    );
+  }, [exercises, exercise]);
+
+  const activeContinuityNote =
+    continuityNote && exercise && continuityNote.stationLocalId === exercise.localId
+      ? continuityNote
+      : null;
+
+  // First-setup transition (Run D / D5): apply today's new setup first,
+  // sync any remaining plain holders (other draft blocks, pins, queued
+  // saves) via Run A's helper, show the inline Floor note with UNDO, and
+  // re-read history so plan and Last time reflect the relabel immediately.
+  const handleFirstSetupRelabeled = async (outcome: FirstSetupRelabelOutcome) => {
+    if (!exercise) return;
+    const stationLocalId = exercise.localId;
+    setDraftExerciseSetup(stationLocalId, outcome.newSetup);
+    setArmedByExercise((prev) => {
+      if (!(stationLocalId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[stationLocalId];
+      return copy;
+    });
+
+    const movedHolders: MovedHolders | null =
+      outcome.result.changed.length > 0
+        ? syncHoldersWithRelabel(
+            outcome.exerciseName,
+            null,
+            outcome.relabelTarget,
+          )
+        : null;
+
+    setContinuityNote({
+      kind: 'relabeled',
+      stationLocalId,
+      outcome,
+      movedHolders,
+    });
+    setUndoError(null);
+    setUndoBusy(false);
+
+    await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+  };
+
+  const handleOfflineFirstSetup = () => {
+    if (!exercise) return;
+    setContinuityNote({
+      kind: 'offline',
+      stationLocalId: exercise.localId,
+      message: OFFLINE_FIRST_SETUP_MESSAGE,
+    });
+    setUndoError(null);
+    setUndoBusy(false);
+  };
+
+  const handleUndoFirstSetupRelabel = async () => {
+    if (
+      !activeContinuityNote ||
+      activeContinuityNote.kind !== 'relabeled' ||
+      undoBusy ||
+      !isOnline ||
+      activeContinuityNote.outcome.result.changed.length === 0
+    ) {
+      return;
+    }
+    const { outcome, movedHolders, stationLocalId } = activeContinuityNote;
+    setUndoBusy(true);
+    setUndoError(null);
+    try {
+      const res = await WorkoutService.restoreSetupLabels(outcome.result.changed);
+      if (!res.success) {
+        setUndoError('Could not undo. Please try again.');
+        return;
+      }
+      if (movedHolders) {
+        restoreMovedHolders(movedHolders, null);
+      }
+      if (exercise && exercise.localId === stationLocalId && exercise.sets.length === 0) {
+        setArmedByExercise((prev) => {
+          if (!(stationLocalId in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[stationLocalId];
+          return copy;
+        });
+      }
+      const displayCount =
+        outcome.result.complete && res.data === outcome.result.changed.length
+          ? outcome.result.liftsWithSets
+          : res.data;
+      setContinuityNote({
+        kind: 'restored',
+        stationLocalId,
+        message: formatUndoSuccessText(displayCount),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    } catch (e) {
+      logger.warn('mutations', 'restore first-setup relabel failed:', e);
+      setUndoError('Could not undo. Please try again.');
+    } finally {
+      setUndoBusy(false);
+    }
   };
 
   // Switching load basis (D7): convert the armed weight between pair total
@@ -1282,6 +1442,84 @@ export function Floor() {
                 />
               ) : null}
 
+              {/* First-setup transition feedback — one quiet note with inline
+                  UNDO after SAME SETUP / NAME OLD LIFTS, or the offline honest
+                  line (Run D). Renders nothing on the idle Floor. */}
+              {activeContinuityNote ? (() => {
+                if (activeContinuityNote.kind !== 'relabeled') {
+                  return (
+                    <View
+                      style={styles.continuityNoteWrap}
+                      testID="stage-setup-continuity-note"
+                    >
+                      <Text
+                        style={[
+                          styles.continuityNoteText,
+                          { color: colors.textSecondary },
+                        ]}
+                        testID="stage-setup-continuity-note-text"
+                      >
+                        {activeContinuityNote.message}
+                      </Text>
+                    </View>
+                  );
+                }
+                const formatted = formatFirstSetupFloorNote(activeContinuityNote.outcome);
+                const undoDisabled = undoBusy || !isOnline;
+                return (
+                  <View
+                    style={styles.continuityNoteWrap}
+                    testID="stage-setup-continuity-note"
+                  >
+                    <View style={styles.continuityNoteRow}>
+                      <SetupSentenceText
+                        parts={formatted.parts}
+                        style={[
+                          styles.continuityNoteText,
+                          {
+                            color: formatted.isPartial
+                              ? colors.brandText
+                              : colors.textSecondary,
+                          },
+                        ]}
+                        testID="stage-setup-continuity-note-text"
+                      />
+                      {formatted.canUndo ? (
+                        <Pressable
+                          onPress={() => void handleUndoFirstSetupRelabel()}
+                          disabled={undoDisabled}
+                          accessibilityRole="button"
+                          accessibilityLabel="Undo setup change"
+                          accessibilityState={{ disabled: undoDisabled }}
+                          style={({ pressed }) => [
+                            styles.continuityUndoButton,
+                            pressed && !undoDisabled ? { opacity: PRESS_DIP } : null,
+                          ]}
+                          testID="stage-setup-continuity-undo"
+                        >
+                          <Text
+                            style={[
+                              styles.continuityUndoWord,
+                              { color: undoDisabled ? colors.textMuted : colors.text },
+                            ]}
+                          >
+                            {undoBusy ? 'UNDOING' : 'UNDO'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {undoError ? (
+                      <Text
+                        style={[styles.continuityUndoError, { color: colors.brandText }]}
+                        testID="stage-setup-continuity-undo-error"
+                      >
+                        {undoError}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })() : null}
+
               {/* THE FORM CHECK — the mid-workout reference: the
                   station's plate (monochrome, collapsed strip, tap to
                   open the full engraving) + its cues truncated at
@@ -1744,7 +1982,12 @@ export function Floor() {
             setups={movementSetups}
             unit={unit}
             loggedSetsCount={exercise.sets.length}
+            movementLoggedSetsCount={movementLoggedSetsCount}
+            isAuthenticated={isAuthenticated}
+            isOnline={isOnline}
             onSelectSetup={handleSelectSetup}
+            onFirstSetupRelabeled={handleFirstSetupRelabeled}
+            onOfflineFirstSetup={handleOfflineFirstSetup}
             onChangeLoadBasis={handleChangeLoadBasis}
             onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
             testID="stage-setup-sheet"
@@ -2046,6 +2289,34 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     flexGrow: 0,
     flexShrink: 0,
+  },
+  // ── FIRST-SETUP TRANSITION NOTE (Run D) ──────────────────────────
+  continuityNoteWrap: {
+    marginTop: 8,
+    gap: 4,
+  },
+  continuityNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  continuityNoteText: {
+    ...theme.typography.mobileMeta,
+    flex: 1,
+  },
+  continuityUndoButton: {
+    height: 44,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+  },
+  continuityUndoWord: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  continuityUndoError: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
   },
 });
 
