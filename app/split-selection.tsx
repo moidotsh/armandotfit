@@ -102,10 +102,19 @@ export interface SplitSelectionScreenProps {
   getNow?: () => Date;
 }
 
+function sameCalendarDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
 export default function SplitSelectionScreen({ getNow }: SplitSelectionScreenProps = {}) {
   const { colors } = useAppTheme();
   const startSession = useWorkoutStore((s) => s.startSession);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
+  const activeDraft = useWorkoutStore((s) => s.draft);
 
   // THE GUEST GATE — the app browses open, but a session belongs to a
   // lifter: guests arriving at the funnel land on the gate (register
@@ -301,15 +310,38 @@ export default function SplitSelectionScreen({ getNow }: SplitSelectionScreenPro
     launchSession(chosenDate, startInstant);
   };
 
+  // While a session is active and filed for a different calendar day than
+  // the real clock (e.g. after-midnight "Yesterday"), the header reads the
+  // day and window from `draft.date` instead of today's calendar slot.
+  const activeDraftDate = useMemo(() => {
+    if (!hydrated || !isSessionActive || !activeDraft?.date) return null;
+    const parsed = new Date(activeDraft.date);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }, [hydrated, isSessionActive, activeDraft?.date]);
+  const useActiveDraftDay =
+    activeDraftDate != null &&
+    now != null &&
+    !sameCalendarDay(activeDraftDate, now);
+
   // THE STATEMENT — restating with every pick: the picked day's title.
-  const statement = selectedSlot?.isRestDay
+  const showRestHeader = Boolean(selectedSlot?.isRestDay) && !useActiveDraftDay;
+  const statement = showRestHeader
     ? 'Rest day'
     : liveDayTitle(pickProgram, draftDay, edition) || `Day ${draftDay}`;
   // Fact line beneath the title: muscles · date · window (two-window only);
   // on a rest pick, the date alone. Wraps freely rather than truncating.
-  const pickedDateLabel = selectedSlot ? formatLongDate(selectedSlot.date) : null;
-  const windowWord = isTwoWindow ? (session === 'am' ? 'Morning' : 'Evening') : null;
-  const factJoined = selectedSlot?.isRestDay
+  const headerDate = useActiveDraftDay ? activeDraftDate : (selectedSlot?.date ?? null);
+  const pickedDateLabel = headerDate ? formatLongDate(headerDate) : null;
+  const windowWord = isTwoWindow
+    ? useActiveDraftDay
+      ? activeDraftDate.getHours() < 12
+        ? 'Morning'
+        : 'Evening'
+      : session === 'am'
+        ? 'Morning'
+        : 'Evening'
+    : null;
+  const factJoined = showRestHeader
     ? pickedDateLabel
     : joinFacts([...targets, pickedDateLabel, windowWord]);
   const fact = factJoined && factJoined.length > 0 ? factJoined : null;
