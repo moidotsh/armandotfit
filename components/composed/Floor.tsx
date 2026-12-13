@@ -799,29 +799,11 @@ export function Floor() {
 
       if (isCurrent) {
         const nextNum = done + 1;
-        const livePrimary = exBodyweight
-          ? armed.reps != null
-            ? `${COPY_MULTIPLY} ${armed.reps}`
-            : exTargetRange
-              ? `${COPY_MULTIPLY} ${exTargetRange}`
-              : `Set ${nextNum}`
-          : armed.weight != null
-            ? String(armed.weight)
-            : exTargetRange
-              ? `${COPY_MULTIPLY} ${exTargetRange}`
-              : `Set ${nextNum}`;
-        const liveSecondary = exBodyweight
-          ? armed.reps != null
-            ? 'reps'
-            : 'next'
-          : armed.weight != null && armed.reps != null
-            ? `${COPY_MULTIPLY} ${armed.reps}`
-            : 'next';
         cells.push({
           key: `${ex.localId}-live`,
           state: 'live',
-          primary: livePrimary,
-          secondary: liveSecondary,
+          primary: exTargetRange ? `${COPY_MULTIPLY} ${exTargetRange}` : '',
+          secondary: `Set ${nextNum}`,
         });
       }
 
@@ -860,7 +842,7 @@ export function Floor() {
 
     const maxCols = rows.reduce((max, r) => Math.max(max, r.cells.length), 0);
     return { rows, maxCols, logged, planned, prs };
-  }, [exercises, index, setupRecords, unit, armed.weight, armed.reps, targetRangeText]);
+  }, [exercises, index, setupRecords, unit, targetRangeText]);
 
   // The rest line — the clock's read side; runs the default interval
   // and accepts ±15 s adjustments from the rest band.

@@ -95,6 +95,45 @@ export interface ReceiptDerivedBlock {
   sets: ReceiptDerivedSet[];
 }
 
+const RECEIPT_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+const RECEIPT_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+function formatReceiptDate(startedAt: string): string {
+  const d = new Date(startedAt);
+  return `${RECEIPT_WEEKDAYS[d.getDay()]} ${d.getDate()} ${RECEIPT_MONTHS[d.getMonth()]}`;
+}
+
+function formatReceiptEra(era: string): string | null {
+  if (!era) return null;
+  if ((era[0] === 'V' || era[0] === 'v') && era.length > 1) {
+    const n = Number(era.slice(1));
+    if (Number.isInteger(n) && n > 0) return `Version ${n}`;
+  }
+  return era;
+}
+
 /** Caption printed under a receipt block's set figures. */
 export function formatBasisCaption(basis: LoadBasis, unit: WeightUnit): string {
   const u = weightUnitLabel(unit);
@@ -536,14 +575,12 @@ export function Receipt({ id }: ReceiptProps) {
               </Text>
               <Text style={[styles.factLine, { color: colors.textSecondary }]}>
                 {joinFacts([
-                  new Date(session.startedAt).toLocaleDateString(undefined, {
-                    weekday: 'short',
-                    month: 'short',
-                    day: 'numeric',
-                  }),
-                  eraFor(new Date(session.startedAt).toISOString().slice(0, 10)) || null,
-                  session.splitDay != null ? `D${session.splitDay}` : 'ad-hoc',
-                  windowLabel,
+                  formatReceiptDate(session.startedAt),
+                  formatReceiptEra(
+                    eraFor(new Date(session.startedAt).toISOString().slice(0, 10)),
+                  ),
+                  session.splitDay != null ? `Day ${session.splitDay}` : 'ad-hoc',
+                  windowLabel === 'AM' ? 'Morning' : windowLabel === 'PM' ? 'Evening' : null,
                   `${session.exercises.length} ${session.exercises.length === 1 ? 'station' : 'stations'}`,
                   `${totalSets} ${totalSets === 1 ? 'set' : 'sets'}`,
                   session.cardio.length > 0 ? `${session.cardio.length} cardio` : null,

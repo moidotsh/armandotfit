@@ -91,11 +91,11 @@ describe('useHydrated and cold-load hydration across clocks & params', () => {
         <HomeScreen />
       </Providers>,
     );
-    // SSR must not bake a weekday or EVENING into dist/index.html.
-    expect(ssrHtml).not.toContain('SATURDAY');
-    expect(ssrHtml).not.toContain('EVENING');
-    expect(ssrHtml).toContain('MORNING');
-    expect(ssrHtml).toContain('DAY 1');
+    // SSR must not bake a weekday or Evening into dist/index.html.
+    expect(ssrHtml).not.toContain('Saturday');
+    expect(ssrHtml).not.toContain('Evening');
+    expect(ssrHtml).toContain('Morning');
+    expect(ssrHtml).toContain('Day');
 
     // Client cold load: Tuesday 18:30 local
     vi.setSystemTime(new Date(2026, 11, 15, 18, 30, 0));
@@ -114,9 +114,9 @@ describe('useHydrated and cold-load hydration across clocks & params', () => {
 
     expect(errors).toEqual([]);
     // Post-hydration live Home reflects Tuesday evening and Day 1 PM stations.
-    expect(container.textContent).toContain('TUESDAY');
-    expect(container.textContent).toContain('EVENING');
-    expect(container.textContent).toContain('DAY 1');
+    expect(container.textContent).toContain('Tuesday 15 December');
+    expect(container.textContent).toContain('Evening');
+    expect(container.textContent).toContain('Day');
 
     await act(async () => {
       root?.unmount();
@@ -147,8 +147,8 @@ describe('useHydrated and cold-load hydration across clocks & params', () => {
     });
 
     expect(errors).toEqual([]);
-    expect(container.textContent).toContain('WEDNESDAY');
-    expect(container.textContent).toContain('MORNING');
+    expect(container.textContent).toContain('Wednesday 16 December');
+    expect(container.textContent).toContain('Morning');
 
     await act(async () => {
       root?.unmount();

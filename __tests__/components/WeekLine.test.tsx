@@ -90,7 +90,7 @@ describe('buildWeekLineDays — the derivation', () => {
 });
 
 describe('WeekLine — the render', () => {
-  it('renders seven rail chars and seven count cells under one button', () => {
+  it('renders seven day columns and seven weekday letters under one button', () => {
     const { container } = render(
       <Wrap>
         <WeekLine sessions={sessions} onPress={() => {}} now={NOW} testID="home-week" />
@@ -100,23 +100,28 @@ describe('WeekLine — the render', () => {
     expect(button).not.toBeNull();
     const cells = container.querySelectorAll('[testid^="home-week-day-"]');
     expect(cells.length).toBe(7);
-    // Rail + counts = 14 text nodes across the two rows.
-    expect(button!.querySelectorAll('text').length).toBe(14);
+    const letters = Array.from(button!.querySelectorAll('text')).map((n) => n.textContent);
+    expect(letters).toEqual(['S', 'M', 'T', 'W', 'T', 'F', 'S']);
   });
 
-  it('future cells print nothing; past rest days print the dot; today prints its count', () => {
+  it('draws one bar per session, a hairline tick on zero-session days, and brand red on today', () => {
     const { container } = render(
       <Wrap>
         <WeekLine sessions={sessions} onPress={() => {}} now={NOW} testID="home-week" />
       </Wrap>,
     );
-    const text = (key: string) =>
-      container.querySelector(`[testid="home-week-day-${key}"]`)?.textContent ?? null;
-    expect(text('2026-10-15')).toBe('');
-    expect(text('2026-10-17')).toBe('');
-    expect(text('2026-10-11')).toBe('·');
-    expect(text('2026-10-14')).toBe('2');
-    expect(text('2026-10-13')).toBe('1');
+    // Today (Wed 10-14) had 2 sessions -> 2 bars, no tick.
+    expect(container.querySelectorAll('[testid^="home-week-bar-2026-10-14-"]').length).toBe(2);
+    expect(container.querySelector('[testid="home-week-tick-2026-10-14"]')).toBeNull();
+    // Yesterday (Tue 10-13) had 1 session -> 1 bar, no tick.
+    expect(container.querySelectorAll('[testid^="home-week-bar-2026-10-13-"]').length).toBe(1);
+    expect(container.querySelector('[testid="home-week-tick-2026-10-13"]')).toBeNull();
+    // Sunday (10-11, past rest) and future days (10-15, 10-17) -> 0 bars, 1 tick each.
+    expect(container.querySelectorAll('[testid^="home-week-bar-2026-10-11-"]').length).toBe(0);
+    expect(container.querySelector('[testid="home-week-tick-2026-10-11"]')).not.toBeNull();
+    expect(container.querySelectorAll('[testid^="home-week-bar-2026-10-15-"]').length).toBe(0);
+    expect(container.querySelector('[testid="home-week-tick-2026-10-15"]')).not.toBeNull();
+    expect(container.querySelector('[testid="home-week-tick-2026-10-17"]')).not.toBeNull();
   });
 
   it('one press opens THE LEDGER', () => {

@@ -5,7 +5,11 @@
 // additively without doubling.
 
 import { describe, expect, it } from 'vitest';
-import { deriveEditionTonnageKg } from '../../components/composed/EditionLine';
+import {
+  deriveEditionTonnageKg,
+  formatEditionDate,
+  formatEditionFigure,
+} from '../../components/composed/EditionLine';
 
 describe('deriveEditionTonnageKg', () => {
   it('sums total and per-side blocks using each block’s own load basis', () => {
@@ -84,5 +88,34 @@ describe('deriveEditionTonnageKg', () => {
         '2026-12-10T10:00:00Z',
       ),
     ).toBe(0);
+  });
+});
+
+describe('formatEditionDate', () => {
+  const now = new Date(2026, 11, 12, 10, 0, 0); // Sat 12 Dec 2026
+
+  it('returns Today for the same calendar day', () => {
+    expect(formatEditionDate(new Date(2026, 11, 12, 7, 30, 0).toISOString(), now)).toBe('Today');
+  });
+
+  it('returns Yesterday for the previous calendar day', () => {
+    expect(formatEditionDate(new Date(2026, 11, 11, 18, 0, 0).toISOString(), now)).toBe('Yesterday');
+  });
+
+  it('returns short weekday, day, and short month for earlier dates', () => {
+    expect(formatEditionDate(new Date(2026, 11, 10, 9, 0, 0).toISOString(), now)).toBe('Thu 10 Dec');
+  });
+});
+
+describe('formatEditionFigure', () => {
+  it('formats tonnage with its unit and word', () => {
+    expect(formatEditionFigure(8473.1, 14, 'lb')).toBe('18,680 lb moved');
+    expect(formatEditionFigure(1340, 6, 'kg')).toBe('1,340 kg moved');
+  });
+
+  it('falls back to set count when tonnage is zero', () => {
+    expect(formatEditionFigure(0, 14, 'lb')).toBe('14 sets');
+    expect(formatEditionFigure(0, 1, 'kg')).toBe('1 set');
+    expect(formatEditionFigure(0, 0, 'kg')).toBeNull();
   });
 });

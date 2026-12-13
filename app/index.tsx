@@ -1,35 +1,38 @@
 // app/index.tsx
-// Home — THE INTERVAL's front (docs/architecture/
-// interval-thesis.md §8). Question: "what am I walking into today?"
-// The day's title is the statement (the page carries no name of its
-// own); **THE PRESCRIPTION** — the day's plan as ruled rows (name
-// left · air · the full expectation right: prefill weight × rep
-// range; a lift with no load history carries the range alone,
-// muted), under the screen's one 2px rule, with the session's size
-// stated above it (stations · sets) — shows the session's numbers
-// before you start it. The window whisper is FURNITURE — printed
-// caps in muted ink (red never rides furniture; interval-thesis
-// §2). START (or RESUME) is the one verb (ink). **THE WEEK LINE**
-// answers the browser's second question ("how's the week going?")
-// without a tap — the current week as printed figures, today in
-// red, one tap through to THE LEDGER. Jump rows keep their one fact
-// each (the streak lives on the Progress row); recent sessions
-// close the page as Martian lines. While a session runs, BoardShell
-// pins the ticker under the folio.
+// Home — THE TIMETABLE's hub (owner-sanctioned 2026-12-12).
+// Question: "what am I walking into today?"
+//
+// The day's title leads in mobileHero (40/700, wrapping, balanced on
+// web) with the day number at 96/700 and "Day" in label caps at its
+// right; no caps whisper sits above it. One line below states the
+// weekday, date, and window in plain words ("Saturday 12 December ·
+// Morning"), followed by the long-gap note when relevant.
+//
+// "Today's plan" pairs with the session size above a 2px ink rule and
+// 56px ruled station rows (wrapping name, plain-word change from
+// prescribeSlot or "No history yet", right-aligned tabular figure).
+// The ink plate reads "Start session" or "Resume session". "This week"
+// pairs with the session count over a 7-column 44px bar chart
+// (WeekLine, one bar per session, today in brand red). Three 56px
+// ruled jump rows lead to Program, Library, and Progress, closed by
+// "Recent sessions" (56px ruled EditionLine rows). When no sessions
+// have been logged yet, the empty state replaces the hub with a plain
+// welcome, the first-session plate, and Today's plan with "No history
+// yet" on every row. While a session runs, BoardShell pins the ticker
+// under the folio.
 
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { ChevronRight, Dumbbell, Settings } from '@tamagui/lucide-icons-2';
-import { MobilePrimaryButton, EmptyState } from '../components/MobilePremium';
+import { MobilePrimaryButton } from '../components/MobilePremium';
 import {
   BoardShell,
   BoardHead,
   EditionLine,
-  SectionWhisper,
   WeekLine,
+  buildWeekLineDays,
   WorkoutListSkeleton,
   QueryErrorNote,
-  RegisterLine,
 } from '../components/composed';
 import { useAppTheme } from '../context';
 import {
@@ -37,7 +40,6 @@ import {
   suggestNextSplitDay,
   suggestSessionWindow,
   INTERVAL,
-  ROW_GAP,
   PAGE_GUTTER,
   PRESS_DIP,
   type SessionMode,
@@ -54,7 +56,6 @@ import {
 import {
   SYSTEM_EXERCISES,
   SYSTEM_EXERCISES_BY_SLUG,
-  MUSCLE_TO_REGION,
 } from '../shared/exercises';
 import {
   liveDayTitle,
@@ -64,7 +65,12 @@ import {
   prescribeSlot,
   resolveLiveSlots,
 } from '../services';
-import { useSplitPreferenceStore, useWorkoutStore, useDeloadStore, useProgramOverrideStore } from '../stores';
+import {
+  useSplitPreferenceStore,
+  useWorkoutStore,
+  useDeloadStore,
+  useProgramOverrideStore,
+} from '../stores';
 import {
   useDashboardSummary,
   useRecentSessionDetails,
@@ -76,6 +82,35 @@ import {
 import { joinFacts } from '../utils';
 
 const RECENT_COUNT = 3;
+
+const WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+function formatLongDate(d: Date): string {
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
 
 export default function HomeScreen() {
   const { colors } = useAppTheme();
@@ -99,19 +134,19 @@ export default function HomeScreen() {
   const streak = summaryQuery.data?.streak;
   const recent = recentQuery.data ?? [];
   const deload = useDeloadStore((s) => s.active);
-  // THE SUGGESTION'S REASON — how long since the last session (the
-  // suggestion itself is unchanged; it now says its why). A long gap
-  // earns one honest line: open lighter.
+
+  // THE SUGGESTION'S REASON — how long since the last session. A long
+  // gap earns one honest line: open lighter.
   const daysSinceLast = useMemo(() => {
     if (recent.length === 0 || !now) return null;
     const last = new Date(recent[0].startedAt).getTime();
     return Math.max(0, Math.floor((now.getTime() - last) / 86_400_000));
   }, [recent, now]);
   const longGap = daysSinceLast != null && daysSinceLast >= 10;
+
   // THE FUNNEL ENTRY: day suggestion sticks to today's logged day (AM
   // then PM share it) within the live program's own rotation, the
-  // window follows the clock, the program is the live one (edition,
-  // starter, or a seeded Split Lab board).
+  // window follows the clock, the program is the live one.
   const suggestedDay = recent.length > 0 && now
     ? suggestNextSplitDay(recent, liveRotationLength(liveProgram), now)
     : 1;
@@ -121,42 +156,22 @@ export default function HomeScreen() {
     [liveProgram, suggestedDay, suggestedWindow, programOverrides, edition],
   );
   const dayTitle = liveDayTitle(liveProgram, suggestedDay, edition) || `Day ${suggestedDay}`;
+  const windowWord = suggestedWindow === 'am' ? 'Morning' : 'Evening';
+  const dateLine = joinFacts([
+    now ? formatLongDate(now) : null,
+    windowWord,
+    deload ? 'Deload' : null,
+  ]);
 
-  // THE DAY'S TARGETS, CONSOLIDATED TO REGIONS (the owner's
-  // correction): 'Upper Chest, Chest' is CHEST; 'Side Delts, Rear
-  // Delts' is DELT — the line states the day's regions, never a
-  // muscle census, and never wraps (factSingleLine below).
-  const REGION_WORD: Record<string, string> = {
-    'Upper Leg': 'Legs',
-    'Lower Leg': 'Calves',
-    Chest: 'Chest',
-    Delt: 'Delts',
-    Back: 'Back',
-    Arm: 'Arms',
-    Core: 'Core',
-  };
-  const targetGroups = useMemo(() => {
-    const regions = new Set<string>();
-    for (const slot of suggestedSlots) {
-      const muscles = SYSTEM_EXERCISES_BY_SLUG[slot.exercise]?.primaryMuscles ?? [];
-      for (const m of muscles) {
-        const region = MUSCLE_TO_REGION[m];
-        if (region) regions.add(region);
-      }
-    }
-    return [...regions].map((r) => REGION_WORD[r] ?? r);
-  }, [suggestedSlots]);
-
-  // THE SESSION'S SIZE (the upending pass): stations + the programmed
-  // set budget — the one number that says whether this is a full
-  // morning or a half. Computed from the slots; honest about ranges.
+  // THE SESSION'S SIZE — stations and programmed set budget, joined
+  // with the canonical middot separator.
   const sizeLine = useMemo(() => {
     if (suggestedSlots.length === 0) return null;
     const min = suggestedSlots.reduce((n, s) => n + s.sets[0], 0);
     const max = suggestedSlots.reduce((n, s) => n + s.sets[1], 0);
     return joinFacts([
-      `${suggestedSlots.length} ${suggestedSlots.length === 1 ? 'STATION' : 'STATIONS'}`,
-      min === max ? `${min} SETS` : `${min}–${max} SETS`,
+      `${suggestedSlots.length} ${suggestedSlots.length === 1 ? 'station' : 'stations'}`,
+      min === max ? `${min} sets` : `${min}–${max} sets`,
     ]);
   }, [suggestedSlots]);
 
@@ -200,10 +215,18 @@ export default function HomeScreen() {
     ],
   );
 
+  const weekSessionCount = useMemo(() => {
+    if (!activityQuery.isSuccess) return 0;
+    const days = buildWeekLineDays(activityQuery.data ?? [], now ?? undefined);
+    return days.filter((d) => !d.future).reduce((n, d) => n + d.count, 0);
+  }, [activityQuery.isSuccess, activityQuery.data, now]);
+
+  const showEmptyState =
+    recentQuery.isSuccess && recent.length === 0 && !isSessionActive;
+
   const header = (
     <View style={styles.headerRow}>
-      {/* The folio — the brand mark at whisper scale. The register's
-          content is the brand; the masthead stays a folio line. */}
+      {/* The folio — the brand mark at whisper scale. */}
       <View style={styles.brand}>
         <Dumbbell size={16} color={colors.text} />
         <Text style={[styles.wordmark, { color: colors.text }]}>ARMANDOTFIT</Text>
@@ -220,6 +243,81 @@ export default function HomeScreen() {
     </View>
   );
 
+  const renderPrescription = (forceNoHistory: boolean) => (
+    <View style={styles.block}>
+      <View style={styles.labelRow}>
+        <Text style={[styles.sectionLabel, { color: colors.text }]}>
+          {"Today's plan"}
+        </Text>
+        {sizeLine ? (
+          <Text
+            style={[styles.sectionLabel, { color: colors.textMuted }]}
+            testID="home-size-line"
+          >
+            {sizeLine}
+          </Text>
+        ) : null}
+      </View>
+      <View style={[styles.dayRegister, { borderTopColor: colors.text }]} testID="home-board">
+        {suggestedSlots.length === 0 ? (
+          <Text style={[styles.registerEmpty, { color: colors.textMuted }]}>
+            No lifts programmed — start anyway and write your own.
+          </Text>
+        ) : (
+          suggestedSlots.map((slot, i) => {
+            const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
+            const name = entry?.name ?? slot.exercise;
+            const rx = prescriptions[i];
+            const isNoHistory = forceNoHistory || !rx.copy.todayReason;
+            const metaText = isNoHistory ? 'No history yet' : rx.copy.todayReason;
+            const a11y = [
+              name,
+              rx.setupLabel,
+              rx.figure,
+              rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
+              metaText,
+            ]
+              .filter(Boolean)
+              .join(', ');
+            return (
+              <View
+                key={slot.exercise + i}
+                testID={`home-board-row-${i}`}
+                accessibilityLabel={a11y}
+                style={[styles.stationRow, { borderBottomColor: colors.border }]}
+              >
+                <View style={styles.stationLeft}>
+                  <Text style={[styles.stationName, { color: colors.text }]}>
+                    {name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.stationMeta,
+                      { color: isNoHistory ? colors.textMuted : colors.textSecondary },
+                    ]}
+                    testID={`home-board-meta-${i}`}
+                  >
+                    {metaText}
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.stationFigure,
+                    { color: rx.figureMuted ? colors.textMuted : colors.text },
+                  ]}
+                  testID={`home-board-figure-${i}`}
+                  numberOfLines={1}
+                >
+                  {rx.figure}
+                </Text>
+              </View>
+            );
+          })
+        )}
+      </View>
+    </View>
+  );
+
   const jumpLine = (
     label: string,
     caption: string | null,
@@ -231,15 +329,18 @@ export default function HomeScreen() {
       accessibilityRole="button"
       accessibilityLabel={caption ? `${label} — ${caption}` : label}
       testID={testID}
-      style={({ pressed }) => [styles.jumpRow, pressed ? { opacity: PRESS_DIP } : null]}
+      style={({ pressed }) => [
+        styles.jumpRow,
+        { borderBottomColor: colors.border },
+        pressed ? { opacity: PRESS_DIP } : null,
+      ]}
     >
-      <Text style={[styles.jumpLabel, { color: colors.textSecondary }]}>{label}</Text>
-      {/* The caption is the row's one FACT — the number that makes the
-          destination worth its tap. Content, not chrome. The chevron
-          closes it: one way-forward grammar app-wide (the progression
-          tail, the NextStation row, and these jumps speak it together). */}
+      <Text style={[styles.jumpLabel, { color: colors.text }]}>{label}</Text>
       {caption ? (
-        <Text style={[styles.jumpCaption, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text
+          style={[styles.jumpCaption, { color: colors.textSecondary }]}
+          numberOfLines={1}
+        >
           {caption}
         </Text>
       ) : null}
@@ -249,162 +350,139 @@ export default function HomeScreen() {
 
   return (
     <BoardShell surface="training" header={header} testID="home-scroll">
-      {/* THE STATEMENT — the day itself, with the window whisper in
-          muted furniture caps above it (the living position is
-          furniture — red is strictly record/link/live). */}
-      <BoardHead
-        statement={dayTitle}
-        statementTestID="home-day-title"
-        whisper={joinFacts([
-          now ? now.toLocaleDateString(undefined, { weekday: 'long' }).toUpperCase() : null,
-          suggestedWindow === 'am' ? 'MORNING' : 'EVENING',
-          `DAY ${suggestedDay}`,
-          daysSinceLast != null && daysSinceLast > 0 ? `${daysSinceLast}D BACK` : null,
-          deload ? 'DELOAD' : null,
-        ])}
-        fact={targetGroups.length > 0 ? joinFacts(targetGroups) : null}
-        factSingleLine
-      />
-
-      {/* The long-gap honesty line — computed at read, one whisper. */}
-      {longGap ? (
-        <Text style={[styles.gapNote, { color: colors.textMuted }]} testID="home-gap-note">
-          {`${daysSinceLast} days since the last session — open lighter.`}
-        </Text>
-      ) : null}
-
-      {/* THE PRESCRIPTION — the day's plan as ruled rows wearing the
-          screen's one 2px rule: name · air · prefill × rep range.
-          The session's numbers, stated complete before you start;
-          the size line above the rule says how long it runs. */}
-      <View style={styles.block}>
-        {sizeLine ? (
-          <Text style={[styles.sizeLine, { color: colors.textMuted }]} testID="home-size-line">
-            {sizeLine}
+      {showEmptyState ? (
+        <View testID="home-empty-state">
+          <Text style={[styles.emptyHero, { color: colors.text }]}>
+            Nothing logged yet.
           </Text>
-        ) : null}
-        <View style={[styles.dayRegister, { borderTopColor: colors.text }]} testID="home-board">
-          {suggestedSlots.length === 0 ? (
-            <Text style={[styles.registerEmpty, { color: colors.textMuted }]}>
-              No lifts programmed — start anyway and write your own.
-            </Text>
-          ) : (
-            suggestedSlots.map((slot, i) => {
-              const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
-              const name = entry?.name ?? slot.exercise;
-              const rx = prescriptions[i];
-              const a11y = [
-                name,
-                rx.setupLabel,
-                rx.figure,
-                rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
-                rx.reasonText,
-              ]
-                .filter(Boolean)
-                .join(', ');
-              return (
-                <View key={slot.exercise + i} testID={`home-board-row-${i}`}>
-                  <RegisterLine
-                    label={name}
-                    figure={rx.figure}
-                    figureTone={rx.figureMuted ? 'muted' : 'ink'}
-                    accessibilityLabel={a11y}
-                    figureTestID={`home-board-figure-${i}`}
-                  />
-                  {rx.homeMeta ? (
-                    <Text
-                      style={[styles.stationMeta, { color: colors.textMuted }]}
-                      testID={`home-board-meta-${i}`}
-                    >
-                      {rx.homeMeta}
-                    </Text>
-                  ) : null}
-                </View>
-              );
-            })
-          )}
-        </View>
-      </View>
-
-      {/* The one verb. */}
-      <View style={styles.block}>
-        <MobilePrimaryButton
-          onPress={isSessionActive ? () => navigateToWorkoutDetail() : navigateToSplitSelection}
-          testID={isSessionActive ? 'home-resume' : 'home-start'}
-        >
-          {isSessionActive ? 'RESUME' : 'START'}
-        </MobilePrimaryButton>
-      </View>
-
-      {/* THE WEEK LINE — the browser's second question answered
-          without a tap: the current week as printed figures (session
-          counts, today in red), one tap through to THE LEDGER. The
-          loading posture asserts nothing — it prints when the read
-          succeeds, never a wall of dots impersonating a settled
-          week. */}
-      {activityQuery.isSuccess ? (
-        <View style={styles.block}>
-          <SectionWhisper>THE WEEK</SectionWhisper>
-          <WeekLine
-            sessions={activityQuery.data ?? []}
-            onPress={navigateToAnalytics}
-            testID="home-week"
-          />
-        </View>
-      ) : null}
-
-      {/* The jump rows — the Desk's only chrome, each with its fact. */}
-      <View style={[styles.block, styles.jumpStack]}>
-        {jumpLine(
-          'Program',
-          `${liveRotationLength(liveProgram)} days · ${liveProgramLabel(liveProgram)}`,
-          navigateToProgram,
-          'home-index-program',
-        )}
-        {jumpLine(
-          'Library',
-          `${SYSTEM_EXERCISES.length} lifts`,
-          navigateToExerciseDatabase,
-          'home-index-library',
-        )}
-        {jumpLine(
-          'Progress',
-          streak?.current != null ? `${streak.current}-day streak` : null,
-          navigateToProgression,
-          'home-index-progress',
-        )}
-      </View>
-
-      {/* Recent sessions — one Martian line each; the latest leads.
-          The landmark hairline marks where TODAY ends and the archive
-          begins (the atelier pass's one paragraph mark on the front
-          page — within the hairline budget beside the register's 2px
-          rule). */}
-      <View style={styles.block}>
-        {recent.length > 0 ? <SectionWhisper>RECENT WORK</SectionWhisper> : null}
-        {recentQuery.isError ? (
-          <QueryErrorNote onRetry={() => void recentQuery.refetch()} testID="home-recent-error" />
-        ) : !recentQuery.isSuccess ? (
-          <WorkoutListSkeleton />
-        ) : recent.length === 0 ? (
-          <EmptyState
-            title="No sessions yet"
-            message="Log the first one and the record starts here."
-            testID="home-empty-state"
-          />
-        ) : (
-          <View>
-            {recent.slice(0, RECENT_COUNT).map((w, i) => (
-              <EditionLine
-                key={w.id}
-                session={w}
-                lead={i === 0}
-                onPress={navigateToWorkoutDetail}
-              />
-            ))}
+          <Text
+            style={[
+              styles.emptyCopy,
+              Platform.OS === 'web' ? styles.emptyCopyWeb : styles.emptyCopyNative,
+              { color: colors.textSecondary },
+            ]}
+          >
+            {`Your first session is Day 1: ${dayTitle}. The plan is ready.`}
+          </Text>
+          <View style={styles.emptyPlate}>
+            <MobilePrimaryButton
+              onPress={navigateToSplitSelection}
+              testID="home-start"
+            >
+              Start your first session
+            </MobilePrimaryButton>
           </View>
-        )}
-      </View>
+          {renderPrescription(true)}
+        </View>
+      ) : (
+        <>
+          {/* THE HEAD — day title (40/700) with day numeral (96/700 + DAY)
+              beside it, and the date · window line below in plain words. */}
+          <BoardHead
+            statement={dayTitle}
+            statementTestID="home-day-title"
+            asideNumeral={suggestedDay}
+            asideLabel="Day"
+            fact={dateLine}
+            factTone="secondary"
+          />
+
+          {/* The long-gap honesty line — computed at read, 4 under the date line. */}
+          {longGap ? (
+            <Text style={[styles.gapNote, { color: colors.textMuted }]} testID="home-gap-note">
+              {`${daysSinceLast} days since the last session — open lighter.`}
+            </Text>
+          ) : null}
+
+          {/* THE PRESCRIPTION — Today's plan + size above a 2px ink rule,
+              followed by 56px ruled station rows. */}
+          {renderPrescription(false)}
+
+          {/* THE PLATE — unchanged in place and size. */}
+          <View style={styles.block}>
+            <MobilePrimaryButton
+              onPress={isSessionActive ? () => navigateToWorkoutDetail() : navigateToSplitSelection}
+              testID={isSessionActive ? 'home-resume' : 'home-start'}
+            >
+              {isSessionActive ? 'Resume session' : 'Start session'}
+            </MobilePrimaryButton>
+          </View>
+
+          {/* THE WEEK — label row with count, 7-column bar chart, caption. */}
+          {activityQuery.isSuccess ? (
+            <View style={styles.block}>
+              <View style={styles.labelRow}>
+                <Text style={[styles.sectionLabel, { color: colors.text }]}>
+                  This week
+                </Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  {`${weekSessionCount} ${weekSessionCount === 1 ? 'session' : 'sessions'}`}
+                </Text>
+              </View>
+              <WeekLine
+                sessions={activityQuery.data ?? []}
+                onPress={navigateToAnalytics}
+                now={now ?? undefined}
+                testID="home-week"
+              />
+              <Text style={[styles.weekCaption, { color: colors.textMuted }]}>
+                One bar per session.
+              </Text>
+            </View>
+          ) : null}
+
+          {/* THE JUMP ROWS — 56px ruled rows with fact and chevron. */}
+          <View style={styles.block}>
+            {jumpLine(
+              'Program',
+              joinFacts([
+                `${liveRotationLength(liveProgram)} days`,
+                liveProgramLabel(liveProgram),
+              ]),
+              navigateToProgram,
+              'home-index-program',
+            )}
+            {jumpLine(
+              'Library',
+              `${SYSTEM_EXERCISES.length} lifts`,
+              navigateToExerciseDatabase,
+              'home-index-library',
+            )}
+            {jumpLine(
+              'Progress',
+              streak?.current != null ? `${streak.current}-day streak` : null,
+              navigateToProgression,
+              'home-index-progress',
+            )}
+          </View>
+
+          {/* RECENT SESSIONS — 56px ruled rows. */}
+          <View style={styles.block}>
+            {recent.length > 0 ? (
+              <Text style={[styles.sectionLabel, styles.recentLabel, { color: colors.textMuted }]}>
+                Recent sessions
+              </Text>
+            ) : null}
+            {recentQuery.isError ? (
+              <QueryErrorNote onRetry={() => void recentQuery.refetch()} testID="home-recent-error" />
+            ) : !recentQuery.isSuccess ? (
+              <WorkoutListSkeleton />
+            ) : recent.length > 0 ? (
+              <View>
+                {recent.slice(0, RECENT_COUNT).map((w, i) => (
+                  <EditionLine
+                    key={w.id}
+                    session={w}
+                    lead={i === 0}
+                    now={now ?? undefined}
+                    onPress={navigateToWorkoutDetail}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+        </>
+      )}
     </BoardShell>
   );
 }
@@ -431,56 +509,92 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Top-level blocks carry the air law.
   block: {
     ...INTERVAL.block,
   },
   gapNote: {
-    ...theme.typography.mobileLedger,
-    marginTop: 10,
+    ...theme.typography.mobileMeta,
+    marginTop: 4,
   },
-  // The prescription's size line — furniture caps above the 2px rule
-  // (the running head above the printed heading rule).
-  sizeLine: {
-    ...theme.typography.mobileEyebrow,
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
     marginBottom: 8,
   },
-  // THE DAY REGISTER — the day's lines wearing the screen's one 2px
-  // rule (the printed heading rule). No panel: ground + rule + lines.
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
   dayRegister: {
     borderTopWidth: 2,
-    paddingTop: 4,
   },
   registerEmpty: {
     ...theme.typography.mobileMeta,
+    paddingVertical: 12,
+  },
+  stationRow: {
+    minHeight: 56,
     paddingVertical: 8,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  stationLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  stationName: {
+    ...theme.typography.mobileItemTitle,
   },
   stationMeta: {
-    ...theme.typography.mobileLedger,
-    marginTop: -6,
-    paddingBottom: 6,
+    ...theme.typography.mobileMeta,
   },
-  jumpStack: {
-    gap: ROW_GAP / 2,
+  stationFigure: {
+    ...theme.typography.mobileFigure,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  weekCaption: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    marginTop: 6,
   },
   jumpRow: {
-    minHeight: 48,
-    justifyContent: 'center',
+    minHeight: 56,
+    borderBottomWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
   jumpLabel: {
-    // THE FRONT SORTS ITS THREE VOICES (the sight amendment): the
-    // plan register is the answer and keeps the ink; the jumps are
-    // navigation — row rank, secondary ink, unbold — so one look
-    // sorts plan → verb → moves → archive.
-    ...INTERVAL.row,
-    fontWeight: '400',
+    ...theme.typography.mobileItemTitle,
   },
   jumpCaption: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileFigure,
     flex: 1,
     textAlign: 'right',
+  },
+  recentLabel: {
+    marginBottom: 4,
+  },
+  emptyHero: {
+    ...theme.typography.mobileHero,
+  },
+  emptyCopy: {
+    ...theme.typography.mobileBody,
+    marginTop: 12,
+  },
+  emptyCopyWeb: {
+    maxWidth: '30ch',
+  } as unknown as TextStyle,
+  emptyCopyNative: {
+    maxWidth: 270,
+  },
+  emptyPlate: {
+    marginTop: 22,
   },
 });

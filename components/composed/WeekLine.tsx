@@ -1,15 +1,12 @@
 // components/composed/WeekLine.tsx
 //
-// THE WEEK LINE — the front page's consistency register (the
-// upending pass): the current week as one rail of printed figures —
-// the weekday caps over each day's session count, seven columns,
-// Sunday-first (the analytics grid's column grammar, so the two
-// calendars teach one shape). TODAY wears the red (the living
-// position — the same job it holds in the grid); a past day without
-// a session prints '·' muted (a day off is a fact); a day AFTER
-// today prints NOTHING (the future is not a rest day — a '·' there
-// would lie). Computed at read from the shared activity log;
-// nothing stored. One tap opens THE LEDGER.
+// THE WEEK LINE — Home's weekly consistency chart under THE TIMETABLE:
+// seven columns, Sunday-first, 44 tall. Each logged session on a day is
+// one vertical bar (12×22, ink; today's bars wear colors.brand); a day
+// without a session shows a 2px hairline tick (colors.border) at the
+// bars' foot. Under each column sits the weekday's first letter in the
+// label style (today in colors.text, others in colors.textMuted).
+// Computed at read from the shared activity log; one tap opens Analytics.
 
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -22,13 +19,14 @@ function localDayKey(d: Date): string {
 }
 
 const RAIL = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const MAX_BARS_PER_DAY = 4;
 
 /** One column of the week line (the derivation is pure for tests). */
 export interface WeekDay {
   /** Local calendar key ('YYYY-MM-DD'). */
   key: string;
   isToday: boolean;
-  /** After today — prints nothing (the future is not a rest day). */
+  /** After today — prints no bars. */
   future: boolean;
   count: number;
 }
@@ -90,35 +88,43 @@ export function WeekLine({ sessions, onPress, now, testID }: WeekLineProps) {
       testID={testID}
       style={({ pressed }) => [styles.hold, pressed ? { opacity: PRESS_DIP } : null]}
     >
-      <View style={styles.railRow}>
-        {days.map((d, i) => (
-          <Text key={`rail-${d.key}`} style={[styles.railChar, { color: colors.textMuted }]}>
-            {RAIL[i]}
-          </Text>
-        ))}
-      </View>
-      <View style={styles.countRow}>
-        {days.map((d) => (
-          <Text
-            key={d.key}
-            testID={`${testID}-day-${d.key}`}
-            style={[
-              styles.countChar,
-              {
-                color: d.isToday
-                  ? colors.brandText
-                  : d.count > 0
-                    ? colors.text
-                    : colors.textMuted,
-              },
-              d.count >= 2 ? styles.countBold : null,
-            ]}
-          >
-            {/* The future is blank — a rest day is a logged fact, and
-                tomorrow has none yet. */}
-            {d.future ? '' : d.count > 0 ? String(Math.min(d.count, 9)) : '·'}
-          </Text>
-        ))}
+      <View style={styles.columns}>
+        {days.map((d, i) => {
+          const barCount = d.future ? 0 : Math.min(d.count, MAX_BARS_PER_DAY);
+          const barColor = d.isToday ? colors.brand : colors.text;
+          return (
+            <View
+              key={d.key}
+              testID={testID ? `${testID}-day-${d.key}` : undefined}
+              style={styles.column}
+            >
+              <View style={styles.barsArea}>
+                {barCount > 0 ? (
+                  Array.from({ length: barCount }, (_, barIdx) => (
+                    <View
+                      key={`${d.key}-bar-${barIdx}`}
+                      testID={testID ? `${testID}-bar-${d.key}-${barIdx}` : undefined}
+                      style={[styles.bar, { backgroundColor: barColor }]}
+                    />
+                  ))
+                ) : (
+                  <View
+                    testID={testID ? `${testID}-tick-${d.key}` : undefined}
+                    style={[styles.tick, { backgroundColor: colors.border }]}
+                  />
+                )}
+              </View>
+              <Text
+                style={[
+                  styles.dayLetter,
+                  { color: d.isToday ? colors.text : colors.textMuted },
+                ]}
+              >
+                {RAIL[i]}
+              </Text>
+            </View>
+          );
+        })}
       </View>
     </Pressable>
   );
@@ -126,31 +132,38 @@ export function WeekLine({ sessions, onPress, now, testID }: WeekLineProps) {
 
 const styles = StyleSheet.create({
   hold: {
-    paddingTop: 2,
+    height: 44,
   },
-  railRow: {
+  columns: {
     flexDirection: 'row',
+    height: 44,
   },
-  railChar: {
-    ...theme.typography.mobileEyebrow,
+  column: {
     flex: 1,
-    textAlign: 'center',
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
   },
-  countRow: {
+  barsArea: {
+    height: 22,
     flexDirection: 'row',
-    marginTop: 8,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 2,
   },
-  // The counts are figures — mono, letter-spaced 0 (the grid's char
-  // grammar; the +0.8 tracking belongs to caps furniture, not data).
-  countChar: {
+  bar: {
+    width: 12,
+    height: 22,
+  },
+  tick: {
+    width: 12,
+    height: 2,
+  },
+  dayLetter: {
     ...theme.typography.mobileEyebrow,
-    letterSpacing: 0,
-    flex: 1,
+    textTransform: 'uppercase',
     textAlign: 'center',
-    fontVariant: ['tabular-nums'],
-  },
-  countBold: {
-    fontWeight: '700',
   },
 });
 
