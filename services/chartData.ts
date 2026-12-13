@@ -21,11 +21,18 @@ import {
 import type { ResolvedSlot } from '../shared/exercises/splits';
 import { bodyweightAsOf } from '../utils/bodyweight';
 import {
+  joinFacts,
+  roundDisplayWeight,
+  toDisplayWeight,
+  type WeightUnit,
+} from '../utils';
+import {
   fromTotalLoadKg,
   setupKey,
   totalLoadKg,
   type LoadBasis,
 } from './loadBasis';
+import { effectiveE1rmKg } from './progressionService';
 import { setVolumeKg } from './sessionMath';
 import { rowLoadBasis, rowSetupLabel, type PlanSession } from './setupPlan';
 
@@ -90,6 +97,8 @@ export interface TrajectoryPoint {
   weight: number;
   /** Total load of that top set in storage kg (`totalLoadKg(weight, loadBasis)`). */
   totalWeightKg: number;
+  /** Estimated 1RM of that top set in storage kg via `effectiveE1rmKg` (total load + additive bodyweight). */
+  e1rmKg: number;
   reps: number;
   /** Number of sets logged in this block. */
   sets: number;
@@ -132,8 +141,11 @@ export interface Trajectory {
 export function deriveTrajectory(
   sessions: ReadonlyArray<PlanSession>,
   exerciseName: string,
+  bodyweightEntries: ReadonlyArray<{ weightKg: number; recordedAt: string }> = [],
 ): Trajectory {
   const target = exerciseName.trim().toLowerCase();
+  const catalogEntry = CATALOG_BY_NAME.get(target);
+  const bodyweightFactor = catalogEntry?.bodyweightLoadFactor ?? null;
   const ordered = sortSessionsAsc(sessions);
   const bySetup = new Map<string, { group: TrajectoryGroup; lastSeq: number }>();
   const points: TrajectoryPoint[] = [];
@@ -141,6 +153,12 @@ export function deriveTrajectory(
 
   for (const session of ordered) {
     const at = new Date(session.startedAt).getTime();
+    const bwKg =
+      bodyweightFactor != null &&
+      bodyweightFactor > 0 &&
+      bodyweightEntries.length > 0
+        ? bodyweightAsOf(bodyweightEntries, session.startedAt)
+        : null;
     for (const ex of session.exercises) {
       if (ex.exerciseName.trim().toLowerCase() !== target) continue;
       if (ex.sets.length === 0) continue;
@@ -150,11 +168,19 @@ export function deriveTrajectory(
       const loadBasis = rowLoadBasis(ex);
       const signature = setupKey(ex.exerciseName, setupLabel);
       const top = topSetByTotalLoad(ex.sets, loadBasis);
+      const e1rmKg = effectiveE1rmKg({
+        weightKg: top.weight,
+        reps: top.reps,
+        loadBasis,
+        bodyweightKg: bwKg,
+        bodyweightFactor,
+      });
 
       const point: TrajectoryPoint = {
         at,
         weight: top.weight,
         totalWeightKg: top.totalWeightKg,
+        e1rmKg,
         reps: top.reps,
         sets: ex.sets.length,
         setupLabel,
@@ -246,13 +272,52 @@ export function deriveMuscleShare(
 }
 
 // ── The chart suite, round two ─────────────────────────────────────────
-// (per-exercise volume, e1RM, top-lift per-setup trends, weekly tonnage,
+// (per-exercise volume, top-lift per-setup trends, weekly tonnage,
 // weekly volume by muscle group — still all computed at read)
 
-/** Epley estimated 1RM from a set. */
-export function estOneRm(weight: number, reps: number): number {
-  if (weight <= 0 || reps <= 0) return 0;
-  return weight * (1 + reps / 30);
+/** Computed summary of a progression line's estimated 1RM series in display units. */
+export interface E1rmTrendSummary {
+  /** First point's estimated 1RM in display units (rounded for reading). */
+  first: number;
+  /** Last point's estimated 1RM in display units (rounded for reading). */
+  last: number;
+  /** Whole-number percent change from first to last, or null when first <= 0. */
+  pct: number | null;
+  /** Formatted percent segment ("+3%", "-17%"), or null when first <= 0. */
+  pctText: string | null;
+  /** Display unit ('kg' | 'lb'). */
+  unit: WeightUnit;
+  /** Compact figure for Analytics ("390 → 400 lb · +3%", or "0 → 400 lb" when first <= 0). */
+  figure: string;
+  /** Self-describing summary line for Exercise Detail ("Est. 1RM 390 → 400 lb · +3%", or "Est. 1RM 0 → 400 lb"). */
+  summaryLine: string;
+}
+
+/**
+ * Summarize a progression line's estimated 1RM from its first and last
+ * storage-kg estimates. Shared by Analytics ("THE PROGRESSION") and the
+ * exercise page's trajectory summary so the axis, unit, and honest percent
+ * rule (omitting percent when first <= 0) stay identical across surfaces.
+ */
+export function formatE1rmTrendSummary(
+  firstE1rmKg: number,
+  lastE1rmKg: number,
+  unit: WeightUnit,
+): E1rmTrendSummary {
+  const first = roundDisplayWeight(toDisplayWeight(firstE1rmKg, unit));
+  const last = roundDisplayWeight(toDisplayWeight(lastE1rmKg, unit));
+  const pct = first > 0 ? Math.round(((last - first) / first) * 100) : null;
+  const pctText = pct !== null ? `${pct >= 0 ? '+' : ''}${pct}%` : null;
+  const rangeWithUnit = `${first} → ${last} ${unit}`;
+  return {
+    first,
+    last,
+    pct,
+    pctText,
+    unit,
+    figure: joinFacts([rangeWithUnit, pctText]),
+    summaryLine: joinFacts([`Est. 1RM ${rangeWithUnit}`, pctText]),
+  };
 }
 
 /** One week of an exercise's volume (kg, storage units). */
@@ -317,6 +382,8 @@ export interface TopLiftTrendPoint {
   weightKg: number;
   /** Total load in storage kg (`totalLoadKg(weight, loadBasis)`). */
   totalWeightKg: number;
+  /** Estimated 1RM of the top set in storage kg via `effectiveE1rmKg` (total load + additive bodyweight). */
+  e1rmKg: number;
   reps: number;
 }
 
@@ -348,6 +415,7 @@ export function deriveTopLiftTrends(
   rangeDays: number,
   limit = 6,
   nowMs = Date.now(),
+  bodyweightEntries: ReadonlyArray<{ weightKg: number; recordedAt: string }> = [],
 ): TopLiftTrend[] {
   const since = nowMs - rangeDays * 86_400_000;
   const ordered = sortSessionsAsc(sessions);
@@ -386,7 +454,7 @@ export function deriveTopLiftTrends(
     const nameKey = meta.exerciseName.trim().toLowerCase();
     let trajectory = trajectoryCache.get(nameKey);
     if (!trajectory) {
-      trajectory = deriveTrajectory(ordered, meta.exerciseName);
+      trajectory = deriveTrajectory(ordered, meta.exerciseName, bodyweightEntries);
       trajectoryCache.set(nameKey, trajectory);
     }
     const group = trajectory.groups.find((g) => g.signature === key);
@@ -403,6 +471,7 @@ export function deriveTopLiftTrends(
         at: p.at,
         weightKg: fromTotalLoadKg(p.totalWeightKg, group.loadBasis),
         totalWeightKg: p.totalWeightKg,
+        e1rmKg: p.e1rmKg,
         reps: p.reps,
       })),
     });

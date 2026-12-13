@@ -50,6 +50,7 @@ import { queryKeys } from '../lib/react-query';
 import { safeGoBack } from '../navigation';
 import {
   HISTORY_LIMIT,
+  useBodyweightHistory,
   useExerciseDetail,
   useHydrated,
   useSessionHistory,
@@ -59,6 +60,7 @@ import {
   COPY_MULTIPLY,
   deriveExerciseVolumeByWeek,
   deriveTrajectory,
+  formatE1rmTrendSummary,
   fromTotalLoadKg,
   setupKey,
 } from '../services';
@@ -116,6 +118,7 @@ export default function ExerciseDetailScreen() {
   const queryClient = useQueryClient();
   const query = useExerciseDetail(slug ?? null);
   const historyQuery = useSessionHistory();
+  const bodyweightQuery = useBodyweightHistory();
   const unit = useWeightUnit();
   const authStatus = useAuthStore((s) => s.status);
   const authUserId = useAuthStore((s) => s.userId);
@@ -138,8 +141,11 @@ export default function ExerciseDetailScreen() {
   // between setups so YOUR BEST, the line, and THE WORK belong to one
   // setup at a time.
   const trajectory = useMemo(
-    () => (exercise ? deriveTrajectory(sessions, exercise.name) : null),
-    [sessions, exercise],
+    () =>
+      exercise
+        ? deriveTrajectory(sessions, exercise.name, bodyweightQuery.data ?? [])
+        : null,
+    [sessions, exercise, bodyweightQuery.data],
   );
   const [selectedSetupKey, setSelectedSetupKey] = useState<string | null>(null);
   const [relabelSheetOpen, setRelabelSheetOpen] = useState(false);
@@ -538,23 +544,23 @@ export default function ExerciseDetailScreen() {
                 testID="entry-relabel-result"
               />
               <View testID="entry-trajectory">
-                {/* The trajectory's own first line — first → last for this
-                    setup when two or more sessions exist. */}
+                {/* The trajectory's own first line — estimated 1RM first → last
+                    for this setup when two or more sessions exist. */}
                 {visiblePoints.length >= 2 ? (() => {
                   const first = visiblePoints[0];
                   const last = visiblePoints[visiblePoints.length - 1];
-                  const w0 = roundDisplayWeight(
-                    toDisplayWeight(fromTotalLoadKg(first.totalWeightKg, activeGroup.loadBasis), unit),
-                  );
-                  const w1 = roundDisplayWeight(
-                    toDisplayWeight(fromTotalLoadKg(last.totalWeightKg, activeGroup.loadBasis), unit),
-                  );
-                  const pct = w0 > 0 ? Math.round(((w1 - w0) / w0) * 100) : 0;
-                  const unitCaption =
-                    activeGroup.loadBasis === 'per-side' ? `${unit} per side` : unit;
+                  const summary = formatE1rmTrendSummary(first.e1rmKg, last.e1rmKg, unit);
+                  const pctAria =
+                    summary.pct !== null
+                      ? `, ${summary.pct >= 0 ? '+' : ''}${summary.pct} percent`
+                      : '';
                   return (
-                    <Text style={[styles.trendLine, { color: colors.text }]} testID="entry-trend">
-                      {joinFacts([`${w0} → ${w1} ${unitCaption}`, `${pct >= 0 ? '+' : ''}${pct}%`])}
+                    <Text
+                      style={[styles.trendLine, { color: colors.text }]}
+                      accessibilityLabel={`Estimated 1RM ${summary.first} to ${summary.last} ${unit}${pctAria}`}
+                      testID="entry-trend"
+                    >
+                      {summary.summaryLine}
                     </Text>
                   );
                 })() : null}

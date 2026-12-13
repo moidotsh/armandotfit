@@ -42,24 +42,4 @@ export const Text = host('text');
 export const TSpan = host('tspan');
 export const TextPath = host('textpath');
 
-export default {
-  Svg,
-  Circle,
-  Rect,
-  Line,
-  Path,
-  G,
-  Defs,
-  Mask,
-  ClipPath,
-  LinearGradient,
-  RadialGradient,
-  Stop,
-  Polygon,
-  Polyline,
-  Ellipse,
-  Use,
-  Text,
-  TSpan,
-  TextPath,
-};
+export default Svg;

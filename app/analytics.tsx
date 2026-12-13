@@ -26,6 +26,7 @@ import {
   deriveMuscleShare,
   deriveTopLiftTrends,
   deriveWeeklyTonnage,
+  formatE1rmTrendSummary,
   MUSCLE_GROUPS,
   PLAIN_SETUP_LABEL,
 } from '../services';
@@ -85,9 +86,16 @@ export default function AnalyticsScreen() {
       { label: 'Other', value: rest },
     ];
   }, [shareRows]);
+  const bodyweightQuery = useBodyweightHistory();
   const topLifts = useMemo(() => {
     if (!detailsQuery.isSuccess) return [];
-    const trends = deriveTopLiftTrends(detailsQuery.data ?? [], range, 6);
+    const trends = deriveTopLiftTrends(
+      detailsQuery.data ?? [],
+      range,
+      6,
+      undefined,
+      bodyweightQuery.data ?? [],
+    );
     const nameCounts = new Map<string, number>();
     for (const trend of trends) {
       const lower = trend.exerciseName.trim().toLowerCase();
@@ -96,8 +104,13 @@ export default function AnalyticsScreen() {
     return trends.map((trend) => {
       const pts = trend.points.map((p) => ({
         at: p.at,
-        value: roundDisplayWeight(toDisplayWeight(p.weightKg, unit)),
+        value: roundDisplayWeight(toDisplayWeight(p.e1rmKg, unit)),
       }));
+      const summary = formatE1rmTrendSummary(
+        trend.points[0]?.e1rmKg ?? 0,
+        trend.points[trend.points.length - 1]?.e1rmKg ?? 0,
+        unit,
+      );
       const slug =
         SYSTEM_EXERCISES.find(
           (e) => e.name.toLowerCase() === trend.exerciseName.trim().toLowerCase(),
@@ -113,10 +126,11 @@ export default function AnalyticsScreen() {
         loadBasis: trend.loadBasis,
         sessions: trend.sessions,
         points: pts,
+        summary,
         slug,
       };
     });
-  }, [detailsQuery.isSuccess, detailsQuery.data, range, unit]);
+  }, [detailsQuery.isSuccess, detailsQuery.data, range, unit, bodyweightQuery.data]);
 
   const weekly = useMemo(() => {
     if (!historyQuery.data) return [];
@@ -129,7 +143,6 @@ export default function AnalyticsScreen() {
   // as the receipt (routed through `setVolumeKg` with each row's own
   // load basis and additive as-of bodyweight); bucketed Sunday-first,
   // the register grid's column grammar.
-  const bodyweightQuery = useBodyweightHistory();
   const volumeWeeks = useMemo(() => {
     if (!detailsQuery.isSuccess) return [];
     return deriveWeeklyTonnage(
@@ -248,21 +261,18 @@ export default function AnalyticsScreen() {
             </View>
           ) : null}
 
-          {/* THE PROGRESSION — the top lifts' top-set lines, one
+          {/* THE PROGRESSION — the top lifts' estimated 1RM lines, one
               graph per lift (ink on the ground; tap the name for the
               spec sheet). */}
           {topLifts.length > 0 ? (
             <View style={styles.block}>
-              <SectionWhisper>
-                {`THE PROGRESSION · TOP LIFTS · ${unit}`}
+              <SectionWhisper testID="analytics-progression-whisper">
+                {joinFacts(['THE PROGRESSION', 'EST. 1RM', unit.toUpperCase()])}
               </SectionWhisper>
               {topLifts.map((lift) => {
-                const first = lift.points[0]?.value ?? 0;
-                const last = lift.points[lift.points.length - 1]?.value ?? 0;
-                const pct = first > 0 ? Math.round(((last - first) / first) * 100) : 0;
+                const { first, last, pct, figure } = lift.summary;
                 const liftId = lift.key.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                const unitAria =
-                  lift.loadBasis === 'per-side' ? `${unit} per side` : unit;
+                const pctAria = pct !== null ? `, ${pct >= 0 ? '+' : ''}${pct} percent` : '';
                 return (
                   <View
                     key={lift.key}
@@ -271,15 +281,16 @@ export default function AnalyticsScreen() {
                   >
                     <RegisterLine
                       label={lift.name}
-                      sublabel={lift.setupLabel}
-                      figure={`${first} → ${last} · ${pct >= 0 ? '+' : ''}${pct}%`}
+                      sublabel={joinFacts([lift.setupLabel, 'est. 1RM'])}
+                      figure={figure}
                       onPress={lift.slug ? () => navigateToExerciseDetail(lift.slug!) : undefined}
-                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''}: top set ${first} to ${last} ${unitAria}, ${pct >= 0 ? '+' : ''}${pct} percent over ${lift.sessions} sessions`}
+                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''}: estimated 1RM ${first} to ${last} ${unit}${pctAria} over ${lift.sessions} sessions`}
                       testID={`analytics-lift-row-${liftId}`}
+                      figureTestID={`analytics-lift-figure-${liftId}`}
                     />
                     <TrendGraph
                       points={lift.points}
-                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''} progression line graph`}
+                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''} estimated 1RM progression line graph`}
                       testID={`analytics-lift-graph-${liftId}`}
                     />
                   </View>

@@ -9,7 +9,6 @@ import { describe, it, expect } from 'vitest';
 import {
   deriveMuscleShare,
   deriveTrajectory,
-  estOneRm,
   MUSCLE_GROUPS,
 } from '../../services/chartData';
 import {
@@ -174,14 +173,14 @@ describe('derived-chart invariants over randomized histories', () => {
     }
   });
 
-  it('estOneRm is monotone in weight and (from ≥1 rep) in reps', () => {
+  it('e1rm is monotone in weight and (from ≥1 rep) in reps', () => {
     for (const seed of SEEDS) {
       const rand = lcg(seed);
       for (let i = 0; i < 50; i++) {
         const reps = 1 + Math.floor(rand() * 12);
         const w = Math.round(rand() * 150);
-        expect(estOneRm(w + 5, reps)).toBeGreaterThan(estOneRm(w, reps));
-        expect(estOneRm(w, reps + 1)).toBeGreaterThanOrEqual(estOneRm(w, reps));
+        expect(e1rm(w + 5, reps)).toBeGreaterThan(e1rm(w, reps));
+        expect(e1rm(w, reps + 1)).toBeGreaterThanOrEqual(e1rm(w, reps));
       }
     }
   });

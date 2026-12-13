@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PLAIN_SETUP_LABEL,
+  computePersonalBests,
   deriveTrajectory,
   deriveMuscleShare,
   deriveExerciseVolumeByWeek,
@@ -11,11 +12,13 @@ import {
   deriveMostRecentSetupNumbers,
   derivePrTimeline,
   deriveWeeklyGroupVolume,
-  estOneRm,
+  effectiveE1rmKg,
+  formatE1rmTrendSummary,
   setVolumeKg,
   setupKey,
   MUSCLE_GROUPS,
 } from '../../services';
+import { fromDisplayWeight, joinFacts } from '../../utils';
 import type { LoadBasis, SessionWithDetails } from '../../shared/types';
 
 // Fixture builder: one session, one exercise, its sets + tags + optional setup fields.
@@ -246,14 +249,62 @@ describe('deriveMuscleShare', () => {
   });
 });
 
-describe('estOneRm (Epley)', () => {
-  it('estimates the classical formula', () => {
-    expect(estOneRm(100, 10)).toBeCloseTo(133.33, 1);
-    expect(estOneRm(100, 1)).toBeCloseTo(103.33, 1);
+describe('formatE1rmTrendSummary', () => {
+  it('300 x 9 then 300 x 10 rises with unit and honest percent', () => {
+    const firstKg = effectiveE1rmKg({
+      weightKg: fromDisplayWeight(300, 'lb'),
+      reps: 9,
+      loadBasis: 'total',
+    });
+    const lastKg = effectiveE1rmKg({
+      weightKg: fromDisplayWeight(300, 'lb'),
+      reps: 10,
+      loadBasis: 'total',
+    });
+    const summary = formatE1rmTrendSummary(firstKg, lastKg, 'lb');
+    expect(summary.first).toBe(390);
+    expect(summary.last).toBe(400);
+    expect(summary.last).toBeGreaterThan(summary.first);
+    expect(summary.pct).toBe(3);
+    expect(summary.figure).toBe(joinFacts(['390 → 400 lb', '+3%']));
+    expect(summary.summaryLine).toBe(joinFacts(['Est. 1RM 390 → 400 lb', '+3%']));
   });
-  it('zeroes on empty sets', () => {
-    expect(estOneRm(0, 10)).toBe(0);
-    expect(estOneRm(100, 0)).toBe(0);
+
+  it('a fall in weight falls with a negative percent', () => {
+    const firstKg = effectiveE1rmKg({
+      weightKg: fromDisplayWeight(300, 'lb'),
+      reps: 10,
+      loadBasis: 'total',
+    });
+    const lastKg = effectiveE1rmKg({
+      weightKg: fromDisplayWeight(270, 'lb'),
+      reps: 10,
+      loadBasis: 'total',
+    });
+    const summary = formatE1rmTrendSummary(firstKg, lastKg, 'lb');
+    expect(summary.first).toBe(400);
+    expect(summary.last).toBe(360);
+    expect(summary.last).toBeLessThan(summary.first);
+    expect(summary.pct).toBe(-10);
+    expect(summary.figure).toBe(joinFacts(['400 → 360 lb', '-10%']));
+    expect(summary.summaryLine).toBe(joinFacts(['Est. 1RM 400 → 360 lb', '-10%']));
+  });
+
+  it('a first value of zero prints no percent', () => {
+    const lastKg = effectiveE1rmKg({
+      weightKg: 100,
+      reps: 10,
+      loadBasis: 'total',
+    });
+    const summary = formatE1rmTrendSummary(0, lastKg, 'kg');
+    expect(summary.first).toBe(0);
+    expect(summary.last).toBe(133.3);
+    expect(summary.pct).toBeNull();
+    expect(summary.pctText).toBeNull();
+    expect(summary.figure).toBe('0 → 133.3 kg');
+    expect(summary.summaryLine).toBe('Est. 1RM 0 → 133.3 kg');
+    expect(summary.figure).not.toContain('%');
+    expect(summary.summaryLine).not.toContain('%');
   });
 });
 
@@ -346,6 +397,89 @@ describe('deriveTopLiftTrends (Analytics)', () => {
     expect(trends[1].setupLabel).toBe('single pulley');
     expect(trends[1].sessions).toBe(2);
     expect(trends[1].points.map((p) => p.weightKg)).toEqual([115, 120]);
+  });
+
+  it('300 x 9 then 300 x 10 rises in e1rmKg across both deriveTrajectory and deriveTopLiftTrends', () => {
+    const now = Date.parse('2027-01-10T12:00:00Z');
+    const w300 = fromDisplayWeight(300, 'lb');
+    const history = [
+      session('2027-01-02T10:00:00Z', 'Lat Pulldown', [], [{ weight: w300, reps: 9 }], {
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+      }),
+      session('2027-01-06T10:00:00Z', 'Lat Pulldown', [], [{ weight: w300, reps: 10 }], {
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+      }),
+    ];
+
+    const traj = deriveTrajectory(history, 'Lat Pulldown');
+    const trends = deriveTopLiftTrends(history, 30, 6, now);
+    expect(trends).toHaveLength(1);
+    expect(traj.points.map((p) => p.e1rmKg)).toEqual(trends[0].points.map((p) => p.e1rmKg));
+    expect(trends[0].points[1].e1rmKg).toBeGreaterThan(trends[0].points[0].e1rmKg);
+    expect(trends[0].points[0].e1rmKg).toBeCloseTo(
+      effectiveE1rmKg({ weightKg: w300, reps: 9, loadBasis: 'total' }),
+      6,
+    );
+    expect(trends[0].points[1].e1rmKg).toBeCloseTo(
+      effectiveE1rmKg({ weightKg: w300, reps: 10, loadBasis: 'total' }),
+      6,
+    );
+  });
+
+  it('a per-side lift is estimated on both sides together, matching computePersonalBests', () => {
+    const now = Date.parse('2027-01-10T12:00:00Z');
+    const w30 = fromDisplayWeight(30, 'lb');
+    const history = [
+      session('2027-01-02T10:00:00Z', 'Dumbbell Curl', [], [{ weight: w30, reps: 10 }], {
+        setupLabel: null,
+        loadBasis: 'per-side',
+      }),
+      session('2027-01-06T10:00:00Z', 'Dumbbell Curl', [], [{ weight: w30, reps: 12 }], {
+        setupLabel: null,
+        loadBasis: 'per-side',
+      }),
+    ];
+
+    const trends = deriveTopLiftTrends(history, 30, 6, now);
+    const bests = computePersonalBests(history);
+    expect(trends).toHaveLength(1);
+    expect(trends[0].points[0].e1rmKg).toBeCloseTo(
+      effectiveE1rmKg({ weightKg: w30, reps: 10, loadBasis: 'per-side' }),
+      6,
+    );
+    expect(trends[0].points[1].e1rmKg).toBeCloseTo(bests[0].bestE1rm, 6);
+    expect(trends[0].points[1].e1rmKg).toBeGreaterThan(trends[0].points[0].e1rmKg);
+  });
+
+  it('includes additive as-of bodyweight for bodyweight lifts via effectiveE1rmKg', () => {
+    const now = Date.parse('2027-01-10T12:00:00Z');
+    const bwEntries = [{ weightKg: 80, recordedAt: '2027-01-01T08:00:00Z' }];
+    const history = [
+      session('2027-01-02T10:00:00Z', 'Pull-Up', [], [{ weight: 0, reps: 8 }], {
+        setupLabel: null,
+        loadBasis: 'total',
+      }),
+      session('2027-01-06T10:00:00Z', 'Pull-Up', [], [{ weight: 0, reps: 10 }], {
+        setupLabel: null,
+        loadBasis: 'total',
+      }),
+    ];
+
+    const trends = deriveTopLiftTrends(history, 30, 6, now, bwEntries);
+    expect(trends).toHaveLength(1);
+    expect(trends[0].points[0].e1rmKg).toBeCloseTo(
+      effectiveE1rmKg({
+        weightKg: 0,
+        reps: 8,
+        loadBasis: 'total',
+        bodyweightKg: 80,
+        bodyweightFactor: 0.95,
+      }),
+      6,
+    );
+    expect(trends[0].points[1].e1rmKg).toBeGreaterThan(trends[0].points[0].e1rmKg);
   });
 });
 
