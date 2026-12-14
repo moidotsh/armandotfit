@@ -3,21 +3,28 @@
 // exercise row stays perfectly clean; one small ⇄ glyph sits in the
 // station meta. Tap it and the bench slides up as a ruled sheet on the
 // field (mode-following — chalk or iron per the user's preference):
-// the current exercise marked in the strike tone, the slot's DEFAULT —
-// what the program authored there, present whenever the slot has
-// strayed (a swap, or a prescription edit) — and ranked alternatives
-// as ruled bench rows with a WHY line per row: the shared muscles and
-// equipment that earned the rank. Picking the default clears the
+// under the title sits a rule-field search ("Search the catalog", 22px
+// search glyph, label "Search all lifts"). With an empty query it shows
+// the current exercise, the slot's DEFAULT — what the program authored
+// there, present whenever the slot has strayed (a swap, or a
+// prescription edit) — and ranked alternatives as ruled bench rows with
+// a WHY line per row: the shared muscles and equipment that earned the
+// rank. With a query it searches the full catalog (case-insensitive,
+// excluding the current exercise), ranked matches first and the rest
+// after with their own muscles and equipment as their WHY line. Names
+// and WHY lines wrap without truncation. Picking the default clears the
 // slot's standing edit whole (exercise AND Rx — the original is a
 // function of the program, never stored). Tap a name, done.
 
-import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Search } from '@tamagui/lucide-icons-2';
 import { MobileSheet } from '../MobilePremium';
 import { useAppTheme } from '../../context';
 import { joinFacts } from '../../utils';
 import { rankAlternatives } from '../../services';
 import {
+  SYSTEM_EXERCISES,
   SYSTEM_EXERCISES_BY_SLUG,
   MUSCLE_DISPLAY_NAMES,
   EQUIPMENT_DISPLAY_NAMES,
@@ -75,6 +82,23 @@ function whyLine(candidate: SystemExerciseData, current: SystemExerciseData): st
   );
 }
 
+/** The WHY line for a catalog search match that is not a ranked alternative:
+ *  its own primary muscles + equipment via the same joinFacts, without
+ *  inventing a rank. */
+function catalogWhyLine(candidate: SystemExerciseData): string {
+  const muscles = candidate.primaryMuscles
+    .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
+    .filter(Boolean);
+  const equipment = equipmentSlugs(candidate)
+    .map((e) => EQUIPMENT_DISPLAY_NAMES[e as EquipmentSlug])
+    .filter(Boolean);
+  return joinFacts(
+    [...muscles.slice(0, 2), ...equipment.slice(0, 1)]
+      .filter(Boolean)
+      .map((s) => s.toLowerCase()),
+  );
+}
+
 interface BenchRow {
   slug: string;
   name: string;
@@ -111,6 +135,18 @@ export function InkRail({
   testID,
 }: InkRailProps) {
   const { colors } = useAppTheme();
+  const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setSearchFocused(false);
+    }
+  }, [open, currentSlug]);
+
+  const trimmedQuery = query.trim().toLowerCase();
+  const searchActive = searchFocused || query.length > 0;
 
   const items = useMemo<{ rows: BenchRow[]; current: SystemExerciseData | undefined }>(() => {
     const current = currentSlug
@@ -118,10 +154,45 @@ export function InkRail({
       : undefined;
     if (!current) return { rows: [], current: undefined };
 
-    const rows: BenchRow[] = [
-      { slug: current.slug, name: current.name, isCurrent: true, isProgrammed: false, why: null, step: stepFor(current.slug) },
-    ];
-    if (programmed && programmed.slug !== current.slug) {
+    const rankedAlts = rankAlternatives(current, 6);
+
+    if (!trimmedQuery) {
+      const rows: BenchRow[] = [
+        { slug: current.slug, name: current.name, isCurrent: true, isProgrammed: false, why: null, step: stepFor(current.slug) },
+      ];
+      if (programmed && programmed.slug !== current.slug) {
+        rows.push({
+          slug: programmed.slug,
+          name: programmed.name,
+          isCurrent: false,
+          isProgrammed: true,
+          why: null,
+          step: stepFor(programmed.slug),
+        });
+      }
+      for (const alt of rankedAlts) {
+        if (programmed && alt.exercise.slug === programmed.slug) continue;
+        rows.push({
+          slug: alt.exercise.slug,
+          name: alt.exercise.name,
+          isCurrent: false,
+          isProgrammed: false,
+          why: whyLine(alt.exercise, current),
+          step: stepFor(alt.exercise.slug),
+        });
+      }
+      return { rows, current };
+    }
+
+    const rows: BenchRow[] = [];
+    const seen = new Set<string>([current.slug]);
+
+    if (
+      programmed &&
+      programmed.slug !== current.slug &&
+      programmed.name.toLowerCase().includes(trimmedQuery)
+    ) {
+      seen.add(programmed.slug);
       rows.push({
         slug: programmed.slug,
         name: programmed.name,
@@ -131,8 +202,11 @@ export function InkRail({
         step: stepFor(programmed.slug),
       });
     }
-    for (const alt of rankAlternatives(current, 6)) {
-      if (programmed && alt.exercise.slug === programmed.slug) continue;
+
+    for (const alt of rankedAlts) {
+      if (seen.has(alt.exercise.slug)) continue;
+      if (!alt.exercise.name.toLowerCase().includes(trimmedQuery)) continue;
+      seen.add(alt.exercise.slug);
       rows.push({
         slug: alt.exercise.slug,
         name: alt.exercise.name,
@@ -142,8 +216,23 @@ export function InkRail({
         step: stepFor(alt.exercise.slug),
       });
     }
+
+    for (const exercise of SYSTEM_EXERCISES) {
+      if (seen.has(exercise.slug)) continue;
+      if (!exercise.name.toLowerCase().includes(trimmedQuery)) continue;
+      seen.add(exercise.slug);
+      rows.push({
+        slug: exercise.slug,
+        name: exercise.name,
+        isCurrent: false,
+        isProgrammed: false,
+        why: catalogWhyLine(exercise) || null,
+        step: stepFor(exercise.slug),
+      });
+    }
+
     return { rows, current };
-  }, [currentSlug, programmed]);
+  }, [currentSlug, programmed, trimmedQuery]);
 
   return (
     <MobileSheet
@@ -157,7 +246,46 @@ export function InkRail({
         <Text style={[styles.plateEyebrow, { color: colors.textMuted }]}>
           THE SWAP BENCH
         </Text>
-        <View style={styles.list}>
+        <View style={styles.searchHold}>
+          <View
+            style={[
+              styles.searchField,
+              {
+                borderBottomWidth: searchFocused ? 2 : 1,
+                borderBottomColor: searchFocused ? colors.text : colors.border,
+                paddingBottom: searchFocused ? 0 : 1,
+              },
+            ]}
+          >
+            <View style={styles.searchGlyph} pointerEvents="none">
+              <Search
+                size={22}
+                strokeWidth={2}
+                color={searchActive ? colors.text : colors.textMuted}
+              />
+            </View>
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search the catalog"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Search all lifts"
+              autoCapitalize="none"
+              autoCorrect={false}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+              style={[styles.searchInput, { color: colors.text }]}
+              testID={testID ? `${testID}-search` : undefined}
+              underlineColorAndroid="transparent"
+            />
+          </View>
+        </View>
+        <ScrollView
+          style={styles.listScroll}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           {items.rows.map((item, i) => (
             <Pressable
               key={item.slug}
@@ -195,29 +323,33 @@ export function InkRail({
                 testID={testID ? `${testID}-tick-${item.slug}` : undefined}
               />
               <View style={styles.rowMain}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.name, { color: colors.text }]}
-                >
+                <Text style={[styles.name, { color: colors.text }]}>
                   {item.isProgrammed ? `↺ ${item.name}` : item.name}
                 </Text>
                 {item.why ? (
-                  <Text numberOfLines={1} style={[styles.why, { color: colors.textMuted }]}>
+                  <Text style={[styles.why, { color: colors.textMuted }]}>
                     {item.why}
                   </Text>
                 ) : null}
               </View>
-              <Text
-                style={[
-                  styles.meta,
-                  { color: item.isCurrent ? colors.textSecondary : colors.textMuted },
-                ]}
-              >
-                {item.isCurrent ? 'CURRENT' : item.isProgrammed ? 'DEFAULT' : ''}
-              </Text>
+              {item.isCurrent || item.isProgrammed ? (
+                <Text
+                  style={[
+                    styles.meta,
+                    { color: item.isCurrent ? colors.textSecondary : colors.textMuted },
+                  ]}
+                >
+                  {item.isCurrent ? 'CURRENT' : 'DEFAULT'}
+                </Text>
+              ) : null}
             </Pressable>
           ))}
-        </View>
+          {trimmedQuery.length > 0 && items.rows.length === 0 ? (
+            <Text style={[styles.emptyNote, { color: colors.textMuted }]}>
+              Nothing in the catalog matches.
+            </Text>
+          ) : null}
+        </ScrollView>
       </View>
     </MobileSheet>
   );
@@ -244,6 +376,33 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 6,
   },
+  searchHold: {
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
+  searchField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+  },
+  searchGlyph: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  searchInput: {
+    ...theme.typography.mobileItemTitle,
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 0,
+    paddingVertical: 8,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    outlineWidth: 0,
+  },
+  listScroll: {
+    maxHeight: 420,
+  },
   list: {
     paddingBottom: 8,
   },
@@ -253,6 +412,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     minHeight: 60,
     paddingHorizontal: 20,
+    paddingVertical: 10,
     gap: 12,
     borderBottomWidth: 1,
   },
@@ -265,7 +425,7 @@ const styles = StyleSheet.create({
   },
   rowMain: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   name: {
     // Bench rows are body voice (platform sans) — the display face is
@@ -274,9 +434,16 @@ const styles = StyleSheet.create({
   },
   why: {
     ...theme.typography.mobileTag,
+    lineHeight: 15,
   },
   meta: {
     ...theme.typography.mobileEyebrow,
+    flexShrink: 0,
+  },
+  emptyNote: {
+    ...theme.typography.mobileMeta,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
   },
 });
 

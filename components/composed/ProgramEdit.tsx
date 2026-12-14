@@ -12,8 +12,9 @@
 //   SetupPinSheet     the setup bench: pin one setup label (or plain
 //                     setup) on the slot, or clear the pin back to the
 //                     program's own setup
-//   AddExerciseSheet  the catalog picker for adds — search, zone ticks,
-//                     tap to add at the window's next free position
+//   AddExerciseSheet  the catalog picker for adds — rule-field search,
+//                     wrapping names with plain-word zones, tap to add
+//                     at the window's next free position
 //
 // Every write lands in the programOverrideStore as a ProgramSlotOverride;
 // the authored program stays the DEFAULT and restoring is always one
@@ -21,17 +22,16 @@
 // or the page's RESTORE TO DEFAULTS.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Check, Pencil, Plus } from '@tamagui/lucide-icons-2';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Check, Pencil, Plus, Search } from '@tamagui/lucide-icons-2';
 import {
   MobileInput,
   MobilePrimaryButton,
   MobileSheet,
   MobileStepper,
-  SearchField,
 } from '../MobilePremium';
 import { useAppTheme } from '../../context';
-import { SYSTEM_EXERCISES } from '../../shared/exercises';
+import { SYSTEM_EXERCISES, type SystemExerciseData } from '../../shared/exercises';
 import {
   MAX_SETUP_LABEL_LENGTH,
   normalizeSetupLabel,
@@ -39,7 +39,6 @@ import {
   type SetupSummary,
 } from '../../services';
 import { theme, PRESS_DIP } from '../../constants';
-import { zoneStepFor } from './InkRail';
 
 // ── THE HEAD'S PENCIL ─────────────────────────────────────────────────
 
@@ -640,6 +639,17 @@ export interface AddExerciseSheetProps {
 
 const PICKER_ROW_CAP = 40;
 
+type PickerModality = NonNullable<SystemExerciseData['modality']>;
+
+const ZONE_WORD: Record<PickerModality, string> = {
+  barbell: 'Barbell',
+  dumbbell: 'Dumbbell',
+  cable: 'Cable',
+  machine: 'Machine',
+  floor: 'Bodyweight',
+  cardio: 'Cardio',
+};
+
 export function AddExerciseSheet({
   open,
   onOpenChange,
@@ -649,8 +659,12 @@ export function AddExerciseSheet({
 }: AddExerciseSheetProps) {
   const { colors } = useAppTheme();
   const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   useEffect(() => {
-    if (open) setQuery('');
+    if (open) {
+      setQuery('');
+      setSearchFocused(false);
+    }
   }, [open]);
 
   const rows = useMemo(() => {
@@ -659,6 +673,8 @@ export function AddExerciseSheet({
       (e) => !q || e.name.toLowerCase().includes(q),
     );
   }, [query, excludeSlugs]);
+
+  const searchActive = searchFocused || query.length > 0;
 
   return (
     <MobileSheet
@@ -669,18 +685,49 @@ export function AddExerciseSheet({
       testID={testID}
     >
       <View style={[styles.plate, { backgroundColor: colors.card }]}>
-        <Text style={[styles.plateEyebrow, { color: colors.textMuted }]}>ADD EXERCISE</Text>
+        <Text style={[styles.plateEyebrow, { color: colors.textMuted }]}>Add exercise</Text>
         <View style={styles.searchHold}>
-          <SearchField
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search the catalog"
-            autoFocus
-            testID={testID ? `${testID}-search` : undefined}
-          />
+          <View
+            style={[
+              styles.pickerSearchField,
+              {
+                borderBottomWidth: searchFocused ? 2 : 1,
+                borderBottomColor: searchFocused ? colors.text : colors.border,
+                paddingBottom: searchFocused ? 0 : 1,
+              },
+            ]}
+          >
+            <View style={styles.pickerSearchGlyph} pointerEvents="none">
+              <Search
+                size={22}
+                strokeWidth={2}
+                color={searchActive ? colors.text : colors.textMuted}
+              />
+            </View>
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search the catalog"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Search the catalog"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+              style={[styles.pickerSearchInput, { color: colors.text }]}
+              testID={testID ? `${testID}-search` : undefined}
+              underlineColorAndroid="transparent"
+            />
+          </View>
         </View>
-        <View style={styles.list}>
-          {rows.slice(0, PICKER_ROW_CAP).map((e, i) => (
+        <ScrollView
+          style={styles.pickerList}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {rows.slice(0, PICKER_ROW_CAP).map((e) => (
             <Pressable
               key={e.slug}
               onPress={() => {
@@ -690,23 +737,17 @@ export function AddExerciseSheet({
               accessibilityRole="button"
               accessibilityLabel={`Add ${e.name}`}
               style={({ pressed }) => [
-                styles.row,
-                { borderBottomColor: colors.mobilePremium.hairlineBorder },
-                i === Math.min(rows.length, PICKER_ROW_CAP) - 1
-                  ? { borderBottomWidth: 0 }
-                  : null,
+                styles.pickerRow,
+                { borderBottomColor: colors.border },
                 pressed ? { opacity: PRESS_DIP } : null,
               ]}
               testID={testID ? `${testID}-pick-${e.slug}` : undefined}
             >
-              <View
-                style={[styles.zoneTick, { backgroundColor: colors.meter[zoneStepFor(e.slug)] }]}
-              />
-              <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
+              <Text style={[styles.name, { color: colors.text }]}>
                 {e.name}
               </Text>
-              <Text style={[styles.meta, { color: colors.textMuted }]}>
-                {(e.modality ?? 'machine').toUpperCase()}
+              <Text style={[styles.pickerZone, { color: colors.textMuted }]}>
+                {ZONE_WORD[e.modality ?? 'machine']}
               </Text>
             </Pressable>
           ))}
@@ -717,10 +758,10 @@ export function AddExerciseSheet({
           ) : null}
           {rows.length > PICKER_ROW_CAP ? (
             <Text style={[styles.emptyNote, { color: colors.textMuted }]}>
-              {`Narrow the search — ${rows.length - PICKER_ROW_CAP} more hidden.`}
+              {`Narrow the search: ${rows.length - PICKER_ROW_CAP} more hidden.`}
             </Text>
           ) : null}
-        </View>
+        </ScrollView>
       </View>
     </MobileSheet>
   );
@@ -768,6 +809,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 8,
   },
+  pickerSearchField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+  },
+  pickerSearchGlyph: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pickerSearchInput: {
+    ...theme.typography.mobileItemTitle,
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 0,
+    paddingVertical: 8,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    outlineWidth: 0,
+  },
+  pickerList: {
+    maxHeight: 420,
+  },
   list: {
     paddingBottom: 8,
   },
@@ -779,20 +843,28 @@ const styles = StyleSheet.create({
     gap: 12,
     borderBottomWidth: 1,
   },
-  zoneTick: {
-    width: 3,
-    height: 26,
-    borderRadius: 1,
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    gap: 12,
+    borderBottomWidth: 1,
   },
   name: {
     ...theme.typography.mobileItemTitle,
     flex: 1,
   },
+  pickerZone: {
+    ...theme.typography.mobileMeta,
+    flexShrink: 0,
+  },
   meta: {
     ...theme.typography.mobileEyebrow,
   },
   emptyNote: {
-    ...theme.typography.mobileTag,
+    ...theme.typography.mobileMeta,
     paddingHorizontal: 20,
     paddingVertical: 12,
   },

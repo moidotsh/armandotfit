@@ -1,14 +1,17 @@
 // app/exercise-database.tsx
 // THE DIRECTORY (docs/architecture/interval-thesis.md §8; redesign run
-// d10, owner 2026-12-12): "Find a lift." The SEARCH FIELD IS THE
-// HEADLINE — its placeholder printed in ink at the 40 rank over one
-// hairline (the rule thickens to 2px ink while armed, the rule
-// field's law); once it holds text the query prints at the row rank
-// (17/600), still in ink. Under it the ZONE CHIPS speak in whole
-// words (Barbell, Dumbbell, …): 32 tall, wrapping onto a second row
-// rather than scrolling, the chosen zone an INK FIELD with paper
-// text. The catalog beneath is a ruled list grouped by EQUIPMENT ZONE
-// — the gym's geography, free weights first, the mats last. Each
+// d10 + d16, owner 2026-12-13): "Find a lift." The SEARCH FIELD IS THE
+// HEADLINE — led by a 22px search glyph (muted while empty and unfocused,
+// ink when active), its placeholder printed in ink at the 40 rank over one
+// hairline (the rule thickens to 2px ink while armed, the rule field's
+// law); once it holds text the query prints at the row rank (17/600),
+// still in ink. While a session runs (the add flow from the Floor), the
+// field takes focus on open and prints one hint line ("Tap a lift to add
+// it to this session.") 4 above the zone chips. Under it the ZONE CHIPS
+// speak in whole words (Barbell, Dumbbell, …): 32 tall, wrapping onto a
+// second row rather than scrolling, the chosen zone an INK FIELD with
+// paper text. The catalog beneath is a ruled list grouped by EQUIPMENT
+// ZONE — the gym's geography, free weights first, the mats last. Each
 // SECTION HEAD is a label in caps, muted, closed by a rule — 2px ink
 // under the first head on the page, a hairline under the rest — and
 // the zone tick is gone (the word carries the zone; furniture never
@@ -31,6 +34,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Search } from '@tamagui/lucide-icons-2';
 import { MobileInput, EmptyState } from '../components/MobilePremium';
 import { BoardShell } from '../components/composed';
 import { useAppTheme, useToast } from '../context';
@@ -170,6 +174,7 @@ export default function ExerciseDatabaseScreen() {
 
   const resultCount = matchedEntries.length;
   const searchText = filter.search ?? '';
+  const searchActive = searchArmed || searchText.length > 0;
   const firstSectionKey = sections[0]?.key;
 
   return (
@@ -181,49 +186,66 @@ export default function ExerciseDatabaseScreen() {
             round-trips), making multi-word searches untypeable.
             Matching trims at use (the `q` above). */}
         <View>
-          {/* THE SEARCH IS THE HEADLINE. The placeholder is an
-              overlaid text node at the 40 rank in ink, so the page
-              states its purpose before the first keystroke; the typed
-              query takes the row rank in the same slot. One hairline
-              under the field is the page's spent rule — 2px ink while
-              armed. */}
-          <View style={styles.searchLine}>
-            {searchText.length === 0 ? (
-              <Text
-                style={[styles.searchPlaceholder, styles.searchFill, { color: colors.text }]}
-                pointerEvents="none"
-              >
-                Find a lift
-              </Text>
-            ) : null}
-            <TextInput
-              value={searchText}
-              onChangeText={(text: string) => setFilter({ search: text || undefined })}
-              accessibilityLabel="Search exercises"
-              style={[
-                styles.searchInput,
-                styles.searchFill,
-                { color: colors.text },
-              ]}
-              autoCorrect={false}
-              autoCapitalize="none"
-              onFocus={() => setSearchArmed(true)}
-              onBlur={() => setSearchArmed(false)}
-              testID="exercise-search-field"
-              underlineColorAndroid="transparent"
-            />
-          </View>
+          {/* THE SEARCH IS THE HEADLINE, read as a search: a 22px search
+              glyph at the left (muted while empty and unfocused, ink
+              otherwise), the placeholder overlaid at the 40 rank in ink
+              so the page states its purpose before the first keystroke,
+              and the typed query at the row rank in the same slot. One
+              hairline under the field thickens to 2px ink while armed. */}
           <View
             style={[
-              styles.searchRule,
-              searchArmed ? styles.searchRuleArmed : null,
-              { backgroundColor: searchArmed ? colors.text : colors.border },
+              styles.searchRow,
+              {
+                borderBottomWidth: searchArmed ? 2 : 1,
+                borderBottomColor: searchArmed ? colors.text : colors.border,
+                paddingBottom: searchArmed ? 5 : 6,
+              },
             ]}
-          />
+          >
+            <View style={styles.searchGlyph} pointerEvents="none">
+              <Search
+                size={22}
+                strokeWidth={2}
+                color={searchActive ? colors.text : colors.textMuted}
+              />
+            </View>
+            <View style={styles.searchLine}>
+              {searchText.length === 0 ? (
+                <Text
+                  style={[styles.searchPlaceholder, { color: colors.text }]}
+                  pointerEvents="none"
+                >
+                  Find a lift
+                </Text>
+              ) : null}
+              <TextInput
+                value={searchText}
+                onChangeText={(text: string) => setFilter({ search: text || undefined })}
+                accessibilityLabel="Search exercises"
+                style={[
+                  styles.searchInput,
+                  styles.searchFill,
+                  { color: colors.text },
+                ]}
+                autoCorrect={false}
+                autoCapitalize="none"
+                autoFocus={isSessionActive}
+                onFocus={() => setSearchArmed(true)}
+                onBlur={() => setSearchArmed(false)}
+                testID="exercise-search-field"
+                underlineColorAndroid="transparent"
+              />
+            </View>
+          </View>
+          {isSessionActive ? (
+            <Text style={[styles.addFlowHint, { color: colors.textSecondary }]}>
+              Tap a lift to add it to this session.
+            </Text>
+          ) : null}
           {/* THE ZONE CHIPS — whole words, 32 tall, wrapping. The
               chosen zone is an ink field with paper text; the rest are
               hairline-framed cells on the ground. */}
-          <View style={styles.chips}>
+          <View style={[styles.chips, isSessionActive ? styles.chipsAfterHint : null]}>
             {ZONES.map((z) => {
               const selected = filter.modality === z.modality;
               const word = ZONE_WORD[z.modality];
@@ -450,12 +472,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: PAGE_GUTTER,
     paddingTop: 4,
   },
-  // THE SEARCH HEADLINE — a fixed 48 line: the placeholder (40 rank)
-  // sizes it while empty, the absolute input keeps it once typing
-  // begins. Nothing moves when the first character lands.
+  // THE SEARCH HEADLINE — the rule field at headline rank: a 22px
+  // search glyph beside a fixed 48 line, over one rule (1px hairline,
+  // 2px ink while armed). Nothing moves on focus or first keystroke.
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+  },
+  searchGlyph: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   searchLine: {
+    flex: 1,
     height: 48,
     justifyContent: 'center',
+    position: 'relative',
   },
   searchFill: {
     position: 'absolute',
@@ -466,6 +500,9 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: {
     ...theme.typography.mobileHero,
+    position: 'absolute',
+    left: 0,
+    right: 0,
   },
   searchInput: {
     ...theme.typography.mobileItemTitle,
@@ -474,13 +511,11 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     backgroundColor: 'transparent',
     opacity: 1,
+    outlineWidth: 0,
   },
-  searchRule: {
-    height: 1,
-    marginTop: 6,
-  },
-  searchRuleArmed: {
-    height: 2,
+  addFlowHint: {
+    ...theme.typography.mobileMeta,
+    marginTop: 8,
   },
   // THE ZONE CHIPS — 32 tall, wrapping onto a second row rather than
   // scrolling; 8 between chips.
@@ -490,6 +525,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     columnGap: 8,
     rowGap: 8,
+  },
+  chipsAfterHint: {
+    marginTop: 4,
   },
   chip: {
     minHeight: 32,
