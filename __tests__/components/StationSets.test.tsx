@@ -1,13 +1,16 @@
 // __tests__/components/StationSets.test.tsx
-// Tests for StationSets: horizontal TimetableCell strip, done/live/planned/add
-// states, PR stamp in top-left corner, 44x44 remove button, bodyweight display,
-// testIDs, and accessibility labels.
+// Tests for StationSets: the Floor's set row as a wrapping strip of
+// TimetableCells that never scrolls sideways (d21) — done/live/planned/add
+// states, PR stamp in top-left corner, 44x44 remove button, bodyweight
+// display, testIDs, accessibility labels, and the wrap arithmetic (up to
+// five cells share 350 on one line; the sixth wraps at the same width).
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
 import { StationSets } from '../../components/composed/StationSets';
+import { SESSION_TIMETABLE_CELL_FLOOR } from '../../components/composed';
 import { COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
 import { joinFacts } from '../../utils';
 import { theme } from '../../constants';
@@ -34,6 +37,29 @@ function flattenedStyle(el: Element | null): Record<string, unknown> {
   };
   visit(raw);
   return out;
+}
+
+function reactProps(el: Element | null): Record<string, unknown> {
+  if (!el) return {};
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+  if (!key) return {};
+  return (el as unknown as Record<string, Record<string, unknown>>)[key] ?? {};
+}
+
+/** Lay the strip out at a measured container width, the way onLayout would. */
+function layoutAt(container: HTMLElement, width: number) {
+  const strip = container.querySelector('[testid="stage-set-strip"]');
+  const onLayout = reactProps(strip).onLayout;
+  if (typeof onLayout !== 'function') throw new Error('strip has no onLayout');
+  act(() => {
+    (onLayout as (e: unknown) => void)({ nativeEvent: { layout: { width, height: 0 } } });
+  });
+}
+
+function slotWidths(container: HTMLElement, line: number): number[] {
+  const el = container.querySelector(`[testid="stage-set-line-${line}"]`);
+  if (!el) throw new Error(`no line ${line}`);
+  return Array.from(el.children).map((slot) => Number(flattenedStyle(slot).width));
 }
 
 const X = COPY_MULTIPLY;
@@ -116,7 +142,7 @@ describe('StationSets', () => {
     expect(container.querySelector('[testid="stage-set-planned-4"]')).toBeNull();
   });
 
-  it('switches the live cell to "Set n · add" once logged sets reach or pass the plan and never wraps', () => {
+  it('switches the live cell to "Set n · add" once logged sets reach or pass the plan, with nothing scrolling sideways', () => {
     const sets = [1, 2, 3, 4].map((position) => ({
       localId: `s${position}`,
       position,
@@ -140,12 +166,67 @@ describe('StationSets', () => {
     expect(liveCell?.textContent).toContain(joinFacts(['Set 5', 'add']));
     expect(liveCell?.textContent).toContain(`${X} 10${R}12`);
 
-    const stripScroll = container.querySelector('[testid="stage-set-strip"]');
-    expect(stripScroll?.getAttribute('horizontal')).toBeDefined();
-
-    // Every cell slot enforces minWidth >= 78.
+    // The strip's seat is a plain View (no `horizontal` prop, no scrollview
+    // host) carrying the former scroller's testID; every cell slot carries
+    // its width explicitly and never shrinks — nothing can scroll sideways.
+    const stripSeat = container.querySelector('[testid="stage-set-strip"]');
+    expect(stripSeat?.tagName.toLowerCase()).toBe('view');
+    expect(reactProps(stripSeat).horizontal).toBeUndefined();
+    expect(container.querySelectorAll('scrollview')).toHaveLength(0);
     const row1Slot = container.querySelector('[testid="stage-set-row-1"]')?.parentElement ?? null;
-    expect(flattenedStyle(row1Slot).minWidth).toBe(78);
+    expect(Number(flattenedStyle(row1Slot).width)).toBeGreaterThanOrEqual(SESSION_TIMETABLE_CELL_FLOOR);
+    expect(flattenedStyle(row1Slot).minWidth).toBeUndefined();
+    expect(flattenedStyle(row1Slot).flexShrink).toBe(0);
+  });
+
+  it('shares the strip equally and wraps past five cells at the same width — never sideways', () => {
+    const six = [1, 2, 3, 4, 5, 6].map((position) => ({
+      localId: `s${position}`,
+      position,
+      displayWeight: '100',
+      reps: 8,
+    }));
+    const { container } = render(
+      <Wrap>
+        <StationSets sets={six} plannedSets={6} targetRange={`8${R}10`} unit="lb" onRemove={() => {}} />
+      </Wrap>,
+    );
+
+    // Six logged sets plus the live "Set 7 · add" cell: at 350 the share
+    // (50) is below the floor, so five go on line 1 at 70 and two wrap.
+    layoutAt(container, 350);
+    expect(slotWidths(container, 0)).toEqual([70, 70, 70, 70, 70]);
+    expect(slotWidths(container, 1)).toEqual([70, 70]);
+    // Order survives the wrap: line 2 opens with Set 6, then the live cell.
+    const line2 = container.querySelector('[testid="stage-set-line-1"]');
+    expect(line2?.children[0]?.querySelector('[testid="stage-set-row-6"]')).not.toBeNull();
+    expect(line2?.children[1]?.querySelector('[testid="stage-set-live"]')).not.toBeNull();
+    // A wrapped line overlaps the line above by its frame: one hairline.
+    expect(flattenedStyle(line2).marginTop).toBe(-1);
+    // At 375's 335 the share is 55.8: four per line at 83.75, three lines.
+    layoutAt(container, 335);
+    expect(slotWidths(container, 0)).toEqual([83.75, 83.75, 83.75, 83.75]);
+    expect(slotWidths(container, 1)).toEqual([83.75, 83.75, 83.75]);
+    expect(container.querySelector('[testid="stage-set-line-2"]')).toBeNull();
+  });
+
+  it('keeps the usual three-to-five-set rows on one line, as wide as the strip allows', () => {
+    const { container } = render(
+      <Wrap>
+        <StationSets
+          sets={[{ localId: 's1', position: 1, displayWeight: '100', reps: 8 }]}
+          plannedSets={3}
+          targetRange={`8${R}10`}
+          unit="lb"
+          onRemove={() => {}}
+        />
+      </Wrap>,
+    );
+    layoutAt(container, 350);
+    // Done, live (Set 2), planned (Set 3): three equal cells sharing 350.
+    expect(slotWidths(container, 0)).toEqual([116.66, 116.66, 116.66]);
+    expect(container.querySelector('[testid="stage-set-line-1"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-set-line-0"]')?.children[0]?.querySelector('[testid="stage-set-remove-1"]')).not.toBeNull();
   });
 
   it('prints reps as primary and "reps" as secondary for a bodyweight station', () => {
@@ -191,7 +272,9 @@ describe('StationSets', () => {
     const removeBtn = container.querySelector('[testid="stage-set-remove-1"]');
     const removeStyle = flattenedStyle(removeBtn);
 
-    const cellMinWidth = Number(slotStyle.minWidth);
+    // The slot's width is explicit (never a min the content can outgrow).
+    const cellWidth = Number(slotStyle.width);
+    expect(cellWidth).toBeGreaterThanOrEqual(SESSION_TIMETABLE_CELL_FLOOR);
     const cellMinHeight = Number(cellStyle.minHeight);
     const btnWidth = Number(removeStyle.width);
     const btnHeight = Number(removeStyle.height);
@@ -206,7 +289,7 @@ describe('StationSets', () => {
     expect(btnHeight).toBe(44);
     expect(btnRight).toBeGreaterThanOrEqual(2);
     expect(btnTop).toBeGreaterThanOrEqual(0);
-    expect(btnRight + btnWidth).toBeLessThanOrEqual(cellMinWidth);
+    expect(btnRight + btnWidth).toBeLessThanOrEqual(cellWidth);
     expect(btnTop + btnHeight).toBeLessThanOrEqual(cellMinHeight);
   });
 });

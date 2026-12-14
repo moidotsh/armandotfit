@@ -261,6 +261,7 @@ export default function ExerciseDatabaseScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   accessibilityLabel={`Filter by ${word}`}
+                  hitSlop={{ top: 6, bottom: 6 }}
                   style={({ pressed }) => [
                     styles.chip,
                     {

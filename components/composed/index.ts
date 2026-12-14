@@ -18,8 +18,10 @@ export { TheCardioDock, type TheCardioDockProps } from './TheCardioDock';
 export { StationLines, type StationLinesProps } from './StationLines';
 export {
   SessionTimetable,
+  fitColumns,
   SESSION_TIMETABLE_STATION_WIDTH,
-  SESSION_TIMETABLE_CELL_MIN_WIDTH,
+  SESSION_TIMETABLE_CELL_FLOOR,
+  type FitColumnsResult,
   type SessionTimetableProps,
   type SessionTimetableRow,
   type SessionTimetableCell,

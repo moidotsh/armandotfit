@@ -24,7 +24,7 @@
 | S17 | Date Helpers | System |
 | S18 | Tamagui Type Augmentation | System |
 | S19 | Package Manager — Bun | System |
-| S20 | Pre-commit Hooks (13 audits) | System |
+| S20 | Pre-commit Hooks (14 audits) | System |
 | C1 | Navigation System | Component |
 | C2 | Modal System | Component |
 | C3 | Responsive Architecture | Component |
@@ -163,9 +163,9 @@
 - **Rule:** Bun everywhere. Commit `bun.lock`. Never commit `package-lock.json` or `yarn.lock`.
 - **Audit:** `audit-pattern-compliance.ts` blocks both alternative lockfiles.
 
-### S20. Pre-commit Hooks (13 audits)
-- **Rule:** `.husky/pre-commit` runs the 13 structural audits in CLAUDE.md's pre-commit order + structural ESLint + `tsc --noEmit` — the same set as `bun run lint:structure && bunx tsc --noEmit`, enumerated inline so a failing audit names itself.
-- **Audit codes vs pattern codes:** the 13 audits include SB1 and SB2 — structural audits for the mobile content-width column that follow the SB naming precedent (audit codes and constitution pattern codes are separate namespaces; SB1 already established this).
+### S20. Pre-commit Hooks (14 audits)
+- **Rule:** `.husky/pre-commit` runs the 14 structural audits in CLAUDE.md's pre-commit order + structural ESLint + `tsc --noEmit` — the same set as `bun run lint:structure && bunx tsc --noEmit`, enumerated inline so a failing audit names itself.
+- **Audit codes vs pattern codes:** the 14 audits include SB1 and SB2 (structural audits for the mobile content-width column) and SW (the sideways law, d21) — all following the SB naming precedent (audit codes and constitution pattern codes are separate namespaces; SB1 already established this).
 - **Escape hatches:** `// <check>-exempt` for one-off suppressions with justification; `git commit --no-verify` for genuine emergencies only.
 
 ---
@@ -350,4 +350,4 @@ The shell DOES ship:
 - The auth flow (`app/login.tsx`, `app/register.tsx`, `app/forgot-password.tsx`)
 - The settings screen (`app/settings.tsx`)
 - The design-system showcase (`app/dev/premium.tsx`)
-- The 13-audit pre-commit gate (`scripts/audit-*.ts` + `.husky/pre-commit`)
+- The 14-audit pre-commit gate (`scripts/audit-*.ts` + `.husky/pre-commit`)

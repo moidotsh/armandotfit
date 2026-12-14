@@ -48,7 +48,7 @@ Load-bearing rules that aren't obvious from the code:
 
 ## Pre-commit checks (read before committing)
 
-Armandotfit has 13 structural audits + `verify-design` (the design-law verifier: ramp arithmetic, the square cut, the wire, the full WCAG matrix from `theme.ts` hexes, the red-ration scan — no `accentColor={colors.alert}`, `colors.focus.*` on the chit alone — and the press scan — no numeric dip literal outside `PRESS_DIP`/`PRESS_DIP_PLATE`; chained into `lint:structure`) + `tsc --noEmit` + structural ESLint on every `git commit` via `.husky/pre-commit`. Run them on the working tree **before** staging:
+Armandotfit has 14 structural audits + `verify-design` (the design-law verifier: ramp arithmetic, the square cut, the wire, the full WCAG matrix from `theme.ts` hexes, the red-ration scan — no `accentColor={colors.alert}`, `colors.focus.*` on the chit alone — and the press scan — no numeric dip literal outside `PRESS_DIP`/`PRESS_DIP_PLATE`; chained into `lint:structure`) + `tsc --noEmit` + structural ESLint on every `git commit` via `.husky/pre-commit`. Run them on the working tree **before** staging:
 
     cd armandotfit && bun run lint:structure && bunx tsc --noEmit
 
@@ -57,7 +57,7 @@ Armandotfit has 13 structural audits + `verify-design` (the design-law verifier:
 - **`// <check>-exempt`** — suppresses one violation within a 300-char lookback. Use sparingly with a justification.
 - **`git commit --no-verify`** — skips the hook entirely. Genuine emergencies only.
 
-### The 13 audits, in pre-commit order
+### The 14 audits, in pre-commit order
 
 | # | Script | Codes | Catches |
 |---|--------|-------|---------|
@@ -74,6 +74,7 @@ Armandotfit has 13 structural audits + `verify-design` (the design-law verifier:
 | 11 | `audit-screen-body.ts` | `[SB1]` | Full-screen route missing the body-width policy. Suppress with `// sb1-exempt`. |
 | 12 | `audit-mobile-content-width.ts` | `[SB2-portal]`, `[SB2-magic-number]`, `[SB2-surface]` | Portal panels missing the width spread; literal `maxWidth` under `components/`. |
 | 13 | `audit-shim-sync.ts` | `[shim-sync]`, `[redirect]`, `[dead-shim]` | A shimmed-barrel import the shim doesn't re-export (silent runtime `undefined`); missing metro redirects; stale shim entries. |
+| 14 | `audit-sideways.ts` | `[SW1-scrollview]`, `[SW2-overflow]`, `[SW3-stale]` | THE SIDEWAYS LAW (d21): a `horizontal` ScrollView or `overflowX: auto/scroll` under `app/` or `components/` outside the reasoned `ALLOWLIST` in the script; a stale allowlist entry. The session's grids wrap instead (`fitColumns` in `SessionTimetable.tsx`). |
 
 Structural ESLint adds `[S6]` (`{expr && <Component/>}` render leak) and `[S8]` (raw `fetch()`).
 
@@ -98,7 +99,7 @@ Direct-copy consumer of the public starter (sibling at `../arqavellum`, `github.
 | Change you're making | Update this doc | When |
 |---|---|---|
 | New pattern (S/C/D/SE/T/R code) | `ARCHITECTURE.md` + new `scripts/audit-*.ts` + this file's table. | Always. |
-| New `scripts/audit-*.ts` | This file's 13-audit grid, in run order. | Always. |
+| New `scripts/audit-*.ts` | This file's 14-audit grid, in run order (and the count in S20 of `ARCHITECTURE.md`, the `.husky/pre-commit` header, and `lint:structure`). | Always. |
 | Visual token change | `constants/theme.ts` (canonical) + `docs/architecture/mobile-premium-design-system.md` if kit-level; `scripts/verify-design.ts` enforces the law at gate time. | Always. |
 | New MobilePremium primitive | Design-system doc inventory + the showcase (synced with the kit). | Always. |
 | New hook / utility | Folder barrel (+ showcase demo if visible output). | Always. |

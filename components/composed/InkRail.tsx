@@ -4,17 +4,32 @@
 // station meta. Tap it and the bench slides up as a ruled sheet on the
 // field (mode-following — chalk or iron per the user's preference):
 // under the title sits a rule-field search ("Search the catalog", 22px
-// search glyph, label "Search all lifts"). With an empty query it shows
-// the current exercise, the slot's DEFAULT — what the program authored
-// there, present whenever the slot has strayed (a swap, or a
-// prescription edit) — and ranked alternatives as ruled bench rows with
-// a WHY line per row: the shared muscles and equipment that earned the
-// rank. With a query it searches the full catalog (case-insensitive,
-// excluding the current exercise), ranked matches first and the rest
-// after with their own muscles and equipment as their WHY line. Names
-// and WHY lines wrap without truncation. Picking the default clears the
-// slot's standing edit whole (exercise AND Rx — the original is a
-// function of the program, never stored). Tap a name, done.
+// search glyph, label "Search all lifts"). Under the search, a wrapping
+// row of BODY-PART CHIPS browses by region (d21): `Same muscles` first
+// and selected on every open, then the app's seven regions — Chest,
+// Back, Shoulders, Arms, Legs, Calves, Core — in the library's chip
+// treatment (eyebrow text, hairline frame, square, 32 tall, the chosen
+// chip an ink field with paper text; a 44px touch box through hitSlop).
+// They wrap, never scroll. `Same muscles` is exactly the old bench:
+// with an empty query it shows the current exercise, the slot's DEFAULT
+// — what the program authored there, present whenever the slot has
+// strayed (a swap, or a prescription edit) — and ranked alternatives as
+// ruled bench rows with a WHY line per row: the shared muscles and
+// equipment that earned the rank; with a query it searches the full
+// catalog (case-insensitive, excluding the current exercise), ranked
+// matches first and the rest after with their own muscles and equipment
+// as their WHY line. A region chip keeps the current exercise's row on
+// top and lists under it every catalog lift whose primary muscles
+// include a muscle of that region (REGION_MUSCLES / MUSCLE_TO_REGION in
+// shared/exercises/splitRules.ts — the single source), the current
+// exercise excluded, ranked by closeness through the one scorer
+// (`rankCandidates` in services/substitutionService.ts), each with its
+// catalog WHY line; a query narrows to name matches inside the region,
+// and a query with no match prints one honest line. The default row is
+// not offered under a region. Names and WHY lines wrap without
+// truncation. Picking the default clears the slot's standing edit whole
+// (exercise AND Rx — the original is a function of the program, never
+// stored). Tap a name, done.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -31,12 +46,13 @@ import { Search } from '@tamagui/lucide-icons-2';
 import { MobileSheet } from '../MobilePremium';
 import { useAppTheme } from '../../context';
 import { joinFacts } from '../../utils';
-import { rankAlternatives } from '../../services';
+import { rankAlternatives, rankCandidates } from '../../services';
 import {
   SYSTEM_EXERCISES,
   SYSTEM_EXERCISES_BY_SLUG,
   MUSCLE_DISPLAY_NAMES,
   EQUIPMENT_DISPLAY_NAMES,
+  MUSCLE_TO_REGION,
   equipmentSlugs,
   type MuscleSlug,
   type EquipmentSlug,
@@ -116,6 +132,37 @@ interface BenchRow {
   why: string | null;
 }
 
+/** The bench's seven regions: REGION_MUSCLES' keys in display order with
+ *  their whole words. The muscle lists themselves stay in
+ *  shared/exercises/splitRules.ts (REGION_MUSCLES / MUSCLE_TO_REGION) —
+ *  this table only names the keys; it never restates a muscle. */
+export const REGION_CHIPS: ReadonlyArray<{ key: string; word: string }> = [
+  { key: 'Chest', word: 'Chest' },
+  { key: 'Back', word: 'Back' },
+  { key: 'Delt', word: 'Shoulders' },
+  { key: 'Arm', word: 'Arms' },
+  { key: 'Upper Leg', word: 'Legs' },
+  { key: 'Lower Leg', word: 'Calves' },
+  { key: 'Core', word: 'Core' },
+];
+
+/** A region key's testID slug: "Upper Leg" → "upper-leg". */
+export function regionChipSlug(key: string): string {
+  return key.toLowerCase().replace(/\s+/g, '-');
+}
+
+/** The lifts whose PRIMARY muscles include a muscle of `region`. */
+export function liftsOfRegion(region: string): SystemExerciseData[] {
+  return SYSTEM_EXERCISES.filter((e) =>
+    e.primaryMuscles.some((m) => MUSCLE_TO_REGION[m] === region),
+  );
+}
+
+/** The honest line for a query that found nothing inside a region. */
+export function regionMissLine(regionWord: string, query: string): string {
+  return `No ${regionWord} lifts match "${query}".`;
+}
+
 /** Equipment modality → the meter ramp's step (the zone ramp). Kept
  * exported for barrel compatibility; swap-bench rows no longer draw ticks. */
 const ZONE_STEP: Record<string, MeterStep> = {
@@ -144,11 +191,15 @@ export function InkRail({
   const { colors } = useAppTheme();
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  // null = `Same muscles`, the default view; a REGION_MUSCLES key otherwise.
+  const [region, setRegion] = useState<string | null>(null);
 
+  // Every open starts over: Same muscles, no query, the field at rest.
   useEffect(() => {
     if (open) {
       setQuery('');
       setSearchFocused(false);
+      setRegion(null);
     }
   }, [open, currentSlug]);
 
@@ -160,6 +211,30 @@ export function InkRail({
       ? SYSTEM_EXERCISES_BY_SLUG[currentSlug]
       : undefined;
     if (!current) return { rows: [], current: undefined };
+
+    // A region chip: the current row stays on top; under it every lift of
+    // the region, ranked by the one scorer, each with its catalog WHY
+    // line. A query narrows to name matches inside the region. The
+    // default row is a Same-muscles offer only.
+    if (region != null) {
+      const inRegion = liftsOfRegion(region);
+      const matching = trimmedQuery
+        ? inRegion.filter((e) => e.name.toLowerCase().includes(trimmedQuery))
+        : inRegion;
+      const rows: BenchRow[] = [
+        { slug: current.slug, name: current.name, isCurrent: true, isProgrammed: false, why: null },
+      ];
+      for (const alt of rankCandidates(matching, current)) {
+        rows.push({
+          slug: alt.exercise.slug,
+          name: alt.exercise.name,
+          isCurrent: false,
+          isProgrammed: false,
+          why: catalogWhyLine(alt.exercise) || null,
+        });
+      }
+      return { rows, current };
+    }
 
     const rankedAlts = rankAlternatives(current, 6);
 
@@ -234,7 +309,7 @@ export function InkRail({
     }
 
     return { rows, current };
-  }, [currentSlug, programmed, trimmedQuery]);
+  }, [currentSlug, programmed, trimmedQuery, region]);
 
   return (
     <MobileSheet
@@ -292,6 +367,73 @@ export function InkRail({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {/* THE BODY-PART CHIPS — the library's chip treatment, wrapping
+              (never scrolling) at the top of the bench's scroll so the
+              sheet's height cap holds on a 667px phone. hitSlop gives each
+              32-tall chip a 44px touch box (design law 3). */}
+          {items.current ? (
+            <View
+              style={styles.chips}
+              testID={testID ? `${testID}-chips` : undefined}
+            >
+              <Pressable
+                onPress={() => setRegion(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Show same-muscle lifts"
+                accessibilityState={{ selected: region == null }}
+                hitSlop={{ top: 6, bottom: 6 }}
+                testID={testID ? `${testID}-chip-same` : undefined}
+                style={({ pressed }) => [
+                  styles.chip,
+                  {
+                    backgroundColor: region == null ? colors.text : colors.card,
+                    borderColor: region == null ? colors.text : colors.border,
+                  },
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: region == null ? colors.background : colors.textSecondary },
+                  ]}
+                >
+                  Same muscles
+                </Text>
+              </Pressable>
+              {REGION_CHIPS.map((r) => {
+                const selected = region === r.key;
+                return (
+                  <Pressable
+                    key={r.key}
+                    onPress={() => setRegion(r.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Show ${r.word} lifts`}
+                    accessibilityState={{ selected }}
+                    hitSlop={{ top: 6, bottom: 6 }}
+                    testID={testID ? `${testID}-chip-${regionChipSlug(r.key)}` : undefined}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      {
+                        backgroundColor: selected ? colors.text : colors.card,
+                        borderColor: selected ? colors.text : colors.border,
+                      },
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: selected ? colors.background : colors.textSecondary },
+                      ]}
+                    >
+                      {r.word}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           {items.rows.map((item, i) => (
             <Pressable
               key={item.slug}
@@ -349,6 +491,18 @@ export function InkRail({
           {trimmedQuery.length > 0 && items.rows.length === 0 ? (
             <Text style={[styles.emptyNote, { color: colors.textMuted }]}>
               Nothing in the catalog matches.
+            </Text>
+          ) : null}
+          {/* A region always has lifts; only a query can come back empty,
+              and then one honest line says so — never a blank list. */}
+          {region != null &&
+          trimmedQuery.length > 0 &&
+          items.rows.every((r) => r.isCurrent) ? (
+            <Text
+              style={[styles.emptyNote, { color: colors.textMuted }]}
+              testID={testID ? `${testID}-region-miss` : undefined}
+            >
+              {regionMissLine(REGION_CHIPS.find((r) => r.key === region)?.word ?? region, query.trim())}
             </Text>
           ) : null}
         </ScrollView>
@@ -413,6 +567,29 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingBottom: 8,
+  },
+  // THE BODY-PART CHIPS — the library's chip treatment (app/
+  // exercise-database.tsx): eyebrow text, hairline frame, square, 32
+  // tall, 8 between; they wrap onto further rows rather than scroll.
+  chips: {
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 8,
+  },
+  chip: {
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 0,
+  },
+  chipText: {
+    ...theme.typography.mobileEyebrow,
   },
   row: {
     flexDirection: 'row',

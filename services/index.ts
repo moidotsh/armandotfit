@@ -100,7 +100,12 @@ export {
   formatElapsed,
   currentStationIndex,
 } from './sessionMath';
-export { rankAlternatives, type RankedAlternative } from './substitutionService';
+export {
+  rankAlternatives,
+  rankCandidates,
+  scoreAlternative,
+  type RankedAlternative,
+} from './substitutionService';
 export {
   sessionSaveQueue,
   type PendingSessionSave,

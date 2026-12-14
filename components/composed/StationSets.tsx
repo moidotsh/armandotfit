@@ -1,21 +1,27 @@
 // components/composed/StationSets.tsx
 //
-// Horizontal strip of TimetableCell cells representing a Floor station's
-// sets under THE TIMETABLE: one done cell per logged set (tinted, with
-// top-left PR stamp on records and top-right 44×44 remove hit target),
-// one red-outlined live cell for the next set (reading "Set n · add" once
-// the plan is reached or passed), and one muted planned cell per remaining
-// planned set. Cells are at least 78px wide and scroll sideways past four
-// without wrapping.
+// The Floor's SET ROW — a wrapping strip of TimetableCell cells for the
+// active station's sets under THE TIMETABLE: one done cell per logged set
+// (tinted, with top-left PR stamp on records and top-right 44×44 remove
+// hit target), one red-outlined live cell for the next set (reading
+// "Set n · add" once the plan is reached or passed), and one muted planned
+// cell per remaining planned set. Nothing here scrolls sideways (d21):
+// the cells share the strip's measured width equally and wrap onto
+// further lines — same width on every line — once the equal share would
+// fall below the cell floor, all decided by `fitColumns` from
+// SessionTimetable (the one arithmetic for both of the session's grids).
+// Adjacent cells overlap their 1px frames by a pixel so one hairline runs
+// between columns and between lines.
 
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { X } from '@tamagui/lucide-icons-2';
 import { TimetableCell } from '../primitives';
 import { useAppTheme } from '../../context';
 import { PRESS_DIP } from '../../constants';
 import { COPY_MULTIPLY } from '../../services';
 import { joinFacts } from '../../utils';
+import { fitColumns, useContainerWidth } from './SessionTimetable';
 
 export interface StationSetItem {
   /** Stable local row id passed back to `onRemove`. */
@@ -57,6 +63,8 @@ export function StationSets({
   testIDPrefix = 'stage-set',
 }: StationSetsProps) {
   const { colors } = useAppTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const { ref, onLayout, width: stripWidth } = useContainerWidth(windowWidth);
 
   const nextSetNumber = sets.length + 1;
   const planComplete = plannedSets > 0 && sets.length >= plannedSets;
@@ -67,103 +75,139 @@ export function StationSets({
     remainingPlanned.push(n);
   }
 
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.scroll}
-      contentContainerStyle={styles.strip}
-      testID={`${testIDPrefix}-strip`}
-    >
-      {sets.map((s, idx) => {
-        const primary = bodyweight ? `${COPY_MULTIPLY} ${s.reps}` : s.displayWeight;
-        const secondary = bodyweight ? 'reps' : `${COPY_MULTIPLY} ${s.reps}`;
-        const a11yLabel = s.isRecord
-          ? `Set ${s.position}, ${s.displayWeight} ${unit} ${COPY_MULTIPLY} ${s.reps} — personal record`
-          : `Set ${s.position}, ${s.displayWeight} ${unit} ${COPY_MULTIPLY} ${s.reps}`;
-        return (
-          <View
-            key={s.localId}
-            style={[styles.cellSlot, idx > 0 ? styles.cellOverlap : null]}
-          >
-            <TimetableCell
-              state="done"
-              primary={primary}
-              secondary={secondary}
-              record={Boolean(s.isRecord)}
-              recordCorner="top-left"
-              accessibilityLabel={a11yLabel}
-              testID={`${testIDPrefix}-row-${s.position}`}
-              primaryTestID={`${testIDPrefix}-figure-${s.position}`}
-              style={styles.cellFill}
-            />
-            <Pressable
-              onPress={() => onRemove(s.localId)}
-              accessibilityRole="button"
-              accessibilityLabel={`Remove set ${s.position}`}
-              style={({ pressed }) => [
-                styles.removeButton,
-                pressed ? { opacity: PRESS_DIP } : null,
-              ]}
-              testID={`${testIDPrefix}-remove-${s.position}`}
-            >
-              <X size={24} color={colors.textMuted} strokeWidth={2} />
-            </Pressable>
-          </View>
-        );
-      })}
+  // The strip has no leading cell: every column is a set cell, and the
+  // live cell counts as one.
+  const cellCount = sets.length + 1 + remainingPlanned.length;
+  const { columnWidth, lines } = useMemo(
+    () => fitColumns(stripWidth, 0, cellCount),
+    [stripWidth, cellCount],
+  );
 
+  const renderDone = (s: StationSetItem, first: boolean) => {
+    const primary = bodyweight ? `${COPY_MULTIPLY} ${s.reps}` : s.displayWeight;
+    const secondary = bodyweight ? 'reps' : `${COPY_MULTIPLY} ${s.reps}`;
+    const a11yLabel = s.isRecord
+      ? `Set ${s.position}, ${s.displayWeight} ${unit} ${COPY_MULTIPLY} ${s.reps} — personal record`
+      : `Set ${s.position}, ${s.displayWeight} ${unit} ${COPY_MULTIPLY} ${s.reps}`;
+    return (
       <View
-        style={[
-          styles.cellSlot,
-          styles.liveSlot,
-          sets.length > 0 ? styles.cellOverlap : null,
-        ]}
+        key={s.localId}
+        style={[styles.cellSlot, { width: columnWidth }, first ? null : styles.cellOverlap]}
       >
         <TimetableCell
-          state={planComplete ? 'add' : 'live'}
-          primary={rangeFigure}
-          secondary={
-            planComplete
-              ? joinFacts([`Set ${nextSetNumber}`, 'add'])
-              : `Set ${nextSetNumber}`
-          }
-          testID={`${testIDPrefix}-live`}
+          state="done"
+          primary={primary}
+          secondary={secondary}
+          record={Boolean(s.isRecord)}
+          recordCorner="top-left"
+          accessibilityLabel={a11yLabel}
+          testID={`${testIDPrefix}-row-${s.position}`}
+          primaryTestID={`${testIDPrefix}-figure-${s.position}`}
           style={styles.cellFill}
         />
-      </View>
-
-      {remainingPlanned.map((n) => (
-        <View
-          key={n}
-          style={[styles.cellSlot, styles.cellOverlap]}
+        <Pressable
+          onPress={() => onRemove(s.localId)}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove set ${s.position}`}
+          style={({ pressed }) => [
+            styles.removeButton,
+            pressed ? { opacity: PRESS_DIP } : null,
+          ]}
+          testID={`${testIDPrefix}-remove-${s.position}`}
         >
-          <TimetableCell
-            state="planned"
-            primary={`Set ${n}`}
-            secondary={rangeFigure}
-            testID={`${testIDPrefix}-planned-${n}`}
-            style={styles.cellFill}
-          />
+          <X size={24} color={colors.textMuted} strokeWidth={2} />
+        </Pressable>
+      </View>
+    );
+  };
+
+  const renderLive = (first: boolean) => (
+    <View
+      key="live"
+      style={[
+        styles.cellSlot,
+        styles.liveSlot,
+        { width: columnWidth },
+        first ? null : styles.cellOverlap,
+      ]}
+    >
+      <TimetableCell
+        state={planComplete ? 'add' : 'live'}
+        primary={rangeFigure}
+        secondary={
+          planComplete
+            ? joinFacts([`Set ${nextSetNumber}`, 'add'])
+            : `Set ${nextSetNumber}`
+        }
+        testID={`${testIDPrefix}-live`}
+        style={styles.cellFill}
+      />
+    </View>
+  );
+
+  const renderPlanned = (n: number, first: boolean) => (
+    <View
+      key={n}
+      style={[styles.cellSlot, { width: columnWidth }, first ? null : styles.cellOverlap]}
+    >
+      <TimetableCell
+        state="planned"
+        primary={`Set ${n}`}
+        secondary={rangeFigure}
+        testID={`${testIDPrefix}-planned-${n}`}
+        style={styles.cellFill}
+      />
+    </View>
+  );
+
+  // One strip cell per column index: the logged sets, then the live cell,
+  // then the remaining planned sets.
+  const renderColumn = (colIdx: number, first: boolean) => {
+    if (colIdx < sets.length) return renderDone(sets[colIdx], first);
+    if (colIdx === sets.length) return renderLive(first);
+    return renderPlanned(remainingPlanned[colIdx - sets.length - 1], first);
+  };
+
+  return (
+    // The former sideways ScrollView's seat — a plain View, so nothing
+    // here can scroll sideways by construction. The testID stays for the
+    // tests and the capture harness.
+    <View
+      ref={ref}
+      onLayout={onLayout}
+      style={styles.strip}
+      testID={`${testIDPrefix}-strip`}
+    >
+      {lines.map((line, lineIdx) => (
+        <View
+          key={`line-${lineIdx}`}
+          style={[styles.line, lineIdx > 0 ? styles.lineOverlap : null]}
+          testID={`${testIDPrefix}-line-${lineIdx}`}
+        >
+          {line.map((colIdx, slotIdx) => renderColumn(colIdx, slotIdx === 0))}
         </View>
       ))}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    marginTop: 12,
-  },
   strip: {
+    marginTop: 12,
+    width: '100%',
+  },
+  line: {
     flexDirection: 'row',
     flexWrap: 'nowrap',
-    flexGrow: 1,
+    alignItems: 'stretch',
+  },
+  // A wrapped line overlaps the line above by its own 1px frame, so one
+  // hairline separates line from line.
+  lineOverlap: {
+    marginTop: -1,
   },
   cellSlot: {
     position: 'relative',
-    flex: 1,
-    minWidth: 78,
     flexShrink: 0,
     overflow: 'hidden',
   },

@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────
-# armandotfit local quality gate. 13 structural audits + tsc + structural eslint.
+# armandotfit local quality gate. 14 structural audits + tsc + structural eslint.
 # Fast checks only — test suite is deferred to CI. Runs in a few seconds.
 # ─────────────────────────────────────────────────────────────────────
 
@@ -129,6 +129,16 @@ bun run scripts/audit-shim-sync.ts || {
   echo "" >&2
   echo "  ERROR: Shim sync violations found. See above." >&2
   echo "  (regenerate with: bun run scripts/sync-barrel-shims.ts)" >&2
+  echo "" >&2
+  exit 1
+}
+
+# Sideways audit (SW1/SW2/SW3 — nothing scrolls sideways without a written reason): hard fail.
+echo "→ Running sideways audit…" >&2
+bun run scripts/audit-sideways.ts || {
+  echo "" >&2
+  echo "  ERROR: Something scrolls sideways without a written reason. See above." >&2
+  echo "  (wrap it, share the width, or add a reasoned ALLOWLIST entry in scripts/audit-sideways.ts)" >&2
   echo "" >&2
   exit 1
 }
