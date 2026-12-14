@@ -31,9 +31,11 @@ import {
   ALL_REGIONS,
   MUSCLE_TO_REGION,
   REGION_MUSCLES,
+  RECOVERY_EXEMPT_MUSCLES,
   checkEditionLaws,
   checkProgramLaws,
   dayThemesFor,
+  isChestPress,
   lawsPass,
   primaryMusclesOf,
   primaryRegionsOf,
@@ -182,6 +184,16 @@ function rxFor(entry: SystemExerciseData): Pick<ResolvedSlot, 'sets' | 'reps'> {
   return { sets: [entry.defaultSets, entry.defaultSets], reps: entry.defaultReps };
 }
 
+function nonExemptDayMuscles(day: GeneratedSplitDay): string[] {
+  const out = new Set<string>();
+  for (const slot of [...day.am, ...day.pm]) {
+    for (const m of primaryMusclesOf(slot.exercise)) {
+      if (!RECOVERY_EXEMPT_MUSCLES.has(m)) out.add(m);
+    }
+  }
+  return [...out];
+}
+
 function buildDay(
   dayNumber: number,
   shape: PreferredSplit,
@@ -189,23 +201,42 @@ function buildDay(
   frequency: Map<string, number>,
   compounds: Set<string>,
   compoundBudget: number,
+  isPressDay: boolean,
+  blockedMuscles: ReadonlySet<string>,
 ): GeneratedSplitDay | null {
   const title =
     shape === 'twoADay' ? `Workout Day ${dayNumber}` : `Full Body Day ${dayNumber}`;
 
   // Every day: the 7 regions, shuffled, split across the windows.
   const regions = shuffled(ALL_REGIONS, rand);
+  const usedSlugs = new Set<string>();
+
   const pickFor = (
     region: string,
     own: Set<string>,
     other: Set<string>,
+    primarySlot: boolean,
   ): ResolvedSlot | null => {
     const candidates = (POOL_BY_REGION.get(region) ?? []).filter((e) => {
       const muscles = primaryMusclesOf(e.slug);
       // ASYNC by construction: never touch the other window's muscles.
       if (muscles.some((m) => other.has(m))) return false;
+      // RECOVERY by construction: never touch consecutive days' non-exempt muscles.
+      if (muscles.some((m) => blockedMuscles.has(m))) return false;
+      // PAIRING + ALTERNATION by construction:
+      // Press days carry a chest press + triceps + side-delts, never biceps.
+      // Non-press days carry biceps, never a chest press.
+      if (isPressDay) {
+        if (muscles.includes('biceps')) return false;
+        if (primarySlot && region === 'Chest' && !isChestPress(e.slug)) return false;
+        if (primarySlot && region === 'Arm' && !muscles.includes('triceps')) return false;
+        if (primarySlot && region === 'Delt' && !muscles.includes('side-delts')) return false;
+      } else {
+        if (isChestPress(e.slug)) return false;
+        if (primarySlot && region === 'Arm' && !muscles.includes('biceps')) return false;
+      }
       // No repeat identity within the day, no over-stapled lift.
-      if (own.has(e.slug) || other.has(e.slug)) return false;
+      if (usedSlugs.has(e.slug)) return false;
       if ((frequency.get(e.slug) ?? 0) >= MAX_FREQUENCY) return false;
       // The isolation budget: a NEW compound only while budget remains.
       if (muscles.length > 1 && !compounds.has(e.slug) && compounds.size >= compoundBudget) {
@@ -213,19 +244,25 @@ function buildDay(
       }
       return true;
     });
-    // Prefer the least-used candidate that also avoids intra-window
-    // muscle repeats; fall back to whatever still passes the laws.
-    const rank = (e: SystemExerciseData) =>
-      (frequency.get(e.slug) ?? 0) * 2 +
-      (primaryMusclesOf(e.slug).some((m) => own.has(m)) ? 1 : 0);
-    const best = candidates.length
-      ? candidates.reduce((a, b) => (rank(b) < rank(a) ? b : a))
-      : null;
-    const entry =
-      best ?? (POOL_BY_REGION.get(region) ?? []).filter((e) => !own.has(e.slug) && !other.has(e.slug))[0];
-    if (!entry) return null; // pool thinner than the day — retry the seed
+    if (candidates.length === 0) return null;
+    // Prefer least-used candidates that avoid intra-window repeats; on
+    // chest-press days prefer upper-chest presses so flat-chest flies stay
+    // unblocked on alternating days; seeded jitter preserves variety.
+    const rank = (e: SystemExerciseData) => {
+      const muscles = primaryMusclesOf(e.slug);
+      const upperChestBonus =
+        isPressDay && region === 'Chest' && muscles.includes('upper-chest') ? -2 : 0;
+      return (
+        (frequency.get(e.slug) ?? 0) * 2 +
+        (muscles.some((m) => own.has(m)) ? 1 : 0) +
+        upperChestBonus +
+        rand() * 0.5
+      );
+    };
+    const entry = candidates.reduce((a, b) => (rank(b) < rank(a) ? b : a));
     const muscles = primaryMusclesOf(entry.slug);
     muscles.forEach((m) => own.add(m));
+    usedSlugs.add(entry.slug);
     frequency.set(entry.slug, (frequency.get(entry.slug) ?? 0) + 1);
     if (muscles.length > 1) compounds.add(entry.slug);
     const setupLabel = AUTHORED_SETUPS.get(entry.slug);
@@ -241,7 +278,7 @@ function buildDay(
     const own = new Set<string>();
     const session: ResolvedSlot[] = [];
     for (const region of regions) {
-      const slot = pickFor(region, own, new Set());
+      const slot = pickFor(region, own, new Set(), true);
       if (!slot) return null;
       session.push(slot);
     }
@@ -253,21 +290,28 @@ function buildDay(
   // async principle is structural, not checked after the fact).
   const amRegions = regions.slice(0, 4);
   const pmRegions = regions.slice(4);
-  pmRegions.push(pmRegions[Math.floor(rand() * pmRegions.length)]);
   const amMuscles = new Set<string>();
   const pmMuscles = new Set<string>();
   const am: ResolvedSlot[] = [];
   const pm: ResolvedSlot[] = [];
   for (const region of amRegions) {
-    const slot = pickFor(region, amMuscles, pmMuscles);
+    const slot = pickFor(region, amMuscles, pmMuscles, true);
     if (!slot) return null;
     am.push(slot);
   }
   for (const region of pmRegions) {
-    const slot = pickFor(region, pmMuscles, amMuscles);
+    const slot = pickFor(region, pmMuscles, amMuscles, true);
     if (!slot) return null;
     pm.push(slot);
   }
+  // 8th slot: repeat one PM region that still has a compliant candidate.
+  let bonus: ResolvedSlot | null = null;
+  for (const region of shuffled(pmRegions, rand)) {
+    bonus = pickFor(region, pmMuscles, amMuscles, false);
+    if (bonus) break;
+  }
+  if (!bonus) return null;
+  pm.push(bonus);
   return { day: dayNumber, title, am, pm };
 }
 
@@ -295,9 +339,28 @@ export function generateSplit({
     const frequency = new Map<string, number>();
     const compounds = new Set<string>();
     const candidate: GeneratedSplitDay[] = [];
+    const pressOnOdd = rand() < 0.5;
     let starved = false;
     for (const n of [1, 2, 3, 4]) {
-      const day = buildDay(n, shape, rand, frequency, compounds, compoundBudget);
+      const isPressDay = pressOnOdd ? n % 2 === 1 : n % 2 === 0;
+      const blocked = new Set<string>();
+      if (candidate.length > 0) {
+        for (const m of nonExemptDayMuscles(candidate[candidate.length - 1])) blocked.add(m);
+      }
+      if (n === 4 && candidate.length > 0) {
+        // Wrap from Day 4 back to Day 1.
+        for (const m of nonExemptDayMuscles(candidate[0])) blocked.add(m);
+      }
+      const day = buildDay(
+        n,
+        shape,
+        rand,
+        frequency,
+        compounds,
+        compoundBudget,
+        isPressDay,
+        blocked,
+      );
       if (!day) {
         starved = true; // pool thinner than the day — next derived seed
         break;

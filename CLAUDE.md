@@ -123,6 +123,7 @@ Direct-copy consumer of the public starter (sibling at `../arqavellum`, `github.
 | Project orientation | `README.md` |
 | Claim-type → owner map | `docs/OWNERSHIP.md` |
 | Exercise identity + logging governance (identity test, setup model, plan, rename/merge) | `docs/architecture/exercise-logging-governance.md` |
+| Full-body program laws (pairing, alternation, recovery — owner-sanctioned rules + enforcement) | `docs/architecture/program-laws.md` |
 | Active design system of record (THE TIMETABLE — palette, Archivo ramp, timetable grid, layout & component laws) | `docs/design/DESIGN.md` (+ `docs/design/design.json`) |
 | MobilePremium design system | `docs/architecture/mobile-premium-design-system.md` |
 | Design thesis (THE INTERVAL: its behavioural laws still hold; its visual system is superseded by `docs/design/DESIGN.md`) | `docs/architecture/interval-thesis.md` |

@@ -173,7 +173,7 @@ export const TWO_A_DAY_SPLITS: TwoADayDay[] = [
     am: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [2, 2], reps: [8, 10] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
-      { exercise: 'straight-arm-pulldown', setupLabel: 'neutral, rope', sets: [2, 3], reps: [12, 15] },
+      { exercise: 'back-extension', sets: [2, 3], reps: [10, 12] },
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
     ],
     pm: [
@@ -188,7 +188,7 @@ export const TWO_A_DAY_SPLITS: TwoADayDay[] = [
     title: 'Workout Day 4',
     am: [
       { exercise: 'dumbbell-shrug', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'incline-dumbbell-fly', sets: [2, 2], reps: [12, 15] },
+      { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
     ],
@@ -202,9 +202,10 @@ export const TWO_A_DAY_SPLITS: TwoADayDay[] = [
 ];
 
 // ──────────────────────────────────────────────────────────────────────
-// One-a-day — same content compressed to one 7-exercise session per day.
-// Deliberate omissions vs the AM+PM union: Back Extension (Day 1),
-// Machine Ab Crunch (Day 2), Leg Raise (Day 3), Dumbbell Shrug (Day 4).
+// One-a-day — same content compressed to one 7-exercise session per day
+// (all 7 regions covered every day). Deliberate omissions vs AM+PM:
+// Shoulder Press (Day 1), Machine Shrug (Day 2), Dumbbell Overhead Press
+// (Day 3), Dumbbell Shrug (Day 4).
 // ──────────────────────────────────────────────────────────────────────
 
 export const ONE_A_DAY_SPLITS: OneADayDay[] = [
@@ -217,7 +218,7 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-incline-press', sets: [3, 3], reps: [8, 10] },
       { exercise: 'cable-overhead-tricep-extension', setupLabel: 'neutral, rope', sets: [2, 3], reps: [10, 12] },
-      { exercise: 'shoulder-press', setupLabel: 'machine', sets: [2, 2], reps: [8, 10] },
+      { exercise: 'back-extension', sets: [2, 2], reps: [10, 12] },
       { exercise: 'cable-lateral-raise', setupLabel: 'handle, egyptian', sets: [3, 3], reps: [15, 20] },
     ],
   },
@@ -225,7 +226,7 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
     day: 2,
     title: 'Full Body Day 2',
     session: [
-      { exercise: 'machine-shrug', sets: [3, 3], reps: [8, 10] },
+      { exercise: 'machine-ab-crunch', setupLabel: 'eccentric', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
@@ -240,10 +241,10 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
     session: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [2, 2], reps: [8, 10] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
-      { exercise: 'straight-arm-pulldown', setupLabel: 'neutral, rope', sets: [2, 3], reps: [12, 15] },
+      { exercise: 'back-extension', sets: [2, 3], reps: [10, 12] },
       { exercise: 'machine-incline-press', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-dip', sets: [2, 2], reps: [8, 10] },
-      { exercise: 'dumbbell-overhead-press', sets: [2, 2], reps: [8, 10] },
+      { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-lateral-raise', setupLabel: 'handle, egyptian', sets: [3, 3], reps: [15, 20] },
     ],
   },
@@ -251,7 +252,7 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
     day: 4,
     title: 'Full Body Day 4',
     session: [
-      { exercise: 'incline-dumbbell-fly', sets: [2, 2], reps: [12, 15] },
+      { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [3, 3], reps: [8, 10] },
@@ -299,7 +300,7 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
     day: 2,
     title: 'Workout Day 2',
     am: [
-      { exercise: 'thigh-abductor', sets: [2, 3], reps: [12, 15] },
+      { exercise: 'dumbbell-romanian-deadlift', sets: [2, 3], reps: [10, 12] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
@@ -317,12 +318,12 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
     am: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
-      { exercise: 'straight-arm-pulldown', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },
-      { exercise: 'lying-leg-curl-machine', sets: [3, 3], reps: [8, 10] },
+      { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 2], reps: [10, 12] },
+      { exercise: 'thigh-abductor', sets: [2, 3], reps: [12, 15] },
     ],
     pm: [
       { exercise: 'machine-incline-press', sets: [2, 2], reps: [10, 12] },
-      { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [2, 2], reps: [10, 12] },
+      { exercise: 'machine-dip', sets: [2, 2], reps: [10, 12] },
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-lateral-raise', setupLabel: 'handle, egyptian', sets: [2, 2], reps: [15, 20] },
     ],
@@ -331,8 +332,8 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
     day: 4,
     title: 'Workout Day 4',
     am: [
-      { exercise: 'plie-dumbbell-squat', setupLabel: 'kettlebell', sets: [2, 3], reps: [12, 15] },
-      { exercise: 'incline-dumbbell-fly', sets: [2, 2], reps: [12, 15] },
+      { exercise: 'dumbbell-romanian-deadlift', sets: [2, 3], reps: [10, 12] },
+      { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
     ],
@@ -345,9 +346,9 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
   },
 ];
 
-// One-a-day compressionion — 7 lifts per day, 28 total.
-// Omissions vs AM+PM: standing-machine-calf-raise (D1), seated-calf-raise
-// (D2), incline-dumbbell-fly (D3), leg-press-calf-raise (D4).
+// One-a-day compression — 7 lifts per day (all 7 regions every day), 28 total.
+// Omissions vs AM+PM: plie-dumbbell-squat (D1), dumbbell-romanian-deadlift (D2),
+// thigh-abductor (D3), dumbbell-romanian-deadlift (D4).
 export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
   {
     day: 1,
@@ -367,7 +368,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     title: 'Full Body Day 2',
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'thigh-abductor', sets: [2, 3], reps: [12, 15] },
+      { exercise: 'machine-ab-crunch', setupLabel: 'eccentric', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'lat-pulldown', setupLabel: 'underhand, lat bar', sets: [2, 2], reps: [8, 10] },
@@ -380,11 +381,11 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     title: 'Full Body Day 3',
     session: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'lying-leg-curl-machine', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'straight-arm-pulldown', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },
+      { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 2], reps: [10, 12] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
       { exercise: 'machine-incline-press', sets: [2, 2], reps: [10, 12] },
-      { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [2, 2], reps: [10, 12] },
+      { exercise: 'machine-dip', sets: [2, 2], reps: [10, 12] },
       { exercise: 'cable-lateral-raise', setupLabel: 'handle, egyptian', sets: [2, 2], reps: [15, 20] },
     ],
   },
@@ -393,9 +394,9 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     title: 'Full Body Day 4',
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'plie-dumbbell-squat', setupLabel: 'kettlebell', sets: [2, 3], reps: [12, 15] },
+      { exercise: 'machine-ab-crunch', setupLabel: 'eccentric', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'incline-dumbbell-fly', sets: [2, 2], reps: [12, 15] },
+      { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [2, 2], reps: [8, 10] },
       { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [2, 2], reps: [10, 12] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },

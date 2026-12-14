@@ -158,6 +158,19 @@ describe('generateProgram — every type passes its own laws', () => {
     expect(generateProgram({ seed: 1, program: 'fullBodyHighFrequency' }).shape).toBe('twoADay');
     expect(generateProgram({ seed: 1, program: 'pushPullLegs' }).shape).toBeNull();
   });
+
+  it('both full-body program types enforce pairing, alternation, and recovery', () => {
+    for (const program of ['fullBodyOneADay', 'fullBodyHighFrequency'] as const) {
+      for (const edition of EDITIONS) {
+        const result = generateProgram({ seed: 17, program, edition });
+        expect(result.ok).toBe(true);
+        const byId = new Map(result.rules.map((r) => [r.id, r]));
+        expect(byId.get('pairing')?.ok).toBe(true);
+        expect(byId.get('alternation')?.ok).toBe(true);
+        expect(byId.get('recovery')?.ok).toBe(true);
+      }
+    }
+  });
 });
 
 describe('generateProgram — archetype structures', () => {

@@ -15,6 +15,10 @@ import {
   FEMALE_TWO_A_DAY_SPLITS,
   FEMALE_ONE_A_DAY_SPLITS,
   getStarterDays,
+  checkEditionLaws,
+  type LawDay,
+  type OneADayDay,
+  type ProgramEdition,
 } from '../../shared/exercises';
 import { nextDefaultSessionMode } from '../../constants';
 
@@ -107,6 +111,31 @@ describe('nextDefaultSessionMode', () => {
     expect(nextDefaultSessionMode(false, 'am')).toBe('am');
     expect(nextDefaultSessionMode(false, 'pm')).toBe('pm');
   });
+});
+
+// ── Authored full-body editions — full law check ──────────────────────
+
+const oneADayToLawDays = (days: readonly OneADayDay[]): LawDay[] =>
+  days.map((d) => ({ day: d.day, title: d.title, am: d.session, pm: [] }));
+
+describe('authored full-body editions — full law check', () => {
+  const editions: ReadonlyArray<{ name: string; days: readonly LawDay[]; edition: ProgramEdition }> = [
+    { name: 'FEMALE_ONE_A_DAY_SPLITS (lower, one-a-day)', days: oneADayToLawDays(FEMALE_ONE_A_DAY_SPLITS), edition: 'lower' },
+    { name: 'FEMALE_TWO_A_DAY_SPLITS (lower, two-a-day)', days: FEMALE_TWO_A_DAY_SPLITS, edition: 'lower' },
+    { name: 'ONE_A_DAY_SPLITS (upper, one-a-day)', days: oneADayToLawDays(ONE_A_DAY_SPLITS), edition: 'upper' },
+    { name: 'TWO_A_DAY_SPLITS (upper, two-a-day)', days: TWO_A_DAY_SPLITS, edition: 'upper' },
+  ];
+
+  for (const { name, days, edition } of editions) {
+    it(`${name} passes every full-body law (async, coverage, isolation, slugs, variety, pairing, alternation, recovery)`, () => {
+      const rules = checkEditionLaws(days, edition);
+      const failing = rules.filter((r) => !r.ok);
+      expect(
+        failing,
+        `${name} broke ${failing.map((r) => `${r.label} (${r.id}): ${r.detail}`).join(' | ')}`,
+      ).toEqual([]);
+    });
+  }
 });
 
 // ── Authored setup labels — clean labels, no legacy sides tokens ──────

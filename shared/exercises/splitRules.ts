@@ -18,6 +18,25 @@
 //   VARIETY          biceps AND triceps across the week; ≥3 distinct
 //                    back muscles; quads + hamstrings + glutes all
 //                    present.
+//   PAIRING          (2026-12-14, owner-sanctioned: "days where a chest
+//                    press happens, so do triceps and side delts.") A
+//                    day with a chest press (name ends in "Press" and
+//                    primary muscles include chest, upper-chest, or
+//                    lower-chest) has at least one triceps lift and at
+//                    least one side-delts lift.
+//   ALTERNATION      (2026-12-14, owner-sanctioned: "Biceps happen on
+//                    alternating days (ie non-chestpress days).") A day
+//                    has a chest press or a biceps lift, never both;
+//                    two chest-press days never fall on consecutive
+//                    days (including wrap from last day to first);
+//                    every non-chest-press day has at least one biceps
+//                    lift.
+//   RECOVERY         (2026-12-14, owner-sanctioned: "No same primary
+//                    muscle worked two days in a row." Scope: every
+//                    primary muscle except abs and lower-abs.) No
+//                    non-exempt primary muscle appears on consecutive
+//                    days, including the step from the last day back
+//                    to the first.
 //
 // A one-a-day edition checks against the same laws with the whole
 // session in `am` and an empty `pm` (async is then vacuous; coverage
@@ -56,6 +75,16 @@ export function compoundCap(edition: ProgramEdition): number {
 
 // ── Catalog lookups ────────────────────────────────────────────────────
 
+const CHEST_PRESS_MUSCLES: ReadonlySet<string> = new Set([
+  'chest',
+  'upper-chest',
+  'lower-chest',
+]);
+
+/** Primary muscles exempt from the consecutive-day recovery law
+ *  (2026-12-14 scope decision: abs and lower-abs only). */
+export const RECOVERY_EXEMPT_MUSCLES: ReadonlySet<string> = new Set(['abs', 'lower-abs']);
+
 export function primaryMusclesOf(slug: string): string[] {
   return SYSTEM_EXERCISES_BY_SLUG[slug]?.primaryMuscles ?? [];
 }
@@ -64,6 +93,21 @@ export function primaryRegionsOf(slug: string): string[] {
   const muscles = primaryMusclesOf(slug);
   if (muscles.length === 0) return [];
   return [...new Set(muscles.map((m) => MUSCLE_TO_REGION[m]).filter(Boolean))];
+}
+
+/**
+ * Operational definition of a chest press (2026-12-14): a lift whose
+ * catalog name ends in "Press" and whose primary muscles include chest,
+ * upper-chest, or lower-chest. Overhead presses (front-delts/side-delts)
+ * and dips (triceps) are not chest presses.
+ */
+export function isChestPress(slug: string): boolean {
+  const entry = SYSTEM_EXERCISES_BY_SLUG[slug];
+  if (!entry) return false;
+  return (
+    entry.name.endsWith('Press') &&
+    entry.primaryMuscles.some((m) => CHEST_PRESS_MUSCLES.has(m))
+  );
 }
 
 // ── The law shapes ─────────────────────────────────────────────────────
@@ -88,7 +132,7 @@ export interface LawDay {
 /** One law's verdict for one edition. */
 export interface RuleResult {
   /** Stable id ('async', 'coverage', 'isolation', 'slugs', 'variety-arm',
-   *  'variety-back', 'variety-legs'). */
+   *  'variety-back', 'variety-legs', 'pairing', 'alternation', 'recovery'). */
   id: string;
   /** Furniture-caps label for the checklist. */
   label: string;
@@ -104,6 +148,16 @@ const dayMuscles = (day: LawDay, window: 'am' | 'pm'): Set<string> => {
   }
   return set;
 };
+
+const dayAllMuscles = (day: LawDay): Set<string> => {
+  const set = new Set<string>();
+  for (const slot of [...day.am, ...day.pm]) {
+    for (const m of primaryMusclesOf(slot.exercise)) set.add(m);
+  }
+  return set;
+};
+
+const liftLabel = (slug: string): string => SYSTEM_EXERCISES_BY_SLUG[slug]?.name ?? slug;
 
 export function dayRegions(day: LawDay): Set<string> {
   const set = new Set<string>();
@@ -180,6 +234,84 @@ export function checkEditionLaws(days: readonly LawDay[], edition: ProgramEditio
     [...all].filter((m) => REGION_MUSCLES.Back.includes(m)),
   );
 
+  // 8. PAIRING (2026-12-14) — a chest-press day carries triceps and side-delts.
+  const pairingFailures: string[] = [];
+  for (const day of days) {
+    const slots = [...day.am, ...day.pm];
+    const presses = slots.filter((s) => isChestPress(s.exercise));
+    if (presses.length === 0) continue;
+    const muscles = dayAllMuscles(day);
+    const missing: string[] = [];
+    if (!muscles.has('triceps')) missing.push('triceps');
+    if (!muscles.has('side-delts')) missing.push('side-delts');
+    if (missing.length > 0) {
+      const pressNames = presses.map((s) => liftLabel(s.exercise)).join(', ');
+      pairingFailures.push(`Day ${day.day} (${pressNames}): missing [${missing.join(', ')}]`);
+    }
+  }
+
+  // 9. ALTERNATION (2026-12-14) — chest press or biceps, never both; no
+  //    consecutive chest-press days (including wrap); non-press days carry biceps.
+  const alternationFailures: string[] = [];
+  const dayPresses = days.map((day) =>
+    [...day.am, ...day.pm].filter((s) => isChestPress(s.exercise)),
+  );
+  for (let i = 0; i < days.length; i += 1) {
+    const day = days[i];
+    const slots = [...day.am, ...day.pm];
+    const presses = dayPresses[i];
+    const bicepsLifts = slots.filter((s) => primaryMusclesOf(s.exercise).includes('biceps'));
+    if (presses.length > 0 && bicepsLifts.length > 0) {
+      const pressNames = presses.map((s) => liftLabel(s.exercise)).join(', ');
+      const bicepsNames = bicepsLifts.map((s) => liftLabel(s.exercise)).join(', ');
+      alternationFailures.push(
+        `Day ${day.day}: chest press (${pressNames}) paired with biceps (${bicepsNames})`,
+      );
+    } else if (presses.length === 0 && bicepsLifts.length === 0) {
+      alternationFailures.push(`Day ${day.day}: non-chest-press day missing biceps`);
+    }
+  }
+  const consecutivePairs = days.length === 2 ? 1 : days.length >= 3 ? days.length : 0;
+  for (let i = 0; i < consecutivePairs; i += 1) {
+    const next = (i + 1) % days.length;
+    if (dayPresses[i].length > 0 && dayPresses[next].length > 0) {
+      const aNames = dayPresses[i].map((s) => liftLabel(s.exercise)).join(', ');
+      const bNames = dayPresses[next].map((s) => liftLabel(s.exercise)).join(', ');
+      alternationFailures.push(
+        `Day ${days[i].day} -> Day ${days[next].day}: consecutive chest-press days (${aNames} / ${bNames})`,
+      );
+    }
+  }
+
+  // 10. RECOVERY (2026-12-14) — no primary muscle except abs and lower-abs on
+  //     consecutive days, including the wrap from the last day to the first.
+  const recoveryFailures: string[] = [];
+  for (let i = 0; i < consecutivePairs; i += 1) {
+    const next = (i + 1) % days.length;
+    const dayA = days[i];
+    const dayB = days[next];
+    const slotsA = [...dayA.am, ...dayA.pm];
+    const slotsB = [...dayB.am, ...dayB.pm];
+    const musclesA = dayAllMuscles(dayA);
+    const musclesB = dayAllMuscles(dayB);
+    const overlap = [...musclesA].filter(
+      (m) => musclesB.has(m) && !RECOVERY_EXEMPT_MUSCLES.has(m),
+    );
+    for (const muscle of overlap) {
+      const liftsA = slotsA
+        .filter((s) => primaryMusclesOf(s.exercise).includes(muscle))
+        .map((s) => liftLabel(s.exercise))
+        .join(', ');
+      const liftsB = slotsB
+        .filter((s) => primaryMusclesOf(s.exercise).includes(muscle))
+        .map((s) => liftLabel(s.exercise))
+        .join(', ');
+      recoveryFailures.push(
+        `Day ${dayA.day} -> Day ${dayB.day}: ${muscle} repeated (${liftsA} / ${liftsB})`,
+      );
+    }
+  }
+
   return [
     {
       id: 'async',
@@ -235,6 +367,24 @@ export function checkEditionLaws(days: readonly LawDay[], edition: ProgramEditio
         .filter((m) => !all.has(m))
         .map((m) => `No ${m} exercise in the edition`)
         .join('; ') || undefined,
+    },
+    {
+      id: 'pairing',
+      label: 'PAIRING',
+      ok: pairingFailures.length === 0,
+      detail: pairingFailures.join('; ') || undefined,
+    },
+    {
+      id: 'alternation',
+      label: 'ALTERNATION',
+      ok: alternationFailures.length === 0,
+      detail: alternationFailures.join('; ') || undefined,
+    },
+    {
+      id: 'recovery',
+      label: 'RECOVERY',
+      ok: recoveryFailures.length === 0,
+      detail: recoveryFailures.join('; ') || undefined,
     },
   ];
 }
