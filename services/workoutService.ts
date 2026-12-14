@@ -10,16 +10,18 @@ import {
   type LoadBasisChangeMode,
   type LoadBasisSnapshot,
   type RelabelCounts,
+  type LoadBasisResolver,
   type RelabelLabelResolver,
   type RelabelRowSnapshot,
   type RepositoryResult,
-  type SetupLoadBasisSummary,
+  type SetupLoadBasisRead,
+  type SetupLoadBasisScope,
   type TrackedLoadBasisResult,
   type TrackedRelabelResult,
 } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES } from '../shared/exercises/data';
 import { isLoadBasisLocked } from './loadBasis';
-import { rowSetupLabel } from './setupPlan';
+import { rowLoadBasis, rowSetupLabel } from './setupPlan';
 import type {
   ID,
   LogSessionDTO,
@@ -109,6 +111,21 @@ export class WorkoutService {
       });
   }
 
+  /** The app's one basis resolver (`rowLoadBasis`: the stored column,
+   * else the legacy sides tag) handed to the repository, which may not
+   * import from services (D2). A tagged row with no column resolves
+   * per side here, so it is a candidate for the load-basis paths. */
+  private static rowBasisResolver(exerciseName: string): LoadBasisResolver {
+    return (row) =>
+      rowLoadBasis({
+        exerciseName,
+        setupLabel: row.setup_label,
+        loadBasis: row.load_basis,
+        tags: row.tags,
+        sets: [],
+      });
+  }
+
   // ── SETUP CONTINUITY (Run A, owner decision 2026-12-12) ────────────
   // New names, new capability; `relabelSetup` above is untouched.
 
@@ -165,29 +182,36 @@ export class WorkoutService {
   // ── LOAD BASIS (d22) — one setup's history re-read, with an exact undo ──
 
   /** The LOAD BASIS section's pre-write read: the setup's per-side rows
-   * all time (rows, sessions, weighted sets, bodyweight sets). */
+   * all time (rows, sessions, weighted sets, bodyweight sets) plus the
+   * SESSIONS list, newest first, the sheet scopes the fix to (d26). */
   static async readSetupLoadBasis(
     exerciseName: string,
     label: string | null,
-  ): Promise<RepositoryResult<SetupLoadBasisSummary>> {
+  ): Promise<RepositoryResult<SetupLoadBasisRead>> {
     return workoutRepository.readSetupLoadBasis(
       exerciseName,
       label,
       WorkoutService.rowLabelResolver(exerciseName),
+      WorkoutService.rowBasisResolver(exerciseName),
     );
   }
 
   /**
-   * Re-read a setup's whole history in the other basis (d22), with the
-   * exact undo snapshot in the report. A barbell (`isLoadBasisLocked`)
-   * has no per-side rows by law: the empty result comes back without
-   * a repository call. Otherwise the same write the repository makes,
+   * Re-read a setup's history in the other basis (d22), with the exact
+   * undo snapshot in the report. A barbell (`isLoadBasisLocked`) has
+   * no per-side rows by law: the empty result comes back without a
+   * repository call. Otherwise the same write the repository makes,
    * legacy rows resolved through the one pure `rowSetupLabel` mapper.
+   * `scope` (d26) narrows the write to the sessions it lists; absent
+   * or null means every matched session. Legacy rows with no stored
+   * basis resolve through the one `rowLoadBasis` mapper (a sides tag
+   * reads per hand), handed to the repository as `resolveBasis`.
    */
   static async changeSetupLoadBasisTracked(
     exerciseName: string,
     setupLabel: string | null,
     mode: LoadBasisChangeMode,
+    scope?: SetupLoadBasisScope | null,
   ): Promise<RepositoryResult<TrackedLoadBasisResult>> {
     const target = exerciseName.trim().toLowerCase();
     const catalog = SYSTEM_EXERCISES.find((e) => e.name.trim().toLowerCase() === target);
@@ -209,6 +233,8 @@ export class WorkoutService {
       setupLabel,
       mode,
       WorkoutService.rowLabelResolver(exerciseName),
+      scope ?? null,
+      WorkoutService.rowBasisResolver(exerciseName),
     );
   }
 

@@ -144,28 +144,34 @@ export type LoadBasisChangeMode = 'read-as-total' | 'halve-numbers';
 
 /** One candidate row as the load-basis paths read it: the columns the
  * label resolution needs, the stored basis, the session it belongs to,
- * and its sets' ids and weights (a LEFT join — empty = no sets). */
+ * and its sets' ids and weights (a LEFT join — empty = no sets). The
+ * session's start (`sessions.started_at`, an embedded join) and each
+ * set's reps ride along for the per-session list (d26); they are
+ * optional so a row built without them still resolves. */
 export interface LoadBasisCandidateRow {
   id: string;
   session_id: string;
   setup_label: string | null;
   tags: string[] | null;
   load_basis: string | null;
-  logged_sets: Array<{ id: string; weight: number | string | null }> | null;
+  logged_sets: Array<{ id: string; weight: number | string | null; reps?: number | null }> | null;
+  sessions?: { started_at: string | null } | null;
 }
 
-/** A matched row with the basis it carries stored (always 'per-side'
- * while the section shows; kept explicitly so a restore writes back
- * what WAS there, never an assumption). */
+/** A matched row with the basis its COLUMN carried before any write:
+ * `'per-side'` for a row that has it stored, `null` for a legacy row
+ * whose basis lives only in a sides tag (kept explicitly so a restore
+ * writes back what WAS there, never an assumption). */
 export interface MatchedLoadBasisRow extends LoadBasisCandidateRow {
-  previousBasis: LoadBasis;
+  previousBasis: LoadBasis | null;
 }
 
-/** One logged-exercise row the write changed, with the basis it
- * carried BEFORE (what the undo writes back by row id). */
+/** One logged-exercise row the write changed, with the basis its
+ * column carried BEFORE (what the undo writes back by row id; `null`
+ * puts a legacy row back to deriving its basis from its tags). */
 export interface LoadBasisRowSnapshot {
   id: string;
-  previousBasis: LoadBasis;
+  previousBasis: LoadBasis | null;
 }
 
 /** One logged set the halve write changed, with the weight (kg) it
@@ -194,6 +200,49 @@ export interface SetupLoadBasisSummary {
   /** Logged sets under those rows with no weight (skipped, counted). */
   bodyweightSets: number;
 }
+
+/** One session the matched per-side rows belong to (d26), as the
+ * sheet's SESSIONS list prints it. `sets` is every logged set under
+ * the session's matched rows; `weightedSets` the ones carrying a
+ * weight (the sets a change writes); `latestWeightKg`/`latestReps` the
+ * session's top set by the trajectory's rule (the heaviest set, its
+ * reps), kg, or null when the session logged no weighted set. */
+export interface SetupLoadBasisSession {
+  sessionId: string;
+  /** The session's `started_at` as stored (ISO string; '' when absent). */
+  startedAt: string;
+  sets: number;
+  weightedSets: number;
+  latestWeightKg: number | null;
+  latestReps: number | null;
+}
+
+/** The pre-write read (d26): the summary plus `sessionList`, the
+ * sessions the summary was computed over, newest first — the list the
+ * sheet lets the lifter scope the fix to. Optional so a summary built
+ * elsewhere (a write's report, a caller's fixture) stays valid; the
+ * repository always fills it. */
+export interface SetupLoadBasisRead extends SetupLoadBasisSummary {
+  sessionList?: SetupLoadBasisSession[];
+}
+
+/** The per-session scope of a tracked change (d26): only rows whose
+ * `session_id` is listed are written or counted. Absent or null means
+ * every matched session. */
+export interface SetupLoadBasisScope {
+  sessionIds: readonly string[];
+}
+
+/** How a candidate row's basis is RESOLVED (d26): the column's stored
+ * value, else the legacy basis its tags carry. Nothing under
+ * `utils/supabase` may import from `services` (D2, pinned by
+ * `schema-truth`), so the service injects the app's one resolver —
+ * built on `legacyBasisFromTags` through `rowLoadBasis` — the same way
+ * it injects `resolveLabel`. Absent, a row resolves by its column
+ * alone (d22's rule). */
+export type LoadBasisResolver = (row: LoadBasisCandidateRow) => LoadBasis | null;
+
+const columnLoadBasis: LoadBasisResolver = (row) => toLoadBasis(row.load_basis);
 
 /** The tracked write's report: the summary of what it matched plus
  * `changedRows`/`changedSets` — exactly what landed, the undo's
@@ -934,16 +983,18 @@ export class WorkoutRepository
   /**
    * The pre-write read the LOAD BASIS section prints: the setup's
    * per-side rows all time (the relabel's paged candidate read, plus
-   * `load_basis`, the session id, and each set's id and weight),
-   * summarised — rows, distinct sessions, weighted sets, bodyweight
-   * sets (skipped and counted). Computed at read; nothing is stored
-   * (design law 13).
+   * `load_basis`, the session id and start, and each set's id, weight
+   * and reps), summarised — rows, distinct sessions, weighted sets,
+   * bodyweight sets (skipped and counted) — plus the SESSIONS list
+   * (`summarizeLoadBasisSessions`, newest first) the sheet scopes the
+   * fix to. Computed at read; nothing is stored (design law 13).
    */
   async readSetupLoadBasis(
     exerciseName: string,
     setupLabel: string | null,
     resolveLabel: RelabelLabelResolver,
-  ): Promise<RepositoryResult<SetupLoadBasisSummary>> {
+    resolveBasis: LoadBasisResolver = columnLoadBasis,
+  ): Promise<RepositoryResult<SetupLoadBasisRead>> {
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
       if (userError || !userData.user) {
@@ -952,25 +1003,31 @@ export class WorkoutRepository
       const userId = userData.user.id;
       const targetName = exerciseName.trim().toLowerCase();
       if (targetName.length === 0) {
-        return ok(summarizeLoadBasisRows([]));
+        return ok({ ...summarizeLoadBasisRows([]), sessionList: [] });
       }
       const exerciseIds = await this.resolveExerciseIdsByName(targetName, userId);
-      if (exerciseIds.length === 0) return ok(summarizeLoadBasisRows([]));
+      if (exerciseIds.length === 0) return ok({ ...summarizeLoadBasisRows([]), sessionList: [] });
 
       const rows = await this.selectLoadBasisCandidatesPaged(exerciseIds, userId);
-      return ok(summarizeLoadBasisRows(selectLoadBasisRows(rows, setupLabel, resolveLabel)));
+      const matched = selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis);
+      return ok({ ...summarizeLoadBasisRows(matched), sessionList: summarizeLoadBasisSessions(matched) });
     } catch (e) {
       return this.handleError('readSetupLoadBasis', e);
     }
   }
 
   /**
-   * Re-read one setup's whole history in the other load basis (d22),
-   * modelled line by line on `relabelSetupTracked`: the same auth
-   * check, the same exercise-id lookup, the same `sessions!inner(user_id)`
-   * ownership join, the same label resolution, the same page and chunk
-   * sizes. Only rows whose STORED basis is `per-side` are candidates;
-   * rows on `total` are never touched. By `mode`:
+   * Re-read one setup's history in the other load basis (d22), scoped
+   * to sessions (d26), modelled line by line on `relabelSetupTracked`:
+   * the same auth check, the same exercise-id lookup, the same
+   * `sessions!inner(user_id)` ownership join, the same label
+   * resolution, the same page and chunk sizes. Only rows whose
+   * RESOLVED basis is `per-side` are candidates (the column says so, or
+   * the column is absent and `resolveBasis` — the service's
+   * `legacyBasisFromTags` — finds a sides tag; `selectLoadBasisRows`);
+   * rows on `total` are never touched. `scope` narrows the candidates
+   * to the rows whose `session_id` it lists; absent or null means every
+   * matched session. By `mode`:
    * - `'read-as-total'`: `load_basis` becomes `'total'` on those row
    *   ids, chunked; the sets are not written.
    * - `'halve-numbers'`: the rows keep their basis; every logged set
@@ -978,17 +1035,19 @@ export class WorkoutRepository
    *   2 decimals) BY SET ID, chunked and grouped by the written value;
    *   a set with no weight (bodyweight) is skipped and counted.
    * The report carries, per written row and per written set, the id
-   * and the previous value — the exact undo's snapshot. A chunk that
-   * fails stops the loop: what DID land is reported, `complete: false`,
-   * and `failed` names the rows left untouched (D8). A barbell never
-   * has per-side rows, so it lands here as an empty result with no
-   * write.
+   * and the previous value — the exact undo's snapshot — and counts
+   * only the rows in scope. A chunk that fails stops the loop: what
+   * DID land is reported, `complete: false`, and `failed` names the
+   * rows left untouched (D8). A barbell never has per-side rows, so it
+   * lands here as an empty result with no write.
    */
   async changeSetupLoadBasisTracked(
     exerciseName: string,
     setupLabel: string | null,
     mode: LoadBasisChangeMode,
     resolveLabel: RelabelLabelResolver,
+    scope?: SetupLoadBasisScope | null,
+    resolveBasis: LoadBasisResolver = columnLoadBasis,
   ): Promise<RepositoryResult<TrackedLoadBasisResult>> {
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -1003,7 +1062,7 @@ export class WorkoutRepository
       if (exerciseIds.length === 0) return ok(emptyLoadBasisResult(mode));
 
       const rows = await this.selectLoadBasisCandidatesPaged(exerciseIds, userId);
-      const matched = selectLoadBasisRows(rows, setupLabel, resolveLabel);
+      const matched = scopeLoadBasisRows(selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis), scope);
       const summary = summarizeLoadBasisRows(matched);
 
       const changedRows: LoadBasisRowSnapshot[] = [];
@@ -1050,10 +1109,12 @@ export class WorkoutRepository
    * The exact undo behind UNDO on the LOAD BASIS result line: write
    * every previous value back BY ID, for the lifter's OWN rows only —
    * `load_basis` per logged-exercise row (chunked, one value per
-   * write), then `weight` per logged set (chunked, one value per
-   * write, ownership cut through the parent row's session). Modelled
-   * on `restoreSetupLabels`. Returns how many values landed; a failed
-   * chunk stops the loop and the count says how many landed (D8).
+   * write, `null` its own group: a legacy row goes back to having no
+   * column and deriving its basis from its tags), then `weight` per
+   * logged set (chunked, one value per write, ownership cut through
+   * the parent row's session). Modelled on `restoreSetupLabels`.
+   * Returns how many values landed; a failed chunk stops the loop and
+   * the count says how many landed (D8).
    */
   async restoreSetupLoadBasis(
     snapshot: LoadBasisSnapshot,
@@ -1083,7 +1144,7 @@ export class WorkoutRepository
       let restored = 0;
       for (let i = 0; i < rows.length; i += WorkoutRepository.RELABEL_CHUNK_SIZE) {
         const chunk = rows.slice(i, i + WorkoutRepository.RELABEL_CHUNK_SIZE);
-        const byBasis = new Map<LoadBasis, string[]>();
+        const byBasis = new Map<LoadBasis | null, string[]>();
         for (const row of chunk) {
           const ids = byBasis.get(row.previousBasis) ?? [];
           ids.push(row.id);
@@ -1126,7 +1187,7 @@ export class WorkoutRepository
       const { data, error } = await supabase
         .from(WorkoutRepository.LOGGED_EXERCISES)
         .select(
-          'id, session_id, setup_label, tags, load_basis, logged_sets(id, weight), sessions!inner(user_id)',
+          'id, session_id, setup_label, tags, load_basis, logged_sets(id, weight, reps), sessions!inner(user_id, started_at)',
         )
         .in('exercise_id', exerciseIds)
         .eq('sessions.user_id', userId)
@@ -1169,9 +1230,11 @@ export class WorkoutRepository
     return owned;
   }
 
-  /** One chunk's write: `load_basis` by row id. Throws on error so the
-   * caller can account for exactly which rows did not land. */
-  private async writeLoadBasisByRows(ids: string[], basis: LoadBasis): Promise<void> {
+  /** One chunk's write: `load_basis` by row id (`null` clears the
+   * column, so a legacy row derives its basis from its tags again).
+   * Throws on error so the caller can account for exactly which rows
+   * did not land. */
+  private async writeLoadBasisByRows(ids: string[], basis: LoadBasis | null): Promise<void> {
     const { error } = await supabase
       .from(WorkoutRepository.LOGGED_EXERCISES)
       .update({ load_basis: basis })
@@ -1447,33 +1510,51 @@ export function loadBasisSnapshotOf(result: LoadBasisSnapshot): LoadBasisSnapsho
   }
 
   /**
-   * Pure selection for the load-basis paths (d22): every row whose
+   * Pure selection for the load-basis paths (d22, d26): every row whose
    * resolved label equals `setupLabel` (the same comparison
-   * `selectRelabelSnapshotRows` makes) AND whose STORED basis is
-   * `per-side`. A row on `total`, or with no stored basis, is never a
-   * candidate — total rows are never touched. Each match carries the
-   * basis it has stored, for the undo.
+   * `selectRelabelSnapshotRows` makes) AND whose RESOLVED basis is
+   * `per-side` — the column says so, OR the column is absent and
+   * `resolveBasis` (the service's `legacyBasisFromTags`, the one
+   * resolver the app reads by) finds a sides tag. A row on `total`, or
+   * with neither a column nor a sides tag, is never a candidate —
+   * total rows are never touched. Each match carries the basis its
+   * COLUMN carried (`previousBasis`: 'per-side', or null for a tagged
+   * legacy row), for the undo.
    */
   export function selectLoadBasisRows(
     rows: ReadonlyArray<LoadBasisCandidateRow>,
     setupLabel: string | null,
     resolveLabel: RelabelLabelResolver,
+    resolveBasis: LoadBasisResolver = columnLoadBasis,
   ): MatchedLoadBasisRow[] {
     const target = normalizeSetupLabel(setupLabel)?.toLowerCase() ?? null;
     const matched: MatchedLoadBasisRow[] = [];
     for (const row of rows) {
       const resolved = normalizeSetupLabel(resolveLabel(row)) ?? null;
       if ((resolved?.toLowerCase() ?? null) !== target) continue;
-      if (toLoadBasis(row.load_basis) !== 'per-side') continue;
-      matched.push({ ...row, previousBasis: 'per-side' });
+      if (resolveBasis(row) !== 'per-side') continue;
+      matched.push({ ...row, previousBasis: toLoadBasis(row.load_basis) });
     }
     return matched;
   }
 
+  /** Pure scoping for the tracked change (d26): the matched rows whose
+   * `session_id` the scope lists, in the matched order. An absent or
+   * null scope keeps every matched row (today's behaviour); a scope
+   * naming no session keeps none (nothing is written, nothing counted). */
+  export function scopeLoadBasisRows(
+    matched: ReadonlyArray<MatchedLoadBasisRow>,
+    scope: SetupLoadBasisScope | null | undefined,
+  ): MatchedLoadBasisRow[] {
+    if (scope == null) return [...matched];
+    const ids = new Set(scope.sessionIds);
+    return matched.filter((row) => ids.has(row.session_id));
+  }
+
   /** The fact line's counts from the matched per-side rows, computed
    * at read: rows, distinct sessions, weighted sets, and bodyweight
-   * sets. (The latest figure itself comes from the setup row the
-   * screen already holds — `SetupRelabelRow.lastWeightKg`.) */
+   * sets. (The latest figure itself comes from `summarizeLoadBasisSessions`
+   * below, or from the setup row the screen already holds.) */
   export function summarizeLoadBasisRows(
     matched: ReadonlyArray<LoadBasisCandidateRow>,
   ): SetupLoadBasisSummary {
@@ -1496,6 +1577,53 @@ export function loadBasisSnapshotOf(result: LoadBasisSnapshot): LoadBasisSnapsho
       sets,
       bodyweightSets,
     };
+  }
+
+  /** The SESSIONS list (d26) from the matched per-side rows, computed
+   * at read: one entry per session, NEWEST FIRST (by the session's
+   * stored start; a session with no parseable start sorts last, in
+   * meeting order), each with its set counts and its top set by the
+   * trajectory's rule (`topSetOf` in setupPlan: the heaviest set, its
+   * reps; equal weight, more reps wins). */
+  export function summarizeLoadBasisSessions(
+    matched: ReadonlyArray<LoadBasisCandidateRow>,
+  ): SetupLoadBasisSession[] {
+    const bySession = new Map<string, SetupLoadBasisSession>();
+    for (const row of matched) {
+      const startedAt = row.sessions?.started_at ?? '';
+      let entry = bySession.get(row.session_id);
+      if (!entry) {
+        entry = { sessionId: row.session_id, startedAt, sets: 0, weightedSets: 0, latestWeightKg: null, latestReps: null };
+        bySession.set(row.session_id, entry);
+      }
+      for (const set of row.logged_sets ?? []) {
+        entry.sets += 1;
+        if (set.weight == null) continue;
+        entry.weightedSets += 1;
+        const weight = Number(set.weight);
+        const reps = set.reps ?? 0;
+        if (
+          entry.latestWeightKg == null ||
+          weight > entry.latestWeightKg ||
+          (weight === entry.latestWeightKg && reps > (entry.latestReps ?? 0))
+        ) {
+          entry.latestWeightKg = weight;
+          entry.latestReps = set.reps ?? null;
+        }
+      }
+    }
+    const ms = (startedAt: string): number => {
+      const parsed = Date.parse(startedAt);
+      return Number.isFinite(parsed) ? parsed : NaN;
+    };
+    return [...bySession.values()]
+      .map((session, index) => ({ session, index, ms: ms(session.startedAt) }))
+      .sort((a, b) => {
+        if (Number.isFinite(a.ms) && Number.isFinite(b.ms) && a.ms !== b.ms) return b.ms - a.ms;
+        if (Number.isFinite(a.ms) !== Number.isFinite(b.ms)) return Number.isFinite(a.ms) ? -1 : 1;
+        return a.index - b.index;
+      })
+      .map((entry) => entry.session);
   }
 
   /** Raw paged row -> snapshot row: `hasSets` is simply "any set rode along". */

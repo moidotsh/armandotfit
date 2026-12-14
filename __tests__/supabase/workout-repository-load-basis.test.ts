@@ -12,14 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkoutService } from '../../services/workoutService';
 import {
   halfWeightKg,
+  scopeLoadBasisRows,
   selectLoadBasisRows,
   summarizeLoadBasisRows,
+  summarizeLoadBasisSessions,
   workoutRepository,
   type LoadBasisCandidateRow,
   type LoadBasisSnapshot,
 } from '../../utils/supabase/repositories';
 import { supabase } from '../../utils/supabase/client';
-import { rowSetupLabel } from '../../services/setupPlan';
+import { rowLoadBasis, rowSetupLabel } from '../../services/setupPlan';
 
 // ── the in-memory tables ──────────────────────────────────────────────
 
@@ -27,6 +29,8 @@ interface DbSet {
   id: string;
   /** The set's weight in kg, or null for a bodyweight set. */
   weight: number | null;
+  /** The set's reps (d26: the per-session top set reads them). */
+  reps?: number | null;
 }
 
 interface DbRow {
@@ -36,6 +40,8 @@ interface DbRow {
   setup_label: string | null;
   tags: string[] | null;
   load_basis: string | null;
+  /** The session's start, as the embedded join would return it (d26). */
+  started_at: string | null;
   setIds: string[];
   owner: 'user-1' | 'someone-else';
 }
@@ -43,7 +49,7 @@ interface DbRow {
 let rows: DbRow[];
 let sets: DbSet[];
 /** Every logged_exercises update: payload + the ids it named. */
-let basisUpdates: Array<{ basis: string; ids: string[] }>;
+let basisUpdates: Array<{ basis: string | null; ids: string[] }>;
 /** Every logged_sets update: payload + the ids it named. */
 let setUpdates: Array<{ weight: number; ids: string[] }>;
 /** Ids (row or set) whose chunk write should fail (D8). */
@@ -60,12 +66,18 @@ function addRow(
     basis?: string | null;
     owner?: 'user-1' | 'someone-else';
     weights?: Array<number | null>;
+    /** d26: legacy sides tags on the row (default: none). */
+    tags?: string[];
+    /** d26: the session's start (ISO). */
+    startedAt?: string;
+    /** d26: the sets' reps, aligned with `weights`. */
+    reps?: Array<number | null>;
   } = {},
 ): DbRow {
   const weights = opts.weights ?? [27.2155];
   const setIds = weights.map((weight, idx) => {
     const setId = `${id}-set-${idx}`;
-    sets.push({ id: setId, weight });
+    sets.push({ id: setId, weight, reps: opts.reps?.[idx] ?? null });
     return setId;
   });
   const row: DbRow = {
@@ -73,8 +85,9 @@ function addRow(
     session_id: opts.session ?? `session-${id}`,
     exercise_id: 'ex-bss',
     setup_label: opts.label === undefined ? null : opts.label,
-    tags: [],
+    tags: opts.tags ?? [],
     load_basis: opts.basis === undefined ? 'per-side' : opts.basis,
+    started_at: opts.startedAt ?? null,
     setIds,
     owner: opts.owner ?? 'user-1',
   };
@@ -90,7 +103,11 @@ function wire(r: DbRow): LoadBasisCandidateRow {
     setup_label: r.setup_label,
     tags: r.tags,
     load_basis: r.load_basis,
-    logged_sets: r.setIds.map((id) => ({ id, weight: sets.find((s) => s.id === id)?.weight ?? null })),
+    logged_sets: r.setIds.map((id) => {
+      const set = sets.find((s) => s.id === id);
+      return { id, weight: set?.weight ?? null, reps: set?.reps ?? null };
+    }),
+    sessions: { started_at: r.started_at },
   };
 }
 
@@ -201,7 +218,7 @@ function installSupabase() {
         };
         return builder;
       }),
-      update: vi.fn((payload: { load_basis: string }) => ({
+      update: vi.fn((payload: { load_basis: string | null }) => ({
         in: vi.fn((_col: string, ids: string[]) => {
           if (ids.some((id) => failOnIds.has(id))) {
             return Promise.resolve({ data: null, error: { message: 'network dropped mid-chunk' } });
@@ -248,9 +265,20 @@ describe('d22 — readSetupLoadBasis: the setup\'s per-side rows, all time, coun
 
     const res = await WorkoutService.readSetupLoadBasis('Bulgarian Split Squat', null);
 
+    // d26: the read also lists the sessions those rows belong to (no
+    // stored start in this fixture, so in meeting order).
     expect(res).toEqual({
       success: true,
-      data: { rows: 3, sessions: 2, sets: 5, bodyweightSets: 1 },
+      data: {
+        rows: 3,
+        sessions: 2,
+        sets: 5,
+        bodyweightSets: 1,
+        sessionList: [
+          { sessionId: 's1', startedAt: '', sets: 3, weightedSets: 3, latestWeightKg: 27.2155, latestReps: null },
+          { sessionId: 's2', startedAt: '', sets: 3, weightedSets: 2, latestWeightKg: 27.2155, latestReps: null },
+        ],
+      },
     });
   });
 
@@ -504,5 +532,188 @@ describe('d22 — a barbell has no per-side rows: the empty result without a rep
     expect(res.success && res.data.rows).toBe(0);
     expect(res.success && res.data.changedRows).toEqual([]);
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+// ── d26: tagged legacy rows, the null undo, the per-session scope ─────
+
+describe('d26 — a tagged row with no column is a per-side row: it matches, is written, and its undo writes null', () => {
+  it('counts a tagged row (no column, a sides tag) and leaves out a row with neither column nor sides tag, and a row whose column says total', async () => {
+    addRow('tagged', { basis: null, tags: ['per-side'], session: 's1', weights: [27.2155, 27.2155] });
+    addRow('untagged', { basis: null, tags: [], session: 's2', weights: [27.2155] });
+    addRow('tagged-but-total-column', { basis: 'total', tags: ['per-side'], session: 's3', weights: [27.2155] });
+    addRow('tagged-other-setup', { basis: null, tags: ['per-leg', 'front foot elevated'], session: 's4', weights: [27.2155] });
+
+    const res = await WorkoutService.readSetupLoadBasis('Bulgarian Split Squat', null);
+
+    expect(res.success && res.data.rows).toBe(1);
+    expect(res.success && res.data.sets).toBe(2);
+    expect(res.success && res.data.sessionList?.map((session) => session.sessionId)).toEqual(['s1']);
+  });
+
+  it('read-as-total writes total on the tagged row by id (its tag is left alone); the undo writes null for it and per-side for a column row', async () => {
+    addRow('tagged', { basis: null, tags: ['per-side'], session: 's1', weights: [27.2155] });
+    addRow('column', { basis: 'per-side', session: 's2', weights: [27.2155] });
+
+    const res = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'read-as-total');
+
+    expect(res.success && res.data.changedRows).toEqual([
+      { id: 'tagged', previousBasis: null },
+      { id: 'column', previousBasis: 'per-side' },
+    ]);
+    expect(basisUpdates).toEqual([{ basis: 'total', ids: ['tagged', 'column'] }]);
+    expect(rows.find((r) => r.id === 'tagged')?.load_basis).toBe('total');
+    expect(rows.find((r) => r.id === 'tagged')?.tags).toEqual(['per-side']);
+
+    const undo = await WorkoutService.restoreSetupLoadBasis(snapshotOf(res));
+    expect(undo).toEqual({ success: true, data: 2 });
+    // Grouped by previous basis, null its own group, written as null (never 'total').
+    expect(basisUpdates.slice(1)).toEqual([
+      { basis: null, ids: ['tagged'] },
+      { basis: 'per-side', ids: ['column'] },
+    ]);
+    expect(rows.find((r) => r.id === 'tagged')?.load_basis).toBeNull();
+    expect(rows.find((r) => r.id === 'column')?.load_basis).toBe('per-side');
+  });
+
+  it('halve-numbers halves the tagged row\u2019s sets by set id and writes no row; the undo puts the weights back', async () => {
+    addRow('tagged', { basis: null, tags: ['per-side'], session: 's1', weights: [27.2155, 27.2155] });
+
+    const res = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'halve-numbers');
+
+    expect(res.success && res.data.changedRows).toEqual([{ id: 'tagged', previousBasis: null }]);
+    expect(basisUpdates).toEqual([]);
+    expect(setUpdates).toEqual([{ weight: 13.61, ids: ['tagged-set-0', 'tagged-set-1'] }]);
+    expect(rows[0].load_basis).toBeNull();
+
+    const undo = await WorkoutService.restoreSetupLoadBasis(snapshotOf(res));
+    // The row (its unchanged null basis written back as null) plus its two sets.
+    expect(undo).toEqual({ success: true, data: 3 });
+    expect(sets.map((set) => set.weight)).toEqual([27.2155, 27.2155]);
+    expect(basisUpdates).toEqual([{ basis: null, ids: ['tagged'] }]);
+    expect(rows[0].load_basis).toBeNull();
+  });
+
+  it('a row with neither column nor sides tag never matches, in either mode', async () => {
+    addRow('plain-legacy', { basis: null, tags: [], session: 's1', weights: [27.2155] });
+
+    const asTotal = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'read-as-total');
+    const halved = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'halve-numbers');
+
+    expect(asTotal.success && asTotal.data.rows).toBe(0);
+    expect(halved.success && halved.data.rows).toBe(0);
+    expect(basisUpdates).toEqual([]);
+    expect(setUpdates).toEqual([]);
+  });
+});
+
+describe('d26 — the scope: only the sessions it lists are written or counted; null and absent behave the same', () => {
+  const threeSessions = () => {
+    addRow('a1', { session: 's1', startedAt: '2026-12-13T10:00:00Z', weights: [27.2155, 27.2155], reps: [8, 10] });
+    addRow('b1', { session: 's2', startedAt: '2026-12-08T10:00:00Z', weights: [25, 25] });
+    addRow('b2', { session: 's2', startedAt: '2026-12-08T10:00:00Z', weights: [30, null] });
+    addRow('c1', { session: 's3', startedAt: '2026-11-21T10:00:00Z', weights: [27.2155] });
+  };
+
+  it('the read lists the sessions newest first, each with its counts and its top set (heaviest set, its reps)', async () => {
+    threeSessions();
+    const res = await WorkoutService.readSetupLoadBasis('Bulgarian Split Squat', null);
+    expect(res.success && res.data.sessionList).toEqual([
+      { sessionId: 's1', startedAt: '2026-12-13T10:00:00Z', sets: 2, weightedSets: 2, latestWeightKg: 27.2155, latestReps: 10 },
+      { sessionId: 's2', startedAt: '2026-12-08T10:00:00Z', sets: 4, weightedSets: 3, latestWeightKg: 30, latestReps: null },
+      { sessionId: 's3', startedAt: '2026-11-21T10:00:00Z', sets: 1, weightedSets: 1, latestWeightKg: 27.2155, latestReps: null },
+    ]);
+  });
+
+  it('pure helpers: equal weight, more reps wins the top set; an empty scope keeps none, null and undefined keep all', () => {
+    const resolve = (r: { setup_label: string | null; tags: string[] | null }) =>
+      rowSetupLabel({ exerciseName: 'X', setupLabel: r.setup_label, tags: r.tags, sets: [] });
+    const candidate = (id: string, sessionId: string, reps: Array<number | null>) => ({
+      id,
+      session_id: sessionId,
+      setup_label: null,
+      tags: [],
+      load_basis: 'per-side',
+      logged_sets: reps.map((reps_, idx) => ({ id: `${id}-${idx}`, weight: 20, reps: reps_ })),
+      sessions: { started_at: '2026-12-01T00:00:00Z' },
+    });
+    expect(summarizeLoadBasisSessions([candidate('a', 's', [6, 12, 8]), candidate('b', 's', [9])])).toEqual([
+      { sessionId: 's', startedAt: '2026-12-01T00:00:00Z', sets: 4, weightedSets: 4, latestWeightKg: 20, latestReps: 12 },
+    ]);
+    const matched = selectLoadBasisRows(
+      [candidate('a', 's1', [1]), candidate('b', 's2', [1]), candidate('c', 's3', [1])],
+      null,
+      resolve,
+    );
+    expect(scopeLoadBasisRows(matched, null).map((m) => m.id)).toEqual(['a', 'b', 'c']);
+    expect(scopeLoadBasisRows(matched, undefined).map((m) => m.id)).toEqual(['a', 'b', 'c']);
+    expect(scopeLoadBasisRows(matched, { sessionIds: [] })).toEqual([]);
+    expect(scopeLoadBasisRows(matched, { sessionIds: ['s3', 's1'] }).map((m) => m.id)).toEqual(['a', 'c']);
+  });
+
+  it('pure selection: the service\u2019s resolver (rowLoadBasis: the column, else the sides tag) is what makes a tagged legacy row match; without one the column alone decides', () => {
+    const resolve = (r: { setup_label: string | null; tags: string[] | null }) =>
+      rowSetupLabel({ exerciseName: 'X', setupLabel: r.setup_label, tags: r.tags, sets: [] });
+    const resolveBasis = (r: { setup_label: string | null; tags: string[] | null; load_basis: string | null }) =>
+      rowLoadBasis({ exerciseName: 'X', setupLabel: r.setup_label, loadBasis: r.load_basis, tags: r.tags, sets: [] });
+    const tagged = { id: 'tagged', session_id: 's', setup_label: null, tags: ['per-side'], load_basis: null, logged_sets: [{ id: 'set', weight: 27.2155 }] };
+    const untagged = { ...tagged, id: 'untagged', tags: [] };
+    const columnTotal = { ...tagged, id: 'column-total', load_basis: 'total' };
+    const columnSide = { ...tagged, id: 'column-side', tags: [], load_basis: 'per-side' };
+
+    // No resolver (d22's rule): the column alone.
+    expect(selectLoadBasisRows([tagged, untagged, columnTotal, columnSide], null, resolve).map((m) => m.id)).toEqual(['column-side']);
+    // The service's resolver: the tag reads per hand, the column still wins over the tag.
+    const matched = selectLoadBasisRows([tagged, untagged, columnTotal, columnSide], null, resolve, resolveBasis);
+    expect(matched.map((m) => m.id)).toEqual(['tagged', 'column-side']);
+    expect(matched.map((m) => m.previousBasis)).toEqual([null, 'per-side']);
+  });
+
+  it('a scope with two of three sessions writes and counts only those two, and its undo touches only those two', async () => {
+    threeSessions();
+    const res = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'read-as-total', {
+      sessionIds: ['s1', 's3'],
+    });
+
+    expect(res.success && res.data.rows).toBe(2);
+    expect(res.success && res.data.sessions).toBe(2);
+    expect(res.success && res.data.sets).toBe(3);
+    expect(res.success && res.data.changedRows.map((r) => r.id)).toEqual(['a1', 'c1']);
+    expect(basisUpdates).toEqual([{ basis: 'total', ids: ['a1', 'c1'] }]);
+    expect(rows.find((r) => r.id === 'b1')?.load_basis).toBe('per-side');
+    expect(rows.find((r) => r.id === 'b2')?.load_basis).toBe('per-side');
+
+    const undo = await WorkoutService.restoreSetupLoadBasis(snapshotOf(res));
+    expect(undo).toEqual({ success: true, data: 2 });
+    expect(basisUpdates.slice(1)).toEqual([{ basis: 'per-side', ids: ['a1', 'c1'] }]);
+  });
+
+  it('a halving scope halves only the listed sessions\u2019 sets, by set id', async () => {
+    threeSessions();
+    const res = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'halve-numbers', {
+      sessionIds: ['s2'],
+    });
+    expect(res.success && res.data.sets).toBe(3);
+    expect(setUpdates).toEqual([
+      { weight: 12.5, ids: ['b1-set-0', 'b1-set-1'] },
+      { weight: 15, ids: ['b2-set-0'] },
+    ]);
+    expect(res.success && res.data.changedRows.map((r) => r.id)).toEqual(['b1', 'b2']);
+    expect(sets.find((set) => set.id === 'a1-set-0')?.weight).toBe(27.2155);
+  });
+
+  it('null and absent scope behave the same: every matched session, the same report', async () => {
+    threeSessions();
+    const withNull = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'read-as-total', null);
+    expect(withNull.success && withNull.data.rows).toBe(4);
+    expect(withNull.success && withNull.data.sessions).toBe(3);
+    expect(withNull.success && withNull.data.changedRows).toHaveLength(4);
+
+    // Put the rows back and run again with no scope at all.
+    for (const row of rows) row.load_basis = 'per-side';
+    basisUpdates = [];
+    const absent = await WorkoutService.changeSetupLoadBasisTracked('Bulgarian Split Squat', null, 'read-as-total');
+    expect(absent).toEqual(withNull);
+    expect(basisUpdates).toEqual([{ basis: 'total', ids: ['a1', 'b1', 'b2', 'c1'] }]);
   });
 });

@@ -31,7 +31,11 @@ import {
   formatBasisPlateLabel,
   formatBasisResultText,
   formatBasisTotalOption,
+  formatBasisSessionDate,
+  formatBasisSessionLine,
+  scopeBasisFigures,
   LOAD_BASIS_EXPLAIN,
+  LOAD_BASIS_NONE_PICKED,
   BASIS_ARM_WINDOW_MS,
   type SetupLoadBasisOutcome,
   type SetupRelabelOutcome,
@@ -44,6 +48,8 @@ import { fromDisplayWeight, joinFacts } from '../../utils';
 import type {
   RelabelCounts,
   RepositoryResult,
+  SetupLoadBasisRead,
+  SetupLoadBasisSession,
   SetupLoadBasisSummary,
   TrackedLoadBasisResult,
   TrackedRelabelResult,
@@ -1386,5 +1392,256 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
     expect(readSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null);
     expect(container.querySelector('[testid="relabel-basis-section"]')).not.toBeNull();
     expect(container.querySelector('[testid="relabel-basis-option-total"]')).not.toBeNull();
+  });
+});
+
+// ── d26: the SESSIONS list scopes the fix ──────────────────────────────
+// The owner's history: three sessions, newest first, every one checked.
+// The newest logged 60 per hand, the one before 55, the oldest 50.
+
+const BSS_READ: SetupLoadBasisRead = {
+  rows: 3,
+  sessions: 3,
+  sets: 12,
+  bodyweightSets: 0,
+  sessionList: [
+    { sessionId: 's-dec13', startedAt: '2026-12-13T10:00:00', sets: 4, weightedSets: 4, latestWeightKg: fromDisplayWeight(60, 'lb'), latestReps: 10 },
+    { sessionId: 's-dec08', startedAt: '2026-12-08T18:00:00', sets: 5, weightedSets: 5, latestWeightKg: fromDisplayWeight(55, 'lb'), latestReps: 8 },
+    { sessionId: 's-nov21', startedAt: '2026-11-21T09:00:00', sets: 3, weightedSets: 3, latestWeightKg: fromDisplayWeight(50, 'lb'), latestReps: 12 },
+  ],
+};
+
+function sessionRows(container: HTMLElement) {
+  const list = container.querySelector('[testid="relabel-basis-sessions"]')!;
+  return Array.from(list.querySelectorAll('[testid^="relabel-basis-session-"]')).filter(
+    (el) => !el.getAttribute('testid')?.endsWith('-toggle'),
+  );
+}
+
+async function renderScopedSheet(read: SetupLoadBasisRead = BSS_READ, props: Partial<React.ComponentProps<typeof SetupRelabelSheet>> = {}) {
+  const countSpy = vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 3, liftsWithSets: 3 }));
+  const readSpy = vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(ok(read));
+  const changeSpy = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+  const restoreSpy = vi.spyOn(WorkoutService, 'restoreSetupLoadBasis');
+  const onLoadBasisChanged = vi.fn();
+  const utils = render(
+    <Wrap>
+      <SetupRelabelSheet
+        open
+        onOpenChange={() => {}}
+        exerciseName="Bulgarian Split Squat"
+        setup={BSS_PER_HAND}
+        setups={[BSS_PER_HAND]}
+        unit="lb"
+        onRelabeled={() => {}}
+        onLoadBasisChanged={onLoadBasisChanged}
+        testID="relabel"
+        {...props}
+      />
+    </Wrap>,
+  );
+  // The fact line and the SESSIONS list land in one commit; a list-less read still prints the fact line.
+  await waitFor(() => {
+    expect(utils.container.querySelector('[testid="relabel-basis-fact"]')).not.toBeNull();
+  });
+  return { ...utils, countSpy, readSpy, changeSpy, restoreSpy, onLoadBasisChanged };
+}
+
+describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the fix touches and scopes it', () => {
+  it('pure copy: a session row\u2019s date and top set line; the scope\u2019s figures over the included sessions', () => {
+    expect(formatBasisSessionDate('2026-12-13T10:00:00')).toBe('Sunday 13 December');
+    expect(formatBasisSessionDate('')).toBe('');
+    expect(formatBasisSessionLine(BSS_READ.sessionList![0], 'lb')).toBe('60 lb per hand · 4 sets');
+    // kg prints to the app's tenth (formatWeight), as the merge gap line does.
+    expect(formatBasisSessionLine(BSS_READ.sessionList![2], 'kg')).toBe('22.7 kg per hand · 3 sets');
+    expect(formatBasisSessionLine({ sets: 2, weightedSets: 0, latestWeightKg: null }, 'lb')).toBe('2 sets, no weight');
+    expect(scopeBasisFigures(BSS_READ.sessionList!, [])).toEqual({
+      included: BSS_READ.sessionList,
+      sets: 12,
+      sessions: 3,
+      latestWeightKg: fromDisplayWeight(60, 'lb'),
+    });
+    expect(scopeBasisFigures(BSS_READ.sessionList!, ['s-dec13'])).toMatchObject({
+      sets: 8,
+      sessions: 2,
+      latestWeightKg: fromDisplayWeight(55, 'lb'),
+    });
+    expect(scopeBasisFigures(BSS_READ.sessionList!, ['s-dec13', 's-dec08', 's-nov21'])).toEqual({
+      included: [],
+      sets: 0,
+      sessions: 0,
+      latestWeightKg: null,
+    });
+    expect(LOAD_BASIS_NONE_PICKED).not.toContain('—');
+    expect(LOAD_BASIS_NONE_PICKED).not.toContain('per side');
+  });
+
+  it('lists the sessions newest first, every one checked, with the receipt date and its top set in the display unit', async () => {
+    const { container } = await renderScopedSheet();
+    const rows = sessionRows(container);
+    expect(rows.map((row) => row.getAttribute('testid'))).toEqual([
+      'relabel-basis-session-s-dec13',
+      'relabel-basis-session-s-dec08',
+      'relabel-basis-session-s-nov21',
+    ]);
+    const dates = ['Sunday 13 December', 'Tuesday 8 December', 'Saturday 21 November'];
+    const lines = ['60 lb per hand · 4 sets', '55 lb per hand · 5 sets', '50 lb per hand · 3 sets'];
+    rows.forEach((row, i) => {
+      const toggle = row.querySelector('[testid$="-toggle"]')!;
+      expect(toggle.getAttribute('accessibilityrole')).toBe('checkbox');
+      const texts = toggle.querySelectorAll('text');
+      expect(texts[0].textContent).toBe(dates[i]);
+      expect(texts[1].textContent).toBe(lines[i]);
+      // Checked: the kit's checkbox item wears the check; the date is a
+      // body line and the top set the muted meta style.
+      expect(toggle.querySelector('check')).not.toBeNull();
+      expect(flattenedStyle(texts[1]).fontSize).toBe(14);
+    });
+    // Under the fact line, above the options.
+    const section = container.querySelector('[testid="relabel-basis-section"]')!;
+    const order = ['relabel-basis-fact', 'relabel-basis-sessions', 'relabel-basis-option-total'].map(
+      (id) => Array.from(section.querySelectorAll('[testid]')).indexOf(section.querySelector(`[testid="${id}"]`)!),
+    );
+    expect(order[0]).toBeLessThan(order[1]);
+    expect(order[1]).toBeLessThan(order[2]);
+  });
+
+  it('all checked is exactly the read\u2019s text, and the write then names every session as its scope', async () => {
+    const { container, changeSpy } = await renderScopedSheet();
+    changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 12 sets in 3 sessions, the latest 60 per hand (120 total).',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toContain('Same for all 12 sets.');
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe('Change 12 sets');
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'read-as-total', {
+      sessionIds: ['s-dec13', 's-dec08', 's-nov21'],
+    });
+  });
+
+  it('unchecking a session updates the fact line, both options and the plate count at once; re-checking restores them', async () => {
+    const { container } = await renderScopedSheet();
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    const plate = container.querySelector('[testid="relabel-basis-confirm"]')!;
+    expect(plate.textContent).toBe('Change 12 sets');
+    const newest = container.querySelector('[testid="relabel-basis-session-s-dec13-toggle"]')!;
+
+    fireEvent.click(newest);
+    expect(newest.querySelector('check')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 8 sets in 2 sessions, the latest 55 per hand (110 total).',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
+      'Read as totals55 stays 55 and now reads as 55 total. Same for all 8 sets.Next sessions open on total: type the weight you carry.',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-half"]')?.textContent).toBe(
+      "Keep per hand, halve the numbers55 becomes 28 per hand (55 total). Same for all 8 sets.Next sessions open per hand: type one hand's weight.",
+    );
+    expect(plate.textContent).toBe('Change 8 sets');
+    // The other two stay checked.
+    expect(container.querySelector('[testid="relabel-basis-session-s-dec08-toggle"] check')).not.toBeNull();
+
+    fireEvent.click(newest);
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 12 sets in 3 sessions, the latest 60 per hand (120 total).',
+    );
+    expect(plate.textContent).toBe('Change 12 sets');
+  });
+
+  it('unchecking a session disarms the plate: the next tap arms again, it never writes', async () => {
+    const { container, changeSpy } = await renderScopedSheet();
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+    const plate = container.querySelector('[testid="relabel-basis-confirm"]')!;
+    fireEvent.click(plate);
+    expect(plate.textContent).toBe('Tap again to change 12 sets');
+    fireEvent.click(container.querySelector('[testid="relabel-basis-session-s-nov21-toggle"]')!);
+    expect(plate.textContent).toBe('Change 9 sets');
+    fireEvent.click(plate);
+    expect(plate.textContent).toBe('Tap again to change 9 sets');
+    expect(changeSpy).not.toHaveBeenCalled();
+  });
+
+  it('every session unchecked: the fact line says so in plain words, the options and the plate are gone, the list stays to re-check from', async () => {
+    const { container, changeSpy } = await renderScopedSheet();
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    for (const id of ['s-dec13', 's-dec08', 's-nov21']) {
+      fireEvent.click(container.querySelector(`[testid="relabel-basis-session-${id}-toggle"]`)!);
+    }
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(LOAD_BASIS_NONE_PICKED);
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-option-half"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')).toBeNull();
+    expect(sessionRows(container)).toHaveLength(3);
+    // Re-check one: the figures come back over that session alone.
+    fireEvent.click(container.querySelector('[testid="relabel-basis-session-s-dec13-toggle"]')!);
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 4 sets in 1 session, the latest 60 per hand (120 total).',
+    );
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe('Change 4 sets');
+    expect(changeSpy).not.toHaveBeenCalled();
+  });
+
+  it('the write carries the included sessions as its scope and the result line counts what was written', async () => {
+    const { container, changeSpy, onLoadBasisChanged } = await renderScopedSheet();
+    changeSpy.mockResolvedValue(
+      ok(trackedBasisResult('halve-numbers', { rows: 2, sessions: 2, sets: 9 })),
+    );
+    fireEvent.click(container.querySelector('[testid="relabel-basis-session-s-nov21-toggle"]')!);
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    await waitFor(() => {
+      expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+        'Halved 9 sets. 60 is now 30 per hand.',
+      );
+    });
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'halve-numbers', {
+      sessionIds: ['s-dec13', 's-dec08'],
+    });
+    expect(onLoadBasisChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read that carries no session list keeps today\u2019s figures and passes no scope', async () => {
+    const summary: SetupLoadBasisSummary = { rows: 3, sessions: 3, sets: 12, bodyweightSets: 0 };
+    const { container, changeSpy } = await renderScopedSheet(summary);
+    expect(container.querySelector('[testid="relabel-basis-sessions"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 12 sets in 3 sessions, the latest 60 per hand (120 total).',
+    );
+    changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'read-as-total');
+  });
+
+  it('twelve sessions at 375x667: the list sits inside the one scroll, the scroll cap holds, and the plate is in that same scroll', async () => {
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 1 });
+    try {
+      const twelve: SetupLoadBasisSession[] = Array.from({ length: 12 }, (_, i) => ({
+        sessionId: `s-${i}`,
+        startedAt: `2026-12-${String(13 - i).padStart(2, '0')}T10:00:00`,
+        sets: 3,
+        weightedSets: 3,
+        latestWeightKg: fromDisplayWeight(60, 'lb'),
+        latestReps: 10,
+      }));
+      const { container } = await renderScopedSheet({ ...BSS_READ, rows: 12, sessions: 12, sets: 36, sessionList: twelve });
+      expect(sessionRows(container)).toHaveLength(12);
+      expect(container.querySelectorAll('scrollview')).toHaveLength(1);
+      const scroll = container.querySelector('[testid="relabel-scroll"]')!;
+      expect(scroll.contains(container.querySelector('[testid="relabel-basis-sessions"]'))).toBe(true);
+      expect(scroll.contains(container.querySelector('[testid="relabel-basis-option-total"]'))).toBe(true);
+      // 375x667: 85% of the viewport is 566, less the 120 chrome reserve.
+      expect(flattenedStyle(scroll).maxHeight).toBe(446);
+      fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+      expect(scroll.contains(container.querySelector('[testid="relabel-basis-confirm"]'))).toBe(true);
+      expect(flattenedStyle(scroll).maxHeight).toBe(446);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

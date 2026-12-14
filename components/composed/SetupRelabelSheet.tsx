@@ -9,7 +9,10 @@
 // line, offline guard, tracked write, and inline lossless UNDO result line.
 // The LOAD BASIS section explains itself in the lifter's own figures,
 // never writes on one tap (the plate arms first), and reports upward
-// only that a relabel, a basis change, or a restore landed.
+// only that a relabel, a basis change, or a restore landed. Its SESSIONS
+// list (d26) names every session the fix would touch, newest first,
+// every one checked; unchecking one takes it out of every figure and out
+// of the write, so a session fixed once is never fixed twice.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,6 +28,7 @@ import {
 } from 'react-native';
 import { Check } from '@tamagui/lucide-icons-2';
 import {
+  MobileCheckboxItem,
   MobileInput,
   MobilePrimaryButton,
   MobileSheet,
@@ -40,6 +44,7 @@ import {
 } from '../../services';
 import { useIsOnline } from '../../stores';
 import {
+  formatLongDate,
   formatWeight,
   joinFacts,
   logger,
@@ -50,6 +55,8 @@ import {
   loadBasisSnapshotOf,
   type LoadBasisChangeMode,
   type RelabelCounts,
+  type SetupLoadBasisRead,
+  type SetupLoadBasisSession,
   type SetupLoadBasisSummary,
   type TrackedLoadBasisResult,
   type TrackedRelabelResult,
@@ -542,6 +549,56 @@ export function formatBasisPlateLabel(sets: number, armed: boolean): string {
   return armed ? `Tap again to change ${pluralSets(sets)}` : `Change ${pluralSets(sets)}`;
 }
 
+/** The fact line when every session is unchecked (d26): nothing is set,
+ * so nothing looks like a figure. */
+export const LOAD_BASIS_NONE_PICKED = 'Per hand. No sessions picked, nothing will change.';
+
+/** One SESSIONS row's second line (d26): the session's top set in the
+ * display unit with the row's own basis word, then its set count —
+ * "60 lb per hand · 4 sets". A session that logged no weight says so. */
+export function formatBasisSessionLine(
+  session: Pick<SetupLoadBasisSession, 'sets' | 'weightedSets' | 'latestWeightKg'>,
+  unit: WeightUnit,
+): string {
+  if (session.latestWeightKg == null || session.latestWeightKg <= 0) {
+    return `${pluralSets(session.sets)}, no weight`;
+  }
+  return `${formatSingleWeightForGap(session.latestWeightKg, 'per-side', unit)} · ${pluralSets(session.weightedSets)}`;
+}
+
+/** One SESSIONS row's first line: the date the receipt list prints. */
+export function formatBasisSessionDate(startedAt: string): string {
+  const date = new Date(startedAt);
+  return Number.isNaN(date.getTime()) ? '' : formatLongDate(date);
+}
+
+/** The scope's figures (d26): the included sessions (those not in
+ * `excluded`, newest first), their weighted-set and session counts for
+ * the fact line, the options and the plate, and the latest weight — the
+ * newest INCLUDED session that logged one. Over the whole list this is
+ * the read's own summary; the list is the one source either way. */
+export function scopeBasisFigures(
+  sessionList: ReadonlyArray<SetupLoadBasisSession>,
+  excluded: ReadonlyArray<string>,
+): {
+  included: SetupLoadBasisSession[];
+  sets: number;
+  sessions: number;
+  latestWeightKg: number | null;
+} {
+  const out = new Set(excluded);
+  const included = sessionList.filter((session) => !out.has(session.sessionId));
+  let sets = 0;
+  for (const session of included) sets += session.weightedSets;
+  const latest = included.find((session) => session.latestWeightKg != null && session.latestWeightKg > 0);
+  return {
+    included,
+    sets,
+    sessions: included.length,
+    latestWeightKg: latest?.latestWeightKg ?? null,
+  };
+}
+
 /** The result line after the write: what happened, in words. */
 export function formatBasisResultText(
   mode: LoadBasisChangeMode,
@@ -596,8 +653,10 @@ export function SetupRelabelSheet({
 
   // LOAD BASIS (d22): the setup's per-side summary (silent while
   // loading), the picked option, the armed plate, the write's report
-  // with the figures it was written in, and the restored line.
-  const [basisSummary, setBasisSummary] = useState<SetupLoadBasisSummary | null>(null);
+  // with the figures it was written in, and the restored line. d26:
+  // the sessions left OUT of the fix (every session starts checked).
+  const [basisSummary, setBasisSummary] = useState<SetupLoadBasisRead | null>(null);
+  const [basisExcluded, setBasisExcluded] = useState<string[]>([]);
   const [basisChoice, setBasisChoice] = useState<LoadBasisChangeMode | null>(null);
   const [basisArmed, setBasisArmed] = useState(false);
   const [basisBusy, setBasisBusy] = useState<'write' | 'undo' | null>(null);
@@ -617,6 +676,15 @@ export function SetupRelabelSheet({
   const setupKeyId = setup?.key ?? null;
   const setupLabel = setup?.label ?? null;
   const basisSectionVisible = setup != null && setup.basis === 'per-side' && (basisSummary?.sets ?? 0) > 0;
+
+  // d26: the scope. When the read listed its sessions, every figure is
+  // computed over the INCLUDED ones (unchecked sessions are out of the
+  // fact line, both options, the plate and the write); without a list
+  // the read's own summary and the setup row speak, as before.
+  const basisScope = useMemo(
+    () => (basisSummary?.sessionList ? scopeBasisFigures(basisSummary.sessionList, basisExcluded) : null),
+    [basisSummary, basisExcluded],
+  );
 
   // Reset form state whenever the sheet opens on a different setup.
   const disarmBasisPlate = useCallback(() => {
@@ -639,6 +707,7 @@ export function SetupRelabelSheet({
       setSheetError(null);
       setBusyMode(null);
       setBasisSummary(null);
+      setBasisExcluded([]);
       setBasisChoice(null);
       disarmBasisPlate();
       setBasisBusy(null);
@@ -652,6 +721,7 @@ export function SetupRelabelSheet({
     setExactCounts(null);
     setSheetError(null);
     setBasisSummary(null);
+    setBasisExcluded([]);
     setBasisChoice(null);
     disarmBasisPlate();
     setBasisReport(null);
@@ -661,10 +731,12 @@ export function SetupRelabelSheet({
 
   // The LOAD BASIS pre-write read: the setup's per-side rows all time,
   // only when the setup is per hand today. Prints nothing while loading.
+  // A fresh read re-checks every session.
   useEffect(() => {
     if (!open || setupKeyId === null || !online || setup?.basis !== 'per-side') return;
     let cancelled = false;
     setBasisSummary(null);
+    setBasisExcluded([]);
     void WorkoutService.readSetupLoadBasis(exerciseName, setupLabel)
       .then((res) => {
         if (cancelled) return;
@@ -813,10 +885,29 @@ export function SetupRelabelSheet({
     await runTrackedWrite(mergeTarget.label, 'merge', 'merge');
   }, [mergeTarget, online, runTrackedWrite, setup]);
 
+  // The figures in the display unit: from the newest included session
+  // when the read listed sessions (all checked = the newest one), else
+  // from the setup row the screen already holds.
   const basisFiguresNow = useMemo(
-    () => (setup ? basisFigures(setup.lastWeightKg, unit) : null),
-    [setup, unit],
+    () => basisFigures(basisScope ? basisScope.latestWeightKg : (setup ? setup.lastWeightKg : null), unit),
+    [basisScope, setup, unit],
   );
+  // The counts the lines speak in: the scope's when it exists, the
+  // read's own otherwise.
+  const basisCounts = useMemo<Pick<SetupLoadBasisSummary, 'sets' | 'sessions'>>(
+    () =>
+      basisScope
+        ? { sets: basisScope.sets, sessions: basisScope.sessions }
+        : { sets: basisSummary?.sets ?? 0, sessions: basisSummary?.sessions ?? 0 },
+    [basisScope, basisSummary],
+  );
+  const basisSessionRows = basisSummary?.sessionList ?? [];
+  const basisNoneIncluded = basisScope?.included.length === 0;
+  const basisFactText = basisNoneIncluded
+    ? LOAD_BASIS_NONE_PICKED
+    : basisFiguresNow
+      ? formatBasisFactLine(basisCounts, basisFiguresNow)
+      : null;
 
   const handlePickBasisOption = useCallback(
     (mode: LoadBasisChangeMode) => {
@@ -828,18 +919,33 @@ export function SetupRelabelSheet({
     [busy, disarmBasisPlate],
   );
 
+  // Unchecking a session repaints every figure; the armed plate's
+  // words change with them, so it disarms.
+  const handleToggleBasisSession = useCallback(
+    (sessionId: string) => {
+      if (busy) return;
+      disarmBasisPlate();
+      setBasisError(null);
+      setBasisExcluded((prev) =>
+        prev.includes(sessionId) ? prev.filter((id) => id !== sessionId) : [...prev, sessionId],
+      );
+    },
+    [busy, disarmBasisPlate],
+  );
+
   const runBasisWrite = useCallback(
     async (mode: LoadBasisChangeMode) => {
-      if (!setup || !online || !basisSummary || busy) return;
+      if (!setup || !online || !basisSummary || busy || basisNoneIncluded) return;
       disarmBasisPlate();
       setBasisBusy('write');
       setBasisError(null);
       try {
-        const res = await WorkoutService.changeSetupLoadBasisTracked(
-          exerciseName,
-          setup.label,
-          mode,
-        );
+        // The write carries the included sessions as its scope when the
+        // read listed them; otherwise it covers every matched session.
+        const scope = basisScope ? { sessionIds: basisScope.included.map((session) => session.sessionId) } : null;
+        const res = scope
+          ? await WorkoutService.changeSetupLoadBasisTracked(exerciseName, setup.label, mode, scope)
+          : await WorkoutService.changeSetupLoadBasisTracked(exerciseName, setup.label, mode);
         if (!res.success) {
           setBasisError('Could not change these sets. Please try again.');
           return;
@@ -861,7 +967,7 @@ export function SetupRelabelSheet({
         setBasisBusy(null);
       }
     },
-    [basisFiguresNow, basisSummary, busy, disarmBasisPlate, exerciseName, onLoadBasisChanged, online, setup],
+    [basisFiguresNow, basisNoneIncluded, basisScope, basisSummary, busy, disarmBasisPlate, exerciseName, onLoadBasisChanged, online, setup],
   );
 
   // The plate never writes on one tap: the first tap arms it (and it
@@ -1159,22 +1265,46 @@ export function SetupRelabelSheet({
                     >
                       {LOAD_BASIS_EXPLAIN}
                     </Text>
-                    {basisSummary && basisFiguresNow ? (
+                    {basisSummary && basisFactText ? (
                       <>
                         <Text
                           style={[styles.meta, { color: colors.textMuted }]}
                           testID={`${testID}-basis-fact`}
                         >
-                          {formatBasisFactLine(basisSummary, basisFiguresNow)}
+                          {basisFactText}
                         </Text>
+                        {basisSessionRows.length > 0 ? (
+                          <>
+                            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                              SESSIONS
+                            </Text>
+                            <View style={styles.sessionList} testID={`${testID}-basis-sessions`}>
+                              {basisSessionRows.map((session) => (
+                                <View
+                                  key={session.sessionId}
+                                  testID={`${testID}-basis-session-${session.sessionId}`}
+                                >
+                                  <MobileCheckboxItem
+                                    testID={`${testID}-basis-session-${session.sessionId}-toggle`}
+                                    title={formatBasisSessionDate(session.startedAt)}
+                                    subtitle={formatBasisSessionLine(session, unit)}
+                                    checked={!basisExcluded.includes(session.sessionId)}
+                                    onToggle={() => handleToggleBasisSession(session.sessionId)}
+                                  />
+                                </View>
+                              ))}
+                            </View>
+                          </>
+                        ) : null}
+                        {basisFiguresNow ? (
                         <View style={[styles.register, { borderTopColor: colors.text }]}>
                           {BASIS_OPTIONS.map((option) => {
                             const isSelected = basisChoice === option.mode;
                             const slug = option.mode === 'read-as-total' ? 'total' : 'half';
                             const lines =
                               option.mode === 'read-as-total'
-                                ? formatBasisTotalOption(basisSummary.sets, basisFiguresNow)
-                                : formatBasisHalfOption(basisSummary.sets, basisFiguresNow);
+                                ? formatBasisTotalOption(basisCounts.sets, basisFiguresNow)
+                                : formatBasisHalfOption(basisCounts.sets, basisFiguresNow);
                             return (
                               <Pressable
                                 key={option.mode}
@@ -1212,9 +1342,10 @@ export function SetupRelabelSheet({
                             );
                           })}
                         </View>
+                        ) : null}
                       </>
                     ) : null}
-                    {basisChoice && basisSummary ? (
+                    {basisChoice && basisSummary && basisFiguresNow ? (
                       <>
                         {basisError ? (
                           <Text
@@ -1232,7 +1363,7 @@ export function SetupRelabelSheet({
                         >
                           {basisBusy === 'write'
                             ? 'Changing'
-                            : formatBasisPlateLabel(basisSummary.sets, basisArmed)}
+                            : formatBasisPlateLabel(basisCounts.sets, basisArmed)}
                         </MobilePrimaryButton>
                       </>
                     ) : null}
@@ -1457,6 +1588,9 @@ const styles = StyleSheet.create({
   },
   register: {
     borderTopWidth: 2,
+  },
+  sessionList: {
+    gap: 8,
   },
   mergeRow: {
     minHeight: 56,
