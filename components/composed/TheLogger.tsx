@@ -7,8 +7,10 @@
 //           figure row (armed field at 112 with a 4px red rule and its
 //           load-basis caption below; unarmed field beside it at 40/500
 //           muted with `×` between — tapping the small field swaps sizes
-//           by repaint), one square ruled stepper below adjusting the armed
-//           field, and the full-width ink Log set plate.
+//           by repaint), one helper line on per-hand stations under the
+//           slot ("You type one hand's weight. Two are carried." — d22),
+//           one square ruled stepper below adjusting the armed field, and
+//           the full-width ink Log set plate.
 //   REST  — full-bleed red band (`Rest` / `Skip`, 112 countdown clock as
 //           dismiss target, side-by-side 48px `− 15 s` and `+ 15 s` outlined
 //           buttons), followed by the next-set row (`Next set`, small 40/700
@@ -42,12 +44,15 @@ import {
   PRESS_DIP,
   PRESS_DIP_PLATE,
 } from '../../constants';
-import type { LoadBasis } from '../../services';
+import { totalLoadKg, type LoadBasis } from '../../services';
 import {
   joinFacts,
   weightStep,
   hapticSelection,
   hapticImpactRigid,
+  fromDisplayWeight,
+  toDisplayWeight,
+  roundDisplayWeight,
 } from '../../utils';
 import type { WeightUnit } from '../../utils/weight';
 import { parseNumber } from './parseNumber';
@@ -82,8 +87,6 @@ export interface TheLoggerProps {
   unit?: WeightUnit;
   /** Load basis for the weight figure ('total' | 'per-side'). */
   loadBasis?: LoadBasis;
-  /** Caption under the weight figure from buildStationCopy ('lb per side', 'kg per side', 'lb total', 'kg total'). */
-  basisCaption?: string;
   onLog: () => void;
   onChangeWeight: (weight: number | null) => void;
   onChangeReps: (reps: number | null) => void;
@@ -266,6 +269,30 @@ function ExpressionField({
   );
 }
 
+/**
+ * The caption under the weight figure (d22): `{unit} per hand` on a
+ * per-side station — never "per side", which reads as the working leg
+ * on a unilateral lift — and `{unit} total` on a total station. With a
+ * weight set on a per-hand station the total is said out loud, computed
+ * at read from the armed figure (`totalLoadKg`, shown in the display
+ * unit): `{unit} per hand, {total} {unit} total`.
+ */
+export function loggerBasisCaption(
+  unit: WeightUnit,
+  loadBasis: LoadBasis,
+  weight: number | null,
+): string {
+  if (loadBasis !== 'per-side') return `${unit} total`;
+  if (weight == null) return `${unit} per hand`;
+  const totalKg = totalLoadKg(fromDisplayWeight(weight, unit), 'per-side');
+  const total = roundDisplayWeight(toDisplayWeight(totalKg, unit));
+  return `${unit} per hand, ${total} ${unit} total`;
+}
+
+/** The helper line on per-hand stations (d22) — the prevention the
+ * owner asked for: the entry says which number it wants, in words. */
+export const BASIS_HINT_TEXT = "You type one hand's weight. Two are carried.";
+
 export function TheLogger({
   setNumber,
   plannedSets = null,
@@ -276,7 +303,6 @@ export function TheLogger({
   suggestArm,
   unit = 'kg',
   loadBasis = 'total',
-  basisCaption,
   onLog,
   onChangeWeight,
   onChangeReps,
@@ -340,8 +366,7 @@ export function TheLogger({
   const weightText = weight == null ? '—' : String(weight);
   const repsText = reps == null ? '—' : String(Math.max(0, Math.round(reps)));
 
-  const resolvedBasisCaption =
-    basisCaption ?? (loadBasis === 'per-side' ? `${unit} per side` : `${unit} total`);
+  const resolvedBasisCaption = loggerBasisCaption(unit, loadBasis, weight);
   const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
   const basisWords = loadBasis === 'per-side' ? `${unitWords} per side` : unitWords;
 
@@ -355,6 +380,12 @@ export function TheLogger({
 
   const armedStepLabel =
     field === 'weight' ? `${weightStepLabel} ${unit}` : '1 rep';
+  // The step caption states its basis on a per-hand station (d22), so
+  // the step is never mistaken for the total's step.
+  const stepCaption =
+    field === 'weight' && loadBasis === 'per-side'
+      ? `Step ${weightStepLabel} ${unit} per hand`
+      : `Step ${armedStepLabel}`;
 
   const restRunning = rest != null && !rest.settled;
   const restSettled = rest != null && rest.settled;
@@ -554,7 +585,7 @@ export function TheLogger({
                   style={[styles.eyebrowText, styles.kickerRight, { color: colors.textMuted }]}
                   testID={`${tid}-step-hint`}
                 >
-                  {`Step ${armedStepLabel}`}
+                  {stepCaption}
                 </Text>
               )}
             </View>
@@ -633,6 +664,20 @@ export function TheLogger({
           </View>
         )}
       </View>
+
+      {/* THE HELPER LINE (d22) — per-hand stations only, in every state:
+          the entry says which number it wants. One line of meta under
+          the figure's caption; it never truncates. */}
+      {loadBasis === 'per-side' ? (
+        <View style={styles.basisHintSlot} testID={`${tid}-basis-hint-slot`}>
+          <Text
+            style={[styles.basisHint, { color: colors.textMuted }]}
+            testID="stage-basis-hint"
+          >
+            {BASIS_HINT_TEXT}
+          </Text>
+        </View>
+      ) : null}
 
       {/* ONE STEPPER — square, 1px hairline frame and dividers, 56 tall
           (48 tall with 56px cells on compact <=667 tall screens), adjusting
@@ -721,6 +766,28 @@ const COMPACT_CLOCK_SIZE = 84;
 const COMPACT_CLOCK_LINE_HEIGHT = 79;
 const EXCHANGE_SLOT_HEIGHT = 235;
 const EXCHANGE_SLOT_HEIGHT_COMPACT = 213;
+/** The helper line's height on per-hand stations (one meta line, 19). */
+export const BASIS_HINT_HEIGHT = 19;
+/** The dock's fixed chrome around the slot: the 2px top rule, the
+ * stepper's 8 + 56, the plate's 8 + 48, and the 20 bottom padding. */
+export const DOCK_CHROME_HEIGHT = 2 + 8 + 56 + 8 + 48 + 20;
+export const DOCK_CHROME_HEIGHT_COMPACT = 2 + 8 + 48 + 8 + 48 + 20;
+
+/** The dock's whole height at a window height (what the measurement in
+ * the d22 report prints): the slot plus the chrome, plus the helper
+ * line on a per-hand station. Nothing in the dock scrolls, so the Log
+ * set plate sits at `height` from the top whatever the screen. */
+export function loggerDockHeight(
+  windowHeight: number,
+  loadBasis: LoadBasis,
+): { compact: boolean; dock: number } {
+  const compact = windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
+  const dock =
+    (compact ? EXCHANGE_SLOT_HEIGHT_COMPACT : EXCHANGE_SLOT_HEIGHT) +
+    (compact ? DOCK_CHROME_HEIGHT_COMPACT : DOCK_CHROME_HEIGHT) +
+    (loadBasis === 'per-side' ? BASIS_HINT_HEIGHT : 0);
+  return { compact, dock };
+}
 
 const styles = StyleSheet.create({
   plate: {
@@ -840,6 +907,15 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileFigure,
     fontWeight: '400',
     flexShrink: 0,
+  },
+  // ── THE HELPER LINE (d22) — one meta line, never truncating ──────────
+  basisHintSlot: {
+    minHeight: BASIS_HINT_HEIGHT,
+    marginTop: 0,
+    justifyContent: 'center',
+  },
+  basisHint: {
+    ...theme.typography.mobileMeta,
   },
   // ── THE REST BAND ───────────────────────────────────────────────────────
   restBand: {

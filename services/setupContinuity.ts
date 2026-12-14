@@ -17,7 +17,8 @@ import {
   type ProgramEdition,
   type StarterProgram,
 } from '../shared/exercises';
-import { normalizeSetupLabel } from './loadBasis';
+import { normalizeSetupLabel, type LoadBasis } from './loadBasis';
+import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
 import {
   STARTER_PROGRAM_LABELS,
   authoredSlotAt,
@@ -396,6 +397,217 @@ export function restoreQueuedSessionPositions<T extends LogSessionDTO>(
   });
   if (restoredPositions.length === 0) return { dto, restoredPositions };
   return { dto: { ...dto, exercises }, restoredPositions };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Load basis (d22) — the holders follow a basis change the way they
+// follow a relabel, and the undo puts back exactly what moved
+// ──────────────────────────────────────────────────────────────────────
+
+/** The draft shape these helpers need: a block with its stored basis
+ * and its logged sets (structural subset of `DraftExercise`). */
+export interface ContinuityDraftLoadBasisExercise extends ContinuityDraftExercise {
+  localId: string;
+  loadBasis: LoadBasis;
+  sets: ReadonlyArray<{ localId: string; weight: number | null }>;
+}
+
+export interface ContinuityDraftLoadBasisSession {
+  exercises: ReadonlyArray<ContinuityDraftLoadBasisExercise>;
+}
+
+/** One draft set the halving moved, with the weight (kg) it carried. */
+export interface DraftLoadBasisSetPlace {
+  setLocalId: string;
+  previousWeight: number;
+}
+
+/** One draft block a basis change moved: the basis it carried and
+ * every set weight it replaced — the exact undo's input. */
+export interface DraftLoadBasisBlockSnapshot {
+  localId: string;
+  previousBasis: LoadBasis;
+  sets: DraftLoadBasisSetPlace[];
+}
+
+/** Half a stored weight, to 2 decimals — the same arithmetic the
+ * repository's halving write makes (`halfWeightKg`), kept local so this
+ * module stays free of runtime imports. */
+function halfWeightKg(value: number): number {
+  return Math.round(value * 50 + 1e-9) / 100;
+}
+
+/**
+ * The draft after a basis change (d22): blocks of that movement and
+ * label whose basis is `per-side` take the new reading — in
+ * `read-as-total` their basis becomes `total` and the typed set
+ * weights stay; in `halve-numbers` the basis stays and every logged
+ * set weight is halved (kg, 2 decimals; an unset weight is left
+ * alone). NOTHING else changes; an untouched draft comes back as the
+ * same object with an empty snapshot.
+ */
+export function rebaseDraftSetupLoadBasis<
+  TExercise extends ContinuityDraftLoadBasisExercise,
+  TDraft extends { exercises: ReadonlyArray<TExercise> },
+>(
+  draft: TDraft | null,
+  exerciseName: string,
+  setupLabel: string | null,
+  mode: LoadBasisChangeMode,
+): { draft: TDraft | null; snapshot: DraftLoadBasisBlockSnapshot[] } {
+  if (!draft) return { draft: null, snapshot: [] };
+  const snapshot: DraftLoadBasisBlockSnapshot[] = [];
+  let changed = false;
+  const exercises = draft.exercises.map((e): TExercise => {
+    if (
+      !sameMovement(e.exerciseName, exerciseName) ||
+      !setupLabelMatches(e.setupLabel, setupLabel) ||
+      e.loadBasis !== 'per-side'
+    ) {
+      return e;
+    }
+    changed = true;
+    let sets = e.sets;
+    const setPlaces: DraftLoadBasisSetPlace[] = [];
+    if (mode === 'halve-numbers') {
+      sets = e.sets.map((set) => {
+        if (set.weight == null) return set;
+        setPlaces.push({ setLocalId: set.localId, previousWeight: set.weight });
+        return { ...set, weight: halfWeightKg(set.weight) };
+      });
+    }
+    snapshot.push({
+      localId: e.localId,
+      previousBasis: e.loadBasis,
+      sets: setPlaces,
+    });
+    return {
+      ...e,
+      loadBasis: mode === 'read-as-total' ? 'total' : e.loadBasis,
+      sets,
+    } as TExercise;
+  });
+  if (!changed) return { draft, snapshot: [] };
+  return { draft: { ...draft, exercises }, snapshot };
+}
+
+/**
+ * Put back ONLY the draft blocks in `snapshot`: each to the basis it
+ * carried and each named set to the weight it carried (exact, by
+ * value). Blocks or sets no longer in the draft are skipped without
+ * error. Returns the localIds restored.
+ */
+export function restoreDraftSetupLoadBasis<
+  TExercise extends ContinuityDraftLoadBasisExercise,
+  TDraft extends { exercises: ReadonlyArray<TExercise> },
+>(
+  draft: TDraft | null,
+  snapshot: ReadonlyArray<DraftLoadBasisBlockSnapshot>,
+): { draft: TDraft | null; restoredLocalIds: string[] } {
+  if (!draft || snapshot.length === 0) return { draft, restoredLocalIds: [] };
+  const byBlock = new Map(snapshot.map((block) => [block.localId, block]));
+  const restoredLocalIds: string[] = [];
+  const exercises = draft.exercises.map((e): TExercise => {
+    const block = byBlock.get(e.localId);
+    if (!block) return e;
+    restoredLocalIds.push(e.localId);
+    const bySet = new Map(block.sets.map((place) => [place.setLocalId, place.previousWeight]));
+    const sets = e.sets.map((set) =>
+      bySet.has(set.localId) ? { ...set, weight: bySet.get(set.localId)! } : set,
+    );
+    return { ...e, loadBasis: block.previousBasis, sets };
+  });
+  if (restoredLocalIds.length === 0) return { draft, restoredLocalIds };
+  return { draft: { ...draft, exercises }, restoredLocalIds };
+}
+
+/** One queued set the halving moved, with the weight (kg) it carried;
+ * `index` is the set's place in its entry's `sets` (queued sets have
+ * no id). */
+export interface QueuedLoadBasisSetPlace {
+  index: number;
+  previousWeight: number;
+}
+
+/** One queued entry a basis change moved (payload + position), with
+ * the basis it carried and every set weight it replaced. */
+export interface QueuedLoadBasisEntrySnapshot {
+  payloadId: string;
+  position: number;
+  previousBasis: LoadBasis | null | undefined;
+  sets: QueuedLoadBasisSetPlace[];
+}
+
+/**
+ * A queued save payload after a basis change (d22): every entry of
+ * that movement and label whose basis is `per-side` takes the new
+ * reading (basis to `total`, or set weights halved in kg). Order,
+ * positions, and every other field are kept; an untouched payload is
+ * returned as the same object. The snapshot carries no `payloadId` —
+ * the queue adds it.
+ */
+export function rebaseQueuedSessionLoadBasis<T extends LogSessionDTO>(
+  dto: T,
+  exerciseName: string,
+  setupLabel: string | null,
+  mode: LoadBasisChangeMode,
+): { dto: T; snapshot: Array<Omit<QueuedLoadBasisEntrySnapshot, 'payloadId'>> } {
+  const snapshot: Array<Omit<QueuedLoadBasisEntrySnapshot, 'payloadId'>> = [];
+  const exercises = dto.exercises.map((entry): LoggedExerciseInputDTO => {
+    if (
+      !sameMovement(entry.exerciseName, exerciseName) ||
+      !setupLabelMatches(entry.setupLabel, setupLabel) ||
+      entry.loadBasis !== 'per-side'
+    ) {
+      return entry;
+    }
+    let sets = entry.sets;
+    const setPlaces: QueuedLoadBasisSetPlace[] = [];
+    if (mode === 'halve-numbers') {
+      sets = entry.sets.map((set, index) => {
+        if (set.weight == null) return set;
+        setPlaces.push({ index, previousWeight: set.weight });
+        return { ...set, weight: halfWeightKg(set.weight) };
+      });
+    }
+    snapshot.push({
+      position: entry.position,
+      previousBasis: entry.loadBasis,
+      sets: setPlaces,
+    });
+    return {
+      ...entry,
+      loadBasis: mode === 'read-as-total' ? 'total' : entry.loadBasis,
+      sets,
+    };
+  });
+  if (snapshot.length === 0) return { dto, snapshot: [] };
+  return { dto: { ...dto, exercises }, snapshot };
+}
+
+/**
+ * Restore ONLY the queued entries named by `entries` (by position):
+ * each to the basis it carried and each named set to the weight it
+ * carried. A position not present is skipped without error.
+ */
+export function restoreQueuedSessionLoadBasis<T extends LogSessionDTO>(
+  dto: T,
+  entries: ReadonlyArray<Omit<QueuedLoadBasisEntrySnapshot, 'payloadId'>>,
+): T {
+  if (entries.length === 0) return dto;
+  const byPosition = new Map(entries.map((entry) => [entry.position, entry]));
+  let changed = false;
+  const exercises = dto.exercises.map((entry): LoggedExerciseInputDTO => {
+    const saved = byPosition.get(entry.position);
+    if (!saved) return entry;
+    changed = true;
+    const byIndex = new Map(saved.sets.map((place) => [place.index, place.previousWeight]));
+    const sets = entry.sets.map((set, index) =>
+      byIndex.has(index) ? { ...set, weight: byIndex.get(index)! } : set,
+    );
+    return { ...entry, loadBasis: saved.previousBasis, sets };
+  });
+  return changed ? { ...dto, exercises } : dto;
 }
 
 // ──────────────────────────────────────────────────────────────────────

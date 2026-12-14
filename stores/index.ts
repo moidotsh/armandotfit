@@ -35,8 +35,12 @@ export {
 export {
   syncHoldersWithRelabel,
   restoreMovedHolders,
+  syncHoldersWithLoadBasis,
+  restoreHoldersLoadBasis,
   type HolderSyncResult,
   type MovedHolders,
+  type HolderLoadBasisSnapshot,
+  type HolderLoadBasisSyncResult,
 } from './setupContinuitySync';
 
 // THE REST INSTRUMENT (gauge-thesis §7) — the rest countdown's

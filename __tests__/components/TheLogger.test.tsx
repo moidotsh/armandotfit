@@ -8,7 +8,12 @@ import { render, fireEvent } from '@testing-library/react';
 import * as RN from 'react-native';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
-import { TheLogger } from '../../components/composed/TheLogger';
+import {
+  TheLogger,
+  BASIS_HINT_TEXT,
+  loggerBasisCaption,
+  loggerDockHeight,
+} from '../../components/composed/TheLogger';
 import { theme } from '../../constants';
 import { joinFacts, weightStep } from '../../utils';
 
@@ -97,9 +102,11 @@ describe('TheLogger — one live figure, one stepper, and the red rest band', ()
   });
 
   it('prints digits only, all four basis captions, plain target copy, beyond-the-plan, and no EARNED text', () => {
+    // d22: a per-hand station says its total out loud once a weight is
+    // set (60 here: 30 per hand × 2), in the display unit, whole.
     const cases = [
-      { unit: 'lb' as const, loadBasis: 'per-side' as const, caption: 'lb per side', a11y: 'pounds per side' },
-      { unit: 'kg' as const, loadBasis: 'per-side' as const, caption: 'kg per side', a11y: 'kilograms per side' },
+      { unit: 'lb' as const, loadBasis: 'per-side' as const, caption: 'lb per hand, 60 lb total', a11y: 'pounds per side' },
+      { unit: 'kg' as const, loadBasis: 'per-side' as const, caption: 'kg per hand, 60 kg total', a11y: 'kilograms per side' },
       { unit: 'lb' as const, loadBasis: 'total' as const, caption: 'lb total', a11y: 'pounds' },
       { unit: 'kg' as const, loadBasis: 'total' as const, caption: 'kg total', a11y: 'kilograms' },
     ];
@@ -327,6 +334,165 @@ describe('TheLogger — one live figure, one stepper, and the red rest band', ()
       ).height;
       expect(restSlotHeight).toBe(armedSlotHeight);
       restRender.unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  // ── d22: the Floor says the total out loud on a per-hand station ──────
+
+  it('d22 — caption: "{unit} per hand" unarmed, "{unit} per hand, {total} {unit} total" once a weight is set; total stations keep "{unit} total"', () => {
+    expect(loggerBasisCaption('lb', 'per-side', null)).toBe('lb per hand');
+    expect(loggerBasisCaption('kg', 'per-side', null)).toBe('kg per hand');
+    expect(loggerBasisCaption('lb', 'per-side', 60)).toBe('lb per hand, 120 lb total');
+    expect(loggerBasisCaption('lb', 'per-side', 30)).toBe('lb per hand, 60 lb total');
+    expect(loggerBasisCaption('kg', 'per-side', 27.5)).toBe('kg per hand, 55 kg total');
+    expect(loggerBasisCaption('lb', 'total', 60)).toBe('lb total');
+    expect(loggerBasisCaption('kg', 'total', null)).toBe('kg total');
+    // Never the old words on screen.
+    expect(loggerBasisCaption('lb', 'per-side', 60)).not.toContain('per side');
+
+    const unarmed = render(
+      <Wrap>
+        <TheLogger {...base} weight={null} unit="lb" loadBasis="per-side" testID="u" />
+      </Wrap>,
+    );
+    expect(unarmed.container.querySelector('[testid="u-basis-caption"]')?.textContent).toBe(
+      'lb per hand',
+    );
+    unarmed.unmount();
+
+    const armed = render(
+      <Wrap>
+        <TheLogger {...base} weight={60} unit="lb" loadBasis="per-side" testID="a" />
+      </Wrap>,
+    );
+    expect(armed.container.querySelector('[testid="a-basis-caption"]')?.textContent).toBe(
+      'lb per hand, 120 lb total',
+    );
+    // Same label style (the eyebrow), one line, never truncating.
+    const captionStyle = flattenedStyle(armed.container.querySelector('[testid="a-basis-caption"]'));
+    expect(captionStyle.fontSize).toBe(12);
+    expect(captionStyle.letterSpacing).toBe(1.1);
+    expect(armed.container.querySelector('[testid="a-basis-caption"]')?.getAttribute('numberoflines')).toBeNull();
+    armed.unmount();
+  });
+
+  it('d22 — the helper line shows on per-hand stations in every state (armed, rest, settled) and never on total stations', () => {
+    const perSide = render(
+      <Wrap>
+        <TheLogger {...base} weight={60} unit="lb" loadBasis="per-side" testID="p" />
+      </Wrap>,
+    );
+    const hint = perSide.container.querySelector('[testid="stage-basis-hint"]');
+    expect(hint?.textContent).toBe(BASIS_HINT_TEXT);
+    expect(hint?.textContent).toBe("You type one hand's weight. Two are carried.");
+    const hintStyle = flattenedStyle(hint);
+    // The kit's meta style, muted ink, one line (never truncating).
+    expect(hintStyle.fontSize).toBe(14);
+    expect(hintStyle.fontWeight).toBe('500');
+    expect(hint?.getAttribute('numberoflines')).toBeNull();
+    expect(hintStyle.color).toBe(theme.colors.light.textMuted);
+    // In the armed dock the hint sits under the exchange slot, above the stepper.
+    const slot = perSide.container.querySelector('[testid="p-exchange-slot"]')!;
+    const stepper = perSide.container.querySelector('[testid="p-stepper"]')!;
+    expect(slot.compareDocumentPosition(hint!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hint!.compareDocumentPosition(stepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    perSide.unmount();
+
+    const rest = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          loadBasis="per-side"
+          rest={{ readout: '1:12', settled: false, onDismiss: () => {} }}
+          testID="r"
+        />
+      </Wrap>,
+    );
+    expect(rest.container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(BASIS_HINT_TEXT);
+    rest.unmount();
+
+    const settled = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          loadBasis="per-side"
+          rest={{ readout: '0:00', settled: true, onDismiss: () => {} }}
+          testID="s"
+        />
+      </Wrap>,
+    );
+    expect(settled.container.querySelector('[testid="stage-basis-hint"]')).not.toBeNull();
+    settled.unmount();
+
+    const total = render(
+      <Wrap>
+        <TheLogger {...base} loadBasis="total" testID="t" />
+      </Wrap>,
+    );
+    expect(total.container.querySelector('[testid="stage-basis-hint"]')).toBeNull();
+    expect(total.container.querySelector('[testid="t-basis-hint-slot"]')).toBeNull();
+  });
+
+  it('d22 — the step caption states its basis on a per-hand station ("Step 2.5 kg per hand"); the stepper cell keeps its step', () => {
+    const { container, getByText } = render(
+      <Wrap>
+        <TheLogger {...base} unit="kg" loadBasis="per-side" testID="st" />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="st-step-hint"]')?.textContent).toBe('Step 2.5 kg per hand');
+    expect(getByText('2.5 kg')).toBeTruthy();
+    // With reps armed the step caption is the rep step, as before.
+    fireEvent.click(container.querySelector('[testid="st-reps-tap"]') as HTMLElement);
+    expect(container.querySelector('[testid="st-step-hint"]')?.textContent).toBe('Step 1 rep');
+  });
+
+  it('d22 — the dock at 375: its whole height in armed and rest states with the hint, and the slot never changes', () => {
+    // 375x667 (compact): slot 213 + chrome 134 = 347 on a total station;
+    // the helper line adds 19 on a per-hand station (366). The dock is
+    // pinned under a flex scroller, so the Log set plate sits at `dock`
+    // from the bottom whatever the screen — never scrolled away.
+    expect(loggerDockHeight(667, 'total')).toEqual({ compact: true, dock: 347 });
+    expect(loggerDockHeight(667, 'per-side')).toEqual({ compact: true, dock: 366 });
+    expect(loggerDockHeight(844, 'total')).toEqual({ compact: false, dock: 377 });
+    expect(loggerDockHeight(844, 'per-side')).toEqual({ compact: false, dock: 396 });
+
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const armed = render(
+        <Wrap>
+          <TheLogger {...base} unit="lb" loadBasis="per-side" testID="h" />
+        </Wrap>,
+      );
+      const slotHeight = flattenedStyle(armed.container.querySelector('[testid="h-exchange-slot"]')).height;
+      const hintHeight = flattenedStyle(armed.container.querySelector('[testid="h-basis-hint-slot"]')).minHeight;
+      expect(slotHeight).toBe(213);
+      expect(hintHeight).toBe(19);
+      expect(armed.container.querySelector('[testid="h-log"]')).not.toBeNull();
+      armed.unmount();
+
+      const rest = render(
+        <Wrap>
+          <TheLogger
+            {...base}
+            unit="lb"
+            loadBasis="per-side"
+            rest={{ readout: '1:12', settled: false, onDismiss: () => {} }}
+            testID="hr"
+          />
+        </Wrap>,
+      );
+      // Rest repaints inside the same slot: the dock does not move.
+      expect(flattenedStyle(rest.container.querySelector('[testid="hr-exchange-slot"]')).height).toBe(slotHeight);
+      expect(flattenedStyle(rest.container.querySelector('[testid="hr-basis-hint-slot"]')).minHeight).toBe(19);
+      expect(rest.container.querySelector('[testid="hr-log"]')).not.toBeNull();
+      rest.unmount();
     } finally {
       spy.mockRestore();
     }

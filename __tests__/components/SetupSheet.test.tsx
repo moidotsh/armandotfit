@@ -51,6 +51,7 @@ import {
   ok,
   type RelabelCounts,
   type RepositoryResult,
+  type TrackedLoadBasisResult,
   type TrackedRelabelResult,
 } from '../../utils/supabase/repositories';
 import { theme } from '../../constants';
@@ -1471,5 +1472,336 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
     );
     expect(scrollStyle.maxHeight).toBe(446);
     expect(Number(scrollStyle.maxHeight)).toBeLessThanOrEqual(490);
+  });
+});
+
+// ── d22: "Fix past sets" — the way in from the gym floor ───────────────
+
+describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared sheet', () => {
+  const bssHistory = (basis: 'per-side' | 'total', weightLb = 60): SessionWithDetails[] => {
+    const out: SessionWithDetails[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const ts = new Date(NOW_MS - (5 - i) * 86_400_000).toISOString();
+      out.push({
+        id: `bss-sess-${i + 1}`,
+        userId: 'user-1',
+        startedAt: ts,
+        splitDay: 1,
+        note: null,
+        exercises: [
+          {
+            id: `bss-le-${i + 1}`,
+            sessionId: `bss-sess-${i + 1}`,
+            exerciseId: 'ex-bss',
+            exerciseName: 'Bulgarian Split Squat',
+            position: 1,
+            tags: [],
+            setupLabel: null,
+            loadBasis: basis,
+            rating: 'right',
+            note: null,
+            sets: [
+              {
+                id: `bss-set-${i + 1}`,
+                loggedExerciseId: `bss-le-${i + 1}`,
+                position: 1,
+                reps: 10,
+                weight: fromDisplayWeight(weightLb, 'lb'),
+                note: null,
+              },
+            ],
+          },
+        ],
+        cardio: [],
+      });
+    }
+    return out;
+  };
+
+  const bssDraft = (): DraftExercise => ({
+    localId: 'ex-bss-1',
+    exerciseSlug: 'bulgarian-split-squat',
+    exerciseName: 'Bulgarian Split Squat',
+    position: 1,
+    authoredLabel: null,
+    setupLabel: null,
+    loadBasis: 'per-side',
+    setupTouched: true,
+    targetRx: '2×8–10',
+    rating: null,
+    note: null,
+    sets: [],
+  });
+
+  const setupsFrom = (history: SessionWithDetails[]) =>
+    deriveSetupList(
+      history.map((s) => ({
+        startedAt: s.startedAt,
+        exercises: s.exercises.map((e) => ({
+          exerciseName: e.exerciseName,
+          setupLabel: e.setupLabel,
+          loadBasis: e.loadBasis,
+          rating: e.rating,
+          sets: e.sets.map((set) => ({ weight: set.weight, reps: set.reps })),
+        })),
+      })),
+      'Bulgarian Split Squat',
+    );
+
+  beforeEach(() => {
+    useAuthStore.setState({ status: 'authenticated', userId: 'user-1', email: 'lifter@example.com', error: null });
+    useNetworkStore.setState({ isOnline: true });
+    useDeloadStore.setState({ active: false });
+    useRestStore.setState({ endsAt: null });
+    useSplitPreferenceStore.setState({ edition: 'upper', liveProgram: { kind: 'starter', program: 'ppl' } });
+    useProgramOverrideStore.setState({ overrides: {} });
+    sessionSaveQueue.reset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+    sessionSaveQueue.reset();
+    useNetworkStore.setState({ isOnline: true });
+    useAuthStore.setState({ status: 'idle', userId: null, email: null, error: null });
+  });
+
+  it('the button shows only for a per-hand setup with logged sets, under the LOAD BASIS segment, as the kit\'s text button', () => {
+    const setups = setupsFrom(bssHistory('per-side'));
+    const onFixPastSets = vi.fn();
+    const renderSheet = (currentLoadBasis: 'per-side' | 'total', rows = setups) =>
+      render(
+        <Wrap>
+          <SetupSheet
+            open
+            onOpenChange={() => {}}
+            exerciseName="Bulgarian Split Squat"
+            modality="dumbbell"
+            currentSetupLabel={null}
+            currentLoadBasis={currentLoadBasis}
+            note={null}
+            setups={rows}
+            unit="lb"
+            nowMs={NOW_MS}
+            onSelectSetup={() => {}}
+            onChangeLoadBasis={() => {}}
+            onChangeNote={() => {}}
+            onFixPastSets={onFixPastSets}
+            testID="stage-setup-sheet"
+          />
+        </Wrap>,
+      );
+
+    const perHand = renderSheet('per-side');
+    const fix = perHand.container.querySelector('[testid="stage-setup-sheet-basis-fix"]')!;
+    expect(fix).not.toBeNull();
+    expect(fix.textContent).toBe('Fix past sets');
+    // The text button grammar: the eyebrow label style in ink, 44 tall.
+    const word = fix.querySelector('text')!;
+    const wordStyle = flattenedStyle(word);
+    expect(wordStyle.fontSize).toBe(12);
+    expect(wordStyle.textTransform).toBe('uppercase');
+    expect(wordStyle.color).toBe(theme.colors.light.text);
+    expect(flattenedStyle(fix).minHeight).toBe(44);
+    // Under the LOAD BASIS segment, in document order.
+    const segment = perHand.container.querySelector('[testid="stage-setup-sheet-basis-switch"]')!;
+    expect(segment.compareDocumentPosition(fix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(fix);
+    expect(onFixPastSets).toHaveBeenCalledTimes(1);
+    perHand.unmount();
+
+    // A total station: no button.
+    const total = renderSheet('total');
+    expect(total.container.querySelector('[testid="stage-setup-sheet-basis-fix"]')).toBeNull();
+    total.unmount();
+
+    // A per-hand setup with no logged sets in history: no button.
+    const noHistory = renderSheet('per-side', []);
+    expect(noHistory.container.querySelector('[testid="stage-setup-sheet-basis-fix"]')).toBeNull();
+  });
+
+  it('on the Floor: the button closes the setup sheet and opens the shared sheet on the LOAD BASIS section with the lifter\'s own figures', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+    qc.setQueryData(queryKeys.profile.current(), makeProfile('lb'));
+    qc.setQueryData(queryKeys.workouts.history(), bssHistory('per-side'));
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 4, liftsWithSets: 4 }));
+    vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(
+      ok({ rows: 4, sessions: 4, sets: 4, bodyweightSets: 0 }),
+    );
+    seedFloorDraft([bssDraft()]);
+
+    const { container } = renderFloor(qc);
+    fireEvent.click(container.querySelector('[testid="stage-station-lines-setup"]')!);
+    expect(container.querySelector('[testid="stage-setup-sheet-basis-fix"]')).not.toBeNull();
+
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-fix"]')!);
+    // The setup sheet closed; the shared sheet opened on its LOAD BASIS section.
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-fact"]')).not.toBeNull();
+    });
+    expect(container.querySelector('[testid="stage-setup-sheet-new-input"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-explain"]')).not.toBeNull();
+    expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-fact"]')?.textContent).toBe(
+      'Per hand. 4 sets in 4 sessions, the latest 60 per hand (120 total).',
+    );
+    expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-total"]')?.textContent).toContain(
+      '60 stays 60 and now reads as 60 total. Same for all 4 sets.',
+    );
+  });
+
+  it('on the Floor: the write mirrors the draft and the queued save, halves the armed figure when halving, re-reads history, and UNDO puts everything back', async () => {
+    let serverHistory = bssHistory('per-side');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+    qc.setQueryData(queryKeys.profile.current(), makeProfile('lb'));
+    qc.setQueryData(queryKeys.workouts.history(), serverHistory);
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 4, liftsWithSets: 4 }));
+    vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(
+      ok({ rows: 4, sessions: 4, sets: 4, bodyweightSets: 0 }),
+    );
+    const tracked = (mode: 'read-as-total' | 'halve-numbers') =>
+      ok({
+        mode,
+        rows: 4,
+        sessions: 4,
+        sets: 4,
+        bodyweightSets: 0,
+        changedRows: ['bss-le-1', 'bss-le-2', 'bss-le-3', 'bss-le-4'].map((id) => ({ id, previousBasis: 'per-side' as const })),
+        changedSets:
+          mode === 'halve-numbers'
+            ? ['bss-set-1', 'bss-set-2', 'bss-set-3', 'bss-set-4'].map((id) => ({ id, previousWeight: fromDisplayWeight(60, 'lb') }))
+            : [],
+        complete: true,
+        failed: [],
+      }) as RepositoryResult<TrackedLoadBasisResult>;
+    const changeSpy = vi
+      .spyOn(WorkoutService, 'changeSetupLoadBasisTracked')
+      .mockImplementation(async (_n, _l, mode) => {
+        serverHistory = mode === 'read-as-total' ? bssHistory('total', 60) : bssHistory('per-side', 30);
+        qc.setQueryData(queryKeys.workouts.history(), serverHistory);
+        return tracked(mode);
+      });
+    const restoreSpy = vi.spyOn(WorkoutService, 'restoreSetupLoadBasis').mockImplementation(async () => {
+      serverHistory = bssHistory('per-side');
+      qc.setQueryData(queryKeys.workouts.history(), serverHistory);
+      return ok(8);
+    });
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const station = bssDraft();
+    station.sets = [{ localId: 'd1', position: 1, reps: 10, weight: fromDisplayWeight(60, 'lb'), note: null }];
+    seedFloorDraft([station]);
+    sessionSaveQueue.enqueue({
+      startedAt: '2026-12-11T12:00:00.000Z',
+      splitDay: 1,
+      exercises: [
+        {
+          exerciseName: 'Bulgarian Split Squat',
+          position: 1,
+          setupLabel: null,
+          loadBasis: 'per-side',
+          sets: [{ reps: 10, weight: fromDisplayWeight(60, 'lb') }],
+        },
+      ],
+    });
+
+    const { container } = renderFloor(qc);
+    // The lifter typed a number of his own: one tap of the stepper makes
+    // the armed figure explicit (55 lb, display units).
+    fireEvent.click(container.querySelector('[testid="armed-set-weight-dec"]')!);
+    expect(container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent).toBe('55');
+    fireEvent.click(container.querySelector('[testid="stage-station-lines-setup"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-fix"]')!);
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-half"]')).not.toBeNull();
+    });
+
+    // Keep per hand, halve the numbers: arm, then write.
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-half"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-confirm"]')!);
+    expect(changeSpy).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-confirm"]')!);
+
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-result-text"]')?.textContent).toBe(
+        'Halved 4 sets. 60 is now 30 per hand.',
+      );
+    });
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'halve-numbers');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.workouts.all });
+    // The draft's logged set halved (kg, 2 decimals — 30 lb reads back);
+    // the queued save's entry halved; basis kept; the armed figure the
+    // lifter typed halved through fromTotalLoadKg (55 → 27.5).
+    expect(useWorkoutStore.getState().draft!.exercises[0].sets[0].weight).toBe(13.61);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(13.61);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('per-side');
+    expect(container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent).toBe('27.5');
+
+    // UNDO: everything back.
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-undo"]')!);
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-result-text"]')?.textContent).toBe('Restored.');
+    });
+    expect(restoreSpy).toHaveBeenCalledWith({
+      mode: 'halve-numbers',
+      changedRows: expect.arrayContaining([{ id: 'bss-le-1', previousBasis: 'per-side' }]),
+      changedSets: expect.arrayContaining([{ id: 'bss-set-1', previousWeight: fromDisplayWeight(60, 'lb') }]),
+    });
+    expect(useWorkoutStore.getState().draft!.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
+    expect(container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent).toBe('55');
+  });
+
+  it('read as totals from the Floor: the draft block and the queued entry become total with the typed numbers kept', async () => {
+    let serverHistory = bssHistory('per-side');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+    qc.setQueryData(queryKeys.profile.current(), makeProfile('lb'));
+    qc.setQueryData(queryKeys.workouts.history(), serverHistory);
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 4, liftsWithSets: 4 }));
+    vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(ok({ rows: 4, sessions: 4, sets: 4, bodyweightSets: 0 }));
+    vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked').mockImplementation(async () => {
+      serverHistory = bssHistory('total', 60);
+      qc.setQueryData(queryKeys.workouts.history(), serverHistory);
+      return ok({
+        mode: 'read-as-total',
+        rows: 4,
+        sessions: 4,
+        sets: 4,
+        bodyweightSets: 0,
+        changedRows: ['bss-le-1', 'bss-le-2', 'bss-le-3', 'bss-le-4'].map((id) => ({ id, previousBasis: 'per-side' as const })),
+        changedSets: [],
+        complete: true,
+        failed: [],
+      });
+    });
+    const station = bssDraft();
+    station.sets = [{ localId: 'd1', position: 1, reps: 10, weight: fromDisplayWeight(60, 'lb'), note: null }];
+    seedFloorDraft([station]);
+    sessionSaveQueue.enqueue({
+      startedAt: '2026-12-11T12:00:00.000Z',
+      splitDay: 1,
+      exercises: [{ exerciseName: 'Bulgarian Split Squat', position: 1, setupLabel: null, loadBasis: 'per-side', sets: [{ reps: 10, weight: fromDisplayWeight(60, 'lb') }] }],
+    });
+
+    const { container } = renderFloor(qc);
+    fireEvent.click(container.querySelector('[testid="stage-station-lines-setup"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-fix"]')!);
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-total"]')).not.toBeNull();
+    });
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-total"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-confirm"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-confirm"]')!);
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-result-text"]')?.textContent).toBe(
+        'Read 4 sets as totals. 60 is now 60 total.',
+      );
+    });
+    expect(useWorkoutStore.getState().draft!.exercises[0].loadBasis).toBe('total');
+    expect(useWorkoutStore.getState().draft!.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
+    // The Floor now says the total out loud on the station — which reads total.
+    expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
   });
 });

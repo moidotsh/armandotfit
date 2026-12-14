@@ -64,7 +64,10 @@ import {
   useProgramOverrideStore,
   syncHoldersWithRelabel,
   restoreMovedHolders,
+  syncHoldersWithLoadBasis,
+  restoreHoldersLoadBasis,
   type MovedHolders,
+  type HolderLoadBasisSnapshot,
 } from '../../stores';
 import {
   WorkoutService,
@@ -82,6 +85,7 @@ import {
   COPY_MULTIPLY,
   COPY_RANGE_DASH,
   convertLoadForBasis,
+  fromTotalLoadKg,
   rangeLabel,
   setupKey,
   totalLoadKg,
@@ -124,7 +128,15 @@ import {
   formatFirstSetupFloorNote,
   type FirstSetupRelabelOutcome,
 } from './SetupSheet';
-import { SetupSentenceText, formatUndoSuccessText } from './SetupRelabelSheet';
+import {
+  SetupRelabelSheet,
+  SetupSentenceText,
+  formatRelabelSetupDisplay,
+  formatUndoSuccessText,
+  type SetupLoadBasisOutcome,
+  type SetupRelabelOutcome,
+  type SetupRelabelRow,
+} from './SetupRelabelSheet';
 import { InkRail, SwapGlyph } from './InkRail';
 import { NextStation } from './NextStation';
 
@@ -362,6 +374,10 @@ export function Floor() {
   const [confirmAddWindow, setConfirmAddWindow] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
+  // The shared relabel sheet opened from the Floor's "Fix past sets"
+  // (d22), landing on its LOAD BASIS section.
+  const [basisSheetOpen, setBasisSheetOpen] = useState(false);
+  const basisHoldersRef = useRef<HolderLoadBasisSnapshot | null>(null);
   const [pendingStationRemove, setPendingStationRemove] =
     useState<PendingStationRemove | null>(null);
   const stationRemoveOpenedAtRef = useRef(0);
@@ -939,6 +955,93 @@ export function Floor() {
       setupLabel: exercise.setupLabel,
       loadBasis: nextBasis,
     });
+  };
+
+  // LOAD BASIS FROM THE FLOOR (d22): the shared relabel sheet's write
+  // landed — the in-flight holders follow it exactly as a relabel's do
+  // (draft blocks and queued saves take the new reading), the armed
+  // figure follows the typed number's meaning (read-as-total: the typed
+  // number stays and now reads as the total; halve-numbers: it halves
+  // through fromTotalLoadKg so the TRUE total does not move), and the
+  // history re-reads so plan and Last time reflect the write at once.
+  const handleLoadBasisChanged = async (outcome: SetupLoadBasisOutcome) => {
+    if (outcome.result.changedRows.length > 0 || outcome.result.changedSets.length > 0) {
+      basisHoldersRef.current = syncHoldersWithLoadBasis(
+        outcome.exerciseName,
+        outcome.setupLabel,
+        outcome.mode,
+      );
+      if (
+        exercise &&
+        exercise.loadBasis === 'per-side' &&
+        setupKey(exercise.exerciseName, exercise.setupLabel) ===
+          setupKey(outcome.exerciseName, outcome.setupLabel) &&
+        outcome.mode === 'halve-numbers'
+      ) {
+        setArmedByExercise((prev) => {
+          const explicit = prev[exercise.localId];
+          if (!explicit || explicit.weight == null) return prev;
+          const halved = Math.round(fromTotalLoadKg(explicit.weight, 'per-side') * 100) / 100;
+          return { ...prev, [exercise.localId]: { ...explicit, weight: halved } };
+        });
+      }
+    } else {
+      basisHoldersRef.current = null;
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+  };
+
+  const handleLoadBasisRestored = async (_outcome: SetupLoadBasisOutcome) => {
+    const moved = basisHoldersRef.current;
+    basisHoldersRef.current = null;
+    if (moved) {
+      restoreHoldersLoadBasis(moved);
+      if (exercise && moved.mode === 'halve-numbers') {
+        setArmedByExercise((prev) => {
+          const explicit = prev[exercise.localId];
+          if (!explicit || explicit.weight == null) return prev;
+          const doubled = Math.round(totalLoadKg(explicit.weight, 'per-side') * 100) / 100;
+          return { ...prev, [exercise.localId]: { ...explicit, weight: doubled } };
+        });
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+  };
+
+  // The Floor's row for the shared relabel sheet: the station's setup as
+  // the sheet reads it, the latest figure from the station's last set
+  // or the setup's history.
+  const basisSheetSetup = useMemo<SetupRelabelRow | null>(() => {
+    if (!exercise) return null;
+    const key = setupKey(exercise.exerciseName, exercise.setupLabel);
+    const summary = movementSetups.find((item) => item.key === key);
+    const lastSet = exercise.sets.length > 0 ? exercise.sets[exercise.sets.length - 1] : null;
+    return {
+      key,
+      label: exercise.setupLabel,
+      displayLabel: formatRelabelSetupDisplay(exercise.setupLabel),
+      basis: exercise.loadBasis,
+      lastWeightKg: lastSet ? lastSet.weight : (summary?.lastWeightKg ?? null),
+    };
+  }, [exercise, movementSetups]);
+
+  const basisSheetRows = useMemo<SetupRelabelRow[]>(
+    () =>
+      movementSetups.map((item) => ({
+        key: item.key,
+        label: item.label,
+        displayLabel: formatRelabelSetupDisplay(item.label),
+        basis: item.basis,
+        lastWeightKg: item.lastWeightKg,
+      })),
+    [movementSetups],
+  );
+
+  const handleFloorSheetRelabeled = async (outcome: SetupRelabelOutcome) => {
+    if (outcome.result.changed.length > 0) {
+      syncHoldersWithRelabel(outcome.exerciseName, outcome.oldLabel, outcome.targetLabel);
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
   };
 
   // THE RECORD IN THE ROOM (D12) — all-time top load for THIS setup from
@@ -1983,7 +2086,6 @@ export function Floor() {
             reps={armed.reps}
             kickerTarget={stationCopy?.kickerTarget ?? null}
             loadBasis={exercise.loadBasis}
-            basisCaption={stationCopy?.basisCaption}
             rest={restLine}
             suggestArm={suggestArm}
             unit={unit}
@@ -2235,7 +2337,31 @@ export function Floor() {
             onOfflineFirstSetup={handleOfflineFirstSetup}
             onChangeLoadBasis={handleChangeLoadBasis}
             onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
+            onFixPastSets={() => {
+              setSetupSheetOpen(false);
+              setBasisSheetOpen(true);
+            }}
             testID="stage-setup-sheet"
+          />
+        ) : null}
+
+        {/* The shared relabel sheet, opened from "Fix past sets" on its
+            LOAD BASIS section (d22): re-read this setup's whole history
+            in the other basis, with the exact UNDO. */}
+        {exercise ? (
+          <SetupRelabelSheet
+            open={basisSheetOpen}
+            onOpenChange={setBasisSheetOpen}
+            exerciseName={exercise.exerciseName}
+            setup={basisSheetSetup}
+            setups={basisSheetRows}
+            unit={unit}
+            isOnline={isOnline}
+            onRelabeled={handleFloorSheetRelabeled}
+            onLoadBasisChanged={handleLoadBasisChanged}
+            onLoadBasisRestored={handleLoadBasisRestored}
+            initialSection="load-basis"
+            testID="stage-setup-sheet-basis"
           />
         ) : null}
       </View>

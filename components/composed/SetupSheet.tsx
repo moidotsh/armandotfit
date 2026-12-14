@@ -1,8 +1,11 @@
 // components/composed/SetupSheet.tsx
 //
 // THE SETUP SHEET — switch or create a setup for the current movement,
-// toggle its load basis (total vs per-side, locked on barbells), and
-// edit the station's free note. Built on MobileSheet under THE TIMETABLE:
+// toggle its load basis (total vs per-side, locked on barbells), edit
+// the station's free note, and — on a per-hand setup that has logged
+// sets — open the shared relabel sheet on its LOAD BASIS section to
+// re-read the past sets (d22, "Fix past sets"). Built on MobileSheet
+// under THE TIMETABLE:
 // current setup wears a 2px brand outline on all four sides (no side
 // stripe), option rows print plain-word meta lines, load basis uses the
 // square ruled segment treatment, and inputs use the rule fields.
@@ -253,6 +256,10 @@ export interface SetupSheetProps {
   onChangeLoadBasis: (basis: LoadBasis) => void;
   /** Called when the user edits the station note. */
   onChangeNote: (note: string | null) => void;
+  /** Called by "Fix past sets" (d22) — shown only when the current
+   *  setup is per hand and has logged sets; the host opens the shared
+   *  relabel sheet on the LOAD BASIS section. */
+  onFixPastSets?: () => void;
   testID?: string;
 }
 
@@ -305,6 +312,7 @@ export function SetupSheet({
   onOfflineFirstSetup,
   onChangeLoadBasis,
   onChangeNote,
+  onFixPastSets,
   testID,
 }: SetupSheetProps) {
   const { colors } = useAppTheme();
@@ -318,6 +326,13 @@ export function SetupSheet({
   const effectiveLoggedSetsCount = movementLoggedSetsCount ?? loggedSetsCount;
 
   const tid = testID ?? 'setup-sheet';
+  // "Fix past sets" shows only for a per-hand setup that has logged
+  // sets in history (its summary counts the rows with sets).
+  const currentSetupSummary = setups.find(
+    (item) => item.key === setupKey(exerciseName, currentSetupLabel),
+  );
+  const showFixPastSets =
+    currentLoadBasis === 'per-side' && (currentSetupSummary?.instanceCount ?? 0) > 0;
   const [newLabel, setNewLabel] = useState('');
   const [step, setStep] = useState<'list' | 'earlier_lifts'>('list');
   const [pendingSetup, setPendingSetup] = useState<{
@@ -888,6 +903,25 @@ export function SetupSheet({
                   Barbell exercises always log total weight.
                 </Text>
               ) : null}
+              {/* FIX PAST SETS (d22) — the way in from the gym floor: a
+                  per-hand setup with logged sets can have its whole
+                  history re-read. One text button in the kit's grammar. */}
+              {showFixPastSets && onFixPastSets ? (
+                <Pressable
+                  onPress={onFixPastSets}
+                  accessibilityRole="button"
+                  accessibilityLabel="Fix past sets"
+                  style={({ pressed }) => [
+                    styles.textButton,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID="stage-setup-sheet-basis-fix"
+                >
+                  <Text style={[styles.textButtonWord, { color: colors.text }]}>
+                    Fix past sets
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
 
             {/* Station note (D10 — rule field from run 2) */}
@@ -918,6 +952,18 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   eyebrow: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  // THE TEXT BUTTON — the label style in ink, 44 tall.
+  textButton: {
+    height: 44,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  textButtonWord: {
     ...theme.typography.mobileEyebrow,
     textTransform: 'uppercase',
   },

@@ -193,6 +193,21 @@ requires owner sign-off (`CLAUDE.md` invariant 4).
   target. The tracked relabel (`relabelSetupTracked`) returns that
   per-row snapshot and counts every matching row all time, past the
   database's 1,000-row page cap.
+  **Load basis (2026-12-14, owner request — d22):** the same carve-out
+  blesses re-reading one setup's whole history in the other basis
+  (`WorkoutService.changeSetupLoadBasisTracked` →
+  `WorkoutRepository.changeSetupLoadBasisTracked`), modelled on the
+  relabel: only the lifter's OWN rows whose stored basis is `per-side`,
+  by row id, chunked. `read-as-total` writes `load_basis = 'total'` and
+  leaves the sets; `halve-numbers` keeps the basis and halves every
+  logged set's weight by set id (a bodyweight set is skipped and
+  counted). Rows on `total` are never touched. The report carries every
+  previous value (`changedRows`, `changedSets`) and UNDO writes them
+  back by id (`restoreSetupLoadBasis`). Figures stay computed at read —
+  PRs, bests, volume and the plan follow the rows with no migration.
+  On screen the stored `'per-side'` basis is called **per hand** (never
+  "per side", which reads as the working leg on a unilateral lift); the
+  other basis is **total**.
 
 ## 3.5 Session-time substitution (the swap)
 

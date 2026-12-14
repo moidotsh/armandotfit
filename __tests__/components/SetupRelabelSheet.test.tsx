@@ -25,6 +25,15 @@ import {
   formatRenamePreview,
   hasMergeWeightGap,
   joinSetupSentenceParts,
+  basisFigures,
+  formatBasisFactLine,
+  formatBasisHalfOption,
+  formatBasisPlateLabel,
+  formatBasisResultText,
+  formatBasisTotalOption,
+  LOAD_BASIS_EXPLAIN,
+  BASIS_ARM_WINDOW_MS,
+  type SetupLoadBasisOutcome,
   type SetupRelabelOutcome,
   type SetupRelabelRow,
   type SetupSentencePart,
@@ -35,6 +44,8 @@ import { fromDisplayWeight, joinFacts } from '../../utils';
 import type {
   RelabelCounts,
   RepositoryResult,
+  SetupLoadBasisSummary,
+  TrackedLoadBasisResult,
   TrackedRelabelResult,
 } from '../../utils/supabase/repositories';
 import { RepositoryErrorCode, err, ok } from '../../utils/supabase/repositories';
@@ -895,5 +906,485 @@ describe('SetupSentenceText — trailing punctuation right padding', () => {
     expect(style.paddingLeft).toBe(5);
     expect(style.paddingRight).toBe(5);
     expect(style.paddingVertical).toBe(1);
+  });
+});
+
+// ── d22: the third section, LOAD BASIS ─────────────────────────────────
+// The owner's case: Bulgarian Split Squat opened per side, he typed the
+// total of two dumbbells (60), every read doubled it (120). The truth is
+// 30 per hand, 60 total. 60 typed, 12 sets across 4 sessions.
+
+const BSS_PER_HAND: SetupRelabelRow = {
+  key: 'bulgarian split squat|',
+  label: null,
+  displayLabel: 'Plain setup',
+  basis: 'per-side',
+  lastWeightKg: fromDisplayWeight(60, 'lb'),
+  metaLine: joinFacts(['60×10 lb per side', '2D AGO']),
+};
+
+const BSS_SUMMARY: SetupLoadBasisSummary = { rows: 4, sessions: 4, sets: 12, bodyweightSets: 0 };
+
+function mockBasisRead(summary: SetupLoadBasisSummary = BSS_SUMMARY) {
+  return vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(ok(summary));
+}
+
+function trackedBasisResult(
+  mode: 'read-as-total' | 'halve-numbers',
+  patch: Partial<TrackedLoadBasisResult> = {},
+): TrackedLoadBasisResult {
+  const base: TrackedLoadBasisResult =
+    mode === 'read-as-total'
+      ? {
+          mode,
+          ...BSS_SUMMARY,
+          changedRows: Array.from({ length: 4 }, (_, i) => ({ id: `row-${i}`, previousBasis: 'per-side' as const })),
+          changedSets: [],
+          complete: true,
+          failed: [],
+        }
+      : {
+          mode,
+          ...BSS_SUMMARY,
+          changedRows: Array.from({ length: 4 }, (_, i) => ({ id: `row-${i}`, previousBasis: 'per-side' as const })),
+          changedSets: Array.from({ length: 12 }, (_, i) => ({ id: `set-${i}`, previousWeight: 27.2155 })),
+          complete: true,
+          failed: [],
+        };
+  return { ...base, ...patch };
+}
+
+async function renderBasisSheet(
+  props: Partial<React.ComponentProps<typeof SetupRelabelSheet>> = {},
+) {
+  const countSpy = vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(
+    ok({ total: 4, liftsWithSets: 4 }),
+  );
+  const readSpy = mockBasisRead();
+  const changeSpy = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+  const restoreSpy = vi.spyOn(WorkoutService, 'restoreSetupLoadBasis');
+  const onLoadBasisChanged = vi.fn();
+  const onLoadBasisRestored = vi.fn();
+  const utils = render(
+    <Wrap>
+      <SetupRelabelSheet
+        open
+        onOpenChange={() => {}}
+        exerciseName="Bulgarian Split Squat"
+        setup={BSS_PER_HAND}
+        setups={[BSS_PER_HAND]}
+        unit="lb"
+        onRelabeled={() => {}}
+        onLoadBasisChanged={onLoadBasisChanged}
+        onLoadBasisRestored={onLoadBasisRestored}
+        testID="relabel"
+        {...props}
+      />
+    </Wrap>,
+  );
+  await waitFor(() => {
+    expect(utils.container.querySelector('[testid="relabel-basis-fact"]')).not.toBeNull();
+  });
+  return { ...utils, countSpy, readSpy, changeSpy, restoreSpy, onLoadBasisChanged, onLoadBasisRestored };
+}
+
+describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and never writes on one tap', () => {
+  it('pure copy: the figures in the display unit, whole; the fact line; both options\' two consequence lines; the plate; the result', () => {
+    expect(basisFigures(fromDisplayWeight(60, 'lb'), 'lb')).toEqual({ weight: '60', half: '30', total: '120' });
+    expect(basisFigures(null, 'lb')).toBeNull();
+    expect(basisFigures(0, 'lb')).toBeNull();
+    expect(basisFigures(27.2155, 'kg')).toEqual({ weight: '27', half: '14', total: '54' });
+    expect(formatBasisFactLine(BSS_SUMMARY, basisFigures(fromDisplayWeight(60, 'lb'), 'lb')!)).toBe(
+      'Per hand. 12 sets in 4 sessions, the latest 60 per hand (120 total).',
+    );
+    expect(formatBasisFactLine({ sets: 1, sessions: 1 }, { weight: '60', total: '120' })).toBe(
+      'Per hand. 1 set in 1 session, the latest 60 per hand (120 total).',
+    );
+    expect(formatBasisTotalOption(12, { weight: '60' })).toEqual({
+      first: '60 stays 60 and now reads as 60 total. Same for all 12 sets.',
+      second: 'Next sessions open on total: type the weight you carry.',
+    });
+    expect(formatBasisHalfOption(12, { weight: '60', half: '30' })).toEqual({
+      first: '60 becomes 30 per hand (60 total). Same for all 12 sets.',
+      second: "Next sessions open per hand: type one hand's weight.",
+    });
+    expect(formatBasisPlateLabel(12, false)).toBe('Change 12 sets');
+    expect(formatBasisPlateLabel(12, true)).toBe('Tap again to change 12 sets');
+    expect(formatBasisPlateLabel(1, true)).toBe('Tap again to change 1 set');
+    expect(formatBasisResultText('read-as-total', 12, { weight: '60', half: '30' })).toBe(
+      'Read 12 sets as totals. 60 is now 60 total.',
+    );
+    expect(formatBasisResultText('halve-numbers', 12, { weight: '60', half: '30' })).toBe(
+      'Halved 12 sets. 60 is now 30 per hand.',
+    );
+    // Plain words, no em dashes anywhere the section speaks.
+    for (const text of [
+      LOAD_BASIS_EXPLAIN,
+      formatBasisFactLine(BSS_SUMMARY, { weight: '60', total: '120' }),
+      formatBasisTotalOption(12, { weight: '60' }).first,
+      formatBasisTotalOption(12, { weight: '60' }).second,
+      formatBasisHalfOption(12, { weight: '60', half: '30' }).first,
+      formatBasisHalfOption(12, { weight: '60', half: '30' }).second,
+    ]) {
+      expect(text).not.toContain('—');
+      expect(text).not.toContain('per side');
+    }
+  });
+
+  it('hidden for a total basis, for an unknown basis, and while the read is pending', async () => {
+    const readSpy = vi.spyOn(WorkoutService, 'readSetupLoadBasis');
+    const totalRow = { ...BSS_PER_HAND, basis: 'total' as const };
+    const { container, unmount } = render(
+      <Wrap>
+        <SetupRelabelSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName="Lat Pulldown"
+          setup={totalRow}
+          setups={[totalRow]}
+          unit="lb"
+          onRelabeled={() => {}}
+          testID="relabel"
+        />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="relabel-basis-section"]')).toBeNull();
+    expect(readSpy).not.toHaveBeenCalled();
+    unmount();
+
+    const weirdRow = { ...BSS_PER_HAND, basis: 'weird' as unknown as 'total' };
+    const weird = render(
+      <Wrap>
+        <SetupRelabelSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName="Lat Pulldown"
+          setup={weirdRow}
+          setups={[weirdRow]}
+          unit="lb"
+          onRelabeled={() => {}}
+          testID="relabel"
+        />
+      </Wrap>,
+    );
+    expect(weird.container.querySelector('[testid="relabel-basis-section"]')).toBeNull();
+    weird.unmount();
+
+    // Pending read: the section prints nothing (silent loading).
+    const deferred = makeDeferred<RepositoryResult<SetupLoadBasisSummary>>();
+    vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockReturnValue(deferred.promise);
+    const pending = render(
+      <Wrap>
+        <SetupRelabelSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName="Bulgarian Split Squat"
+          setup={BSS_PER_HAND}
+          setups={[BSS_PER_HAND]}
+          unit="lb"
+          onRelabeled={() => {}}
+          testID="relabel"
+        />
+      </Wrap>,
+    );
+    expect(pending.container.querySelector('[testid="relabel-basis-section"]')).toBeNull();
+    expect(pending.container.textContent?.toLowerCase()).not.toContain('loading');
+    pending.unmount();
+  });
+
+  it('hidden for a setup with no sets', async () => {
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 2, liftsWithSets: 0 }));
+    vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(
+      ok({ rows: 2, sessions: 2, sets: 0, bodyweightSets: 0 }),
+    );
+    const { container } = render(
+      <Wrap>
+        <SetupRelabelSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName="Bulgarian Split Squat"
+          setup={{ ...BSS_PER_HAND, lastWeightKg: null }}
+          setups={[BSS_PER_HAND]}
+          unit="lb"
+          onRelabeled={() => {}}
+          testID="relabel"
+        />
+      </Wrap>,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('[testid="relabel-meta"]')?.textContent).toContain('0 lifts');
+    });
+    expect(container.querySelector('[testid="relabel-basis-section"]')).toBeNull();
+  });
+
+  it('shows the explain line, the fact line with real figures, and both options with their two consequence lines; total leads', async () => {
+    const { container } = await renderBasisSheet();
+    const section = container.querySelector('[testid="relabel-basis-section"]')!;
+    expect(section.querySelector('text')?.textContent).toBe('LOAD BASIS');
+    expect(container.querySelector('[testid="relabel-basis-explain"]')?.textContent).toBe(
+      'These sets were entered per hand: the number you typed was read as one of two equal weights and doubled.',
+    );
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 12 sets in 4 sessions, the latest 60 per hand (120 total).',
+    );
+    const options = Array.from(section.querySelectorAll('[testid^="relabel-basis-option-"]')).filter(
+      (o) => !o.getAttribute('testid')?.endsWith('-title'),
+    );
+    expect(options.map((o) => o.getAttribute('testid'))).toEqual([
+      'relabel-basis-option-total',
+      'relabel-basis-option-half',
+    ]);
+    expect(container.querySelector('[testid="relabel-basis-option-total-title"]')?.textContent).toBe(
+      'Read as totals',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
+      'Read as totals60 stays 60 and now reads as 60 total. Same for all 12 sets.Next sessions open on total: type the weight you carry.',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-half-title"]')?.textContent).toBe(
+      'Keep per hand, halve the numbers',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-half"]')?.textContent).toBe(
+      "Keep per hand, halve the numbers60 becomes 30 per hand (60 total). Same for all 12 sets.Next sessions open per hand: type one hand's weight.",
+    );
+    // Each option's consequence lines sit under its title in the meta style.
+    for (const slug of ['total', 'half']) {
+      const row = container.querySelector(`[testid="relabel-basis-option-${slug}"]`)!;
+      const lines = row.querySelectorAll('text');
+      expect(lines.length).toBe(3);
+      const meta = flattenedStyle(lines[1]);
+      expect(meta.fontSize).toBe(14);
+      expect(flattenedStyle(lines[2]).fontSize).toBe(14);
+    }
+    // Nothing is picked: no plate yet, and the write was never called.
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')).toBeNull();
+  });
+
+  it('selection: picking an option makes it the red-selected row (title in red + check) and enables the plate; picking it again deselects', async () => {
+    const { container } = await renderBasisSheet();
+    const totalTitle = container.querySelector('[testid="relabel-basis-option-total-title"]')!;
+    const halfTitle = container.querySelector('[testid="relabel-basis-option-half-title"]')!;
+    expect(flattenedStyle(totalTitle).color).toBe(theme.colors.light.text);
+
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    expect(flattenedStyle(totalTitle).color).toBe(theme.colors.light.brandText);
+    expect(flattenedStyle(halfTitle).color).toBe(theme.colors.light.text);
+    // The selected row wears the check, like the merge options.
+    expect(container.querySelector('[testid="relabel-basis-option-total"] check')).not.toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-option-half"] check')).toBeNull();
+    const plate = container.querySelector('[testid="relabel-basis-confirm"]')!;
+    expect(plate.textContent).toBe('Change 12 sets');
+    // The plate's words are sentence case in source (the style uppercases).
+    expect(formatBasisPlateLabel(12, false)).toBe('Change 12 sets');
+
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+    expect(flattenedStyle(halfTitle).color).toBe(theme.colors.light.brandText);
+    expect(flattenedStyle(totalTitle).color).toBe(theme.colors.light.text);
+
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')).toBeNull();
+  });
+
+  it('the armed plate: one tap arms ("Tap again to change 12 sets"), a second tap writes with the chosen mode; nothing is written on the first tap', async () => {
+    const { container, changeSpy, onLoadBasisChanged } = await renderBasisSheet();
+    changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
+
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    const plate = container.querySelector('[testid="relabel-basis-confirm"]')!;
+    expect(plate.textContent).toBe('Change 12 sets');
+
+    await act(async () => {
+      fireEvent.click(plate);
+    });
+    expect(changeSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe(
+      'Tap again to change 12 sets',
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(changeSpy).toHaveBeenCalledTimes(1);
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'read-as-total');
+    expect(onLoadBasisChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tap elsewhere (the other option) disarms the plate; 4 seconds disarm it', async () => {
+    const { container, changeSpy } = await renderBasisSheet();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+      await act(async () => {
+        fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+      });
+      expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe(
+        'Tap again to change 12 sets',
+      );
+
+      // Tap the other option: the plate disarms (and now reads the half option).
+      fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+      expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe(
+        'Change 12 sets',
+      );
+      await act(async () => {
+        fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+      });
+      expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe(
+        'Tap again to change 12 sets',
+      );
+
+      // 4 seconds later, disarmed without a tap.
+      await act(async () => {
+        vi.advanceTimersByTime(BASIS_ARM_WINDOW_MS);
+      });
+      expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe(
+        'Change 12 sets',
+      );
+      // A tap after the window arms again; still no write.
+      await act(async () => {
+        fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+      });
+      expect(changeSpy).not.toHaveBeenCalled();
+      expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe(
+        'Tap again to change 12 sets',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offline: the sheet\'s offline line governs — no read, no section, no plate', async () => {
+    useNetworkStore.getState().setOffline();
+    const readSpy = vi.spyOn(WorkoutService, 'readSetupLoadBasis');
+    const { container } = render(
+      <Wrap>
+        <SetupRelabelSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName="Bulgarian Split Squat"
+          setup={BSS_PER_HAND}
+          setups={[BSS_PER_HAND]}
+          unit="lb"
+          onRelabeled={() => {}}
+          testID="relabel"
+        />
+      </Wrap>,
+    );
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[testid="relabel-offline"]')?.textContent).toBe(
+      'Offline. Reconnect to rename or merge setups.',
+    );
+    expect(container.querySelector('[testid="relabel-basis-section"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')).toBeNull();
+  });
+
+  it('the halve write: the result line says what happened with the figures captured at write time, UNDO restores every previous value and prints "Restored."', async () => {
+    const { container, changeSpy, restoreSpy, onLoadBasisChanged, onLoadBasisRestored } =
+      await renderBasisSheet();
+    const result = trackedBasisResult('halve-numbers');
+    changeSpy.mockResolvedValue(ok(result));
+    restoreSpy.mockResolvedValue(ok(16));
+
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'halve-numbers');
+    expect(onLoadBasisChanged).toHaveBeenCalledWith({
+      mode: 'halve-numbers',
+      exerciseName: 'Bulgarian Split Squat',
+      setupLabel: null,
+      result,
+    });
+    const resultLine = container.querySelector('[testid="relabel-basis-result"]')!;
+    expect(resultLine).not.toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+      'Halved 12 sets. 60 is now 30 per hand.',
+    );
+    // The options and plate are gone; the section stays for the result.
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')).toBeNull();
+
+    // UNDO: the exact snapshot goes back, the hosts hear it, "Restored." prints.
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-undo"]')!);
+    });
+    expect(restoreSpy).toHaveBeenCalledWith({
+      mode: 'halve-numbers',
+      changedRows: result.changedRows,
+      changedSets: result.changedSets,
+    });
+    expect(onLoadBasisRestored).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe('Restored.');
+    expect(container.querySelector('[testid="relabel-undo"]')).toBeNull();
+  });
+
+  it('the read-as-total result line; after the setup re-reads as total the section hides but the result and UNDO stay', async () => {
+    const { container, changeSpy, rerender, restoreSpy } = await renderBasisSheet();
+    changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
+    restoreSpy.mockResolvedValue(ok(4));
+
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+      'Read 12 sets as totals. 60 is now 60 total.',
+    );
+
+    // The host's invalidation re-reads the setup on total: the section's
+    // options were gone already; the result line and its UNDO remain.
+    rerender(
+      <Wrap>
+        <SetupRelabelSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName="Bulgarian Split Squat"
+          setup={{ ...BSS_PER_HAND, basis: 'total' }}
+          setups={[BSS_PER_HAND]}
+          unit="lb"
+          onRelabeled={() => {}}
+          testID="relabel"
+        />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="relabel-basis-explain"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+      'Read 12 sets as totals. 60 is now 60 total.',
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-undo"]')!);
+    });
+    expect(restoreSpy).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe('Restored.');
+  });
+
+  it('a failed write prints the honest error and keeps the choice; nothing is reported upward', async () => {
+    const { container, changeSpy, onLoadBasisChanged } = await renderBasisSheet();
+    changeSpy.mockResolvedValue(err('network down', RepositoryErrorCode.UNKNOWN));
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(container.querySelector('[testid="relabel-basis-error"]')?.textContent).toBe(
+      'Could not change these sets. Please try again.',
+    );
+    expect(onLoadBasisChanged).not.toHaveBeenCalled();
+    expect(container.querySelector('[testid="relabel-basis-option-total-title"]')).not.toBeNull();
+  });
+
+  it('initialSection="load-basis" renders the section (the Floor\'s way in lands on it); the read asks for the setup\'s label', async () => {
+    const { container, readSpy } = await renderBasisSheet({ initialSection: 'load-basis' });
+    expect(readSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null);
+    expect(container.querySelector('[testid="relabel-basis-section"]')).not.toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')).not.toBeNull();
   });
 });

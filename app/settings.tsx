@@ -18,7 +18,7 @@
 // plate); and "Sign out" is the page's one verb, a full-width plate.
 // Stored values, handlers, testIDs and routes are untouched.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { X } from '@tamagui/lucide-icons-2';
 import {
@@ -32,6 +32,7 @@ import {
   SetupRelabelSheet,
   formatMergeSentence,
   formatUndoSuccessText,
+  type SetupLoadBasisOutcome,
   type SetupRelabelOutcome,
   type SetupRelabelRestoredEvent,
   type SetupSentencePart,
@@ -40,11 +41,14 @@ import { useAuth, useAppTheme, type ColorSchemePreference } from '../context';
 import { navigateToPremiumShowcase, replaceWithLogin, safeGoBack } from '../navigation';
 import { useProfile, useUpdateProfile, usePwaPrompt, useSessionHistory } from '../hooks';
 import {
+  restoreHoldersLoadBasis,
   restoreMovedHolders,
+  syncHoldersWithLoadBasis,
   syncHoldersWithRelabel,
   useAuthStore,
   useDeloadStore,
   useSplitPreferenceStore,
+  type HolderLoadBasisSnapshot,
   type MovedHolders,
 } from '../stores';
 import {
@@ -481,6 +485,32 @@ export default function SettingsScreen() {
     [lastRelabel, queryClient],
   );
 
+  // LOAD BASIS (d22): the sheet's basis write landed or was undone —
+  // the in-flight holders follow it exactly as they follow a relabel,
+  // and the same queries re-read (the setups list, history,
+  // progression and analytics all live under workouts.all).
+  const basisHoldersRef = useRef<HolderLoadBasisSnapshot | null>(null);
+  const handleLoadBasisChanged = useCallback(
+    async (outcome: SetupLoadBasisOutcome) => {
+      basisHoldersRef.current =
+        outcome.result.changedRows.length > 0 || outcome.result.changedSets.length > 0
+          ? syncHoldersWithLoadBasis(outcome.exerciseName, outcome.setupLabel, outcome.mode)
+          : null;
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [queryClient],
+  );
+
+  const handleLoadBasisRestored = useCallback(
+    async (_outcome: SetupLoadBasisOutcome) => {
+      const moved = basisHoldersRef.current;
+      basisHoldersRef.current = null;
+      if (moved) restoreHoldersLoadBasis(moved);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [queryClient],
+  );
+
   // The Log plate's disabled state — exactly the tile's old rule: a
   // write in flight, or nothing typed.
   const logDisabled = loggingWeight || !weightInput.trim();
@@ -878,6 +908,8 @@ export default function SettingsScreen() {
         setups={activeSetup?.group.setups ?? []}
         unit={weightUnit}
         onRelabeled={handleSetupRelabeled}
+        onLoadBasisChanged={handleLoadBasisChanged}
+        onLoadBasisRestored={handleLoadBasisRestored}
         testID="settings-setup-sheet"
       />
 

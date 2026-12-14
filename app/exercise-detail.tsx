@@ -18,7 +18,7 @@
 // draft session is active, "Add to session" on the kit's plate is the
 // page's one verb.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -41,6 +41,7 @@ import {
   SetupRelabelSheet,
   formatRelabelSetupDisplay,
   formatUndoSuccessText,
+  type SetupLoadBasisOutcome,
   type SetupRelabelOutcome,
   type SetupRelabelRestoredEvent,
   type SetupRelabelRow,
@@ -65,10 +66,13 @@ import {
   setupKey,
 } from '../services';
 import {
+  restoreHoldersLoadBasis,
   restoreMovedHolders,
+  syncHoldersWithLoadBasis,
   syncHoldersWithRelabel,
   useAuthStore,
   useWorkoutStore,
+  type HolderLoadBasisSnapshot,
   type MovedHolders,
 } from '../stores';
 import {
@@ -331,6 +335,32 @@ export default function ExerciseDetailScreen() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
     },
     [lastRelabel, queryClient],
+  );
+
+  // LOAD BASIS (d22): the sheet's basis write landed or was undone —
+  // the in-flight holders follow it exactly as they follow a relabel,
+  // and the same queries re-read (history, progression and analytics
+  // all live under workouts.all).
+  const basisHoldersRef = useRef<HolderLoadBasisSnapshot | null>(null);
+  const handleLoadBasisChanged = useCallback(
+    async (outcome: SetupLoadBasisOutcome) => {
+      basisHoldersRef.current =
+        outcome.result.changedRows.length > 0 || outcome.result.changedSets.length > 0
+          ? syncHoldersWithLoadBasis(outcome.exerciseName, outcome.setupLabel, outcome.mode)
+          : null;
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [queryClient],
+  );
+
+  const handleLoadBasisRestored = useCallback(
+    async (_outcome: SetupLoadBasisOutcome) => {
+      const moved = basisHoldersRef.current;
+      basisHoldersRef.current = null;
+      if (moved) restoreHoldersLoadBasis(moved);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workouts.all });
+    },
+    [queryClient],
   );
 
   return (
@@ -693,6 +723,8 @@ export default function ExerciseDetailScreen() {
           setups={relabelRows}
           unit={unit}
           onRelabeled={handleSetupRelabeled}
+          onLoadBasisChanged={handleLoadBasisChanged}
+          onLoadBasisRestored={handleLoadBasisRestored}
           testID="entry-relabel-sheet"
         />
       ) : null}

@@ -126,3 +126,76 @@ describe('sessionSaveQueue', () => {
     expect(firstResult).toEqual({ synced: 1, remaining: 0, stoppedOnError: false });
   });
 });
+
+// ── d22: the queued saves follow a load-basis change ───────────────────
+describe('sessionSaveQueue — d22 load basis', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    sessionSaveQueue.reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionSaveQueue.reset();
+  });
+
+  const bssDto = (startedAt: string, basis: 'total' | 'per-side'): LogSessionDTO => ({
+    startedAt,
+    splitDay: 1,
+    note: null,
+    exercises: [
+      { exerciseName: 'Bulgarian Split Squat', position: 1, setupLabel: null, loadBasis: basis, sets: [{ reps: 10, weight: 27.2155 }, { reps: 10, weight: 27.2155 }] },
+      { exerciseName: 'Lat Pulldown', position: 2, setupLabel: null, loadBasis: 'per-side', sets: [{ reps: 10, weight: 20 }] },
+    ],
+  });
+
+  it('rebaseQueuedSetupsLoadBasis moves only the matching per-side entries, persists, and restoreQueuedSetupsLoadBasis puts them back exactly', async () => {
+    sessionSaveQueue.enqueue(bssDto('2027-01-01T10:00:00Z', 'per-side'));
+    sessionSaveQueue.enqueue(bssDto('2027-01-01T11:00:00Z', 'total'));
+
+    const moved = sessionSaveQueue.rebaseQueuedSetupsLoadBasis('Bulgarian Split Squat', null, 'halve-numbers');
+    expect(moved).toEqual([
+      {
+        payloadId: '2027-01-01T10:00:00Z',
+        position: 1,
+        previousBasis: 'per-side',
+        sets: [
+          { index: 0, previousWeight: 27.2155 },
+          { index: 1, previousWeight: 27.2155 },
+        ],
+      },
+    ]);
+    const [first, second] = sessionSaveQueue.getAll().map((i: PendingSessionSave) => i.dto);
+    expect(first.exercises[0].sets.map((s) => s.weight)).toEqual([13.61, 13.61]);
+    expect(first.exercises[0].loadBasis).toBe('per-side');
+    expect(first.exercises[1].exerciseName).toBe('Lat Pulldown');
+    expect(first.exercises[1].loadBasis).toBe('per-side');
+    expect(first.exercises[1].sets[0].weight).toBe(20);
+    expect(second.exercises[0].sets[0].weight).toBe(27.2155);
+    await Promise.resolve();
+    expect(window.localStorage.getItem('armandotfit:session-save-queue')).toContain('13.61');
+
+    const restored = sessionSaveQueue.restoreQueuedSetupsLoadBasis(moved);
+    expect(restored).toEqual(moved);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets.map((s) => s.weight)).toEqual([27.2155, 27.2155]);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('per-side');
+
+    // read-as-total flips the basis and keeps the weights.
+    const read = sessionSaveQueue.rebaseQueuedSetupsLoadBasis('bulgarian split squat', null, 'read-as-total');
+    expect(read[0].sets).toEqual([]);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(27.2155);
+  });
+
+  it('a payload that flushed before the restore is skipped without error; nothing matching moves nothing', () => {
+    sessionSaveQueue.enqueue(bssDto('2027-01-01T10:00:00Z', 'per-side'));
+    const moved = sessionSaveQueue.rebaseQueuedSetupsLoadBasis('Bulgarian Split Squat', null, 'read-as-total');
+    sessionSaveQueue.removeFromQueue('2027-01-01T10:00:00Z');
+    expect(sessionSaveQueue.restoreQueuedSetupsLoadBasis(moved)).toEqual([]);
+
+    sessionSaveQueue.enqueue(bssDto('2027-01-01T11:00:00Z', 'per-side'));
+    expect(sessionSaveQueue.rebaseQueuedSetupsLoadBasis('Dumbbell Lunge', null, 'read-as-total')).toEqual([]);
+    expect(sessionSaveQueue.rebaseQueuedSetupsLoadBasis('Bulgarian Split Squat', 'other setup', 'halve-numbers')).toEqual([]);
+    expect(sessionSaveQueue.restoreQueuedSetupsLoadBasis([])).toEqual([]);
+  });
+});

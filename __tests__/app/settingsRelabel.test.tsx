@@ -23,7 +23,7 @@ import {
   useWorkoutStore,
 } from '../../stores';
 import { AuthService } from '../../utils/supabase';
-import { ok, type TrackedRelabelResult } from '../../utils/supabase/repositories';
+import { ok, type TrackedLoadBasisResult, type TrackedRelabelResult } from '../../utils/supabase/repositories';
 import { fromDisplayWeight } from '../../utils';
 import SettingsScreen from '../../app/settings';
 import type { Profile, SessionWithDetails } from '../../shared/types';
@@ -615,5 +615,143 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     }
     expect(container.querySelector('[testid="settings-setup-sheet"]')).toBeNull();
     expect(countSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('d22 — Settings: the LOAD BASIS section writes, mirrors the holders, re-reads, and UNDOs exactly', () => {
+  it('read as totals from Settings moves the draft block and the queued save to total, invalidates workouts.all, and UNDO puts both back', async () => {
+    vi.spyOn(AuthService, 'restoreSession').mockResolvedValue({
+      userId: 'user-1',
+      email: 'lifter@example.com',
+      accessToken: 'tok',
+      refreshToken: 'ref',
+    });
+    useAuthStore.getState().setStatus('authenticated');
+
+    const bssHistory: SessionWithDetails[] = [
+      {
+        ...HISTORY[0],
+        id: 'sess-bss',
+        exercises: [
+          {
+            id: 'bss-le-1',
+            sessionId: 'sess-bss',
+            exerciseId: 'bulgarian-split-squat',
+            exerciseName: 'Bulgarian Split Squat',
+            position: 1,
+            tags: [],
+            setupLabel: 'rear foot elevated',
+            loadBasis: 'per-side',
+            note: null,
+            rating: 'right',
+            sets: [
+              { id: 'bss-set-1', loggedExerciseId: 'bss-le-1', position: 1, reps: 10, weight: fromDisplayWeight(60, 'lb'), note: null },
+            ],
+          },
+        ],
+      },
+    ];
+    const qc = makeQueryClient([...HISTORY, ...bssHistory]);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+    useWorkoutStore.setState({
+      draft: {
+        date: '2026-12-12',
+        program: { kind: 'edition', split: 'twoADay' },
+        day: 2,
+        adHoc: false,
+        sessionMode: 'pm',
+        notes: null,
+        exercises: [
+          {
+            localId: 'draft-bss',
+            exerciseSlug: 'bulgarian-split-squat',
+            exerciseName: 'Bulgarian Split Squat',
+            position: 1,
+            authoredLabel: null,
+            setupLabel: 'rear foot elevated',
+            loadBasis: 'per-side',
+            setupTouched: true,
+            targetRx: null,
+            rating: null,
+            note: null,
+            sets: [{ localId: 'ds-1', position: 1, reps: 10, weight: fromDisplayWeight(60, 'lb'), note: null }],
+          },
+        ],
+        cardio: [],
+      },
+    });
+    sessionSaveQueue.enqueue({
+      startedAt: '2026-12-11T12:00:00.000Z',
+      splitDay: 1,
+      exercises: [
+        { exerciseName: 'Bulgarian Split Squat', position: 1, setupLabel: 'rear foot elevated', loadBasis: 'per-side', sets: [{ reps: 10, weight: fromDisplayWeight(60, 'lb') }] },
+      ],
+    });
+
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 1, liftsWithSets: 1 }));
+    vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(
+      ok({ rows: 1, sessions: 1, sets: 1, bodyweightSets: 0 }),
+    );
+    const result: TrackedLoadBasisResult = {
+      mode: 'read-as-total',
+      rows: 1,
+      sessions: 1,
+      sets: 1,
+      bodyweightSets: 0,
+      changedRows: [{ id: 'bss-le-1', previousBasis: 'per-side' }],
+      changedSets: [],
+      complete: true,
+      failed: [],
+    };
+    const changeSpy = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked').mockResolvedValue(ok(result));
+    const restoreSpy = vi.spyOn(WorkoutService, 'restoreSetupLoadBasis').mockResolvedValue(ok(1));
+
+    const { container } = renderSettings(qc);
+    await waitFor(() => {
+      expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    const rows = Array.from(container.querySelectorAll('[testid^="settings-setup-row-"]'));
+    const bssRow = rows.find((el) => el.textContent?.includes('rear foot elevated'))!;
+    await act(async () => {
+      fireEvent.click(bssRow);
+    });
+    await waitFor(() => {
+      expect(container.querySelector('[testid="settings-setup-sheet-basis-fact"]')).not.toBeNull();
+    });
+    expect(container.querySelector('[testid="settings-setup-sheet-basis-fact"]')?.textContent).toBe(
+      'Per hand. 1 set in 1 session, the latest 60 per hand (120 total).',
+    );
+
+    // Read as totals: arm, then write.
+    fireEvent.click(container.querySelector('[testid="settings-setup-sheet-basis-option-total"]')!);
+    fireEvent.click(container.querySelector('[testid="settings-setup-sheet-basis-confirm"]')!);
+    expect(changeSpy).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="settings-setup-sheet-basis-confirm"]')!);
+    });
+
+    expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', 'rear foot elevated', 'read-as-total');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.workouts.all });
+    expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('total');
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
+    await waitFor(() => {
+      expect(container.querySelector('[testid="settings-setup-sheet-basis-result-text"]')?.textContent).toBe(
+        'Read 1 set as totals. 60 is now 60 total.',
+      );
+    });
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="settings-setup-sheet-undo"]')!);
+    });
+    expect(restoreSpy).toHaveBeenCalledWith({
+      mode: 'read-as-total',
+      changedRows: [{ id: 'bss-le-1', previousBasis: 'per-side' }],
+      changedSets: [],
+    });
+    expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('per-side');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('per-side');
+    expect(container.querySelector('[testid="settings-setup-sheet-basis-result-text"]')?.textContent).toBe('Restored.');
   });
 });

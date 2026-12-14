@@ -14,13 +14,17 @@
 
 import { BaseQueueService } from './base';
 import {
+  rebaseQueuedSessionLoadBasis,
   relabelQueuedSessionWithPositions,
+  restoreQueuedSessionLoadBasis,
   restoreQueuedSessionPositions,
   type QueuedEntryPlace,
+  type QueuedLoadBasisEntrySnapshot,
 } from './setupContinuity';
 import { WorkoutService } from './workoutService';
 import { logger, type LogContext } from '../utils/logger';
 import type { LogSessionDTO } from '../shared/types';
+import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
 
 /** One completed session waiting for the network. */
 export interface PendingSessionSave {
@@ -136,6 +140,76 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
         for (const position of restoredPositions) {
           restored.push({ payloadId: item.id, position });
         }
+        changed = true;
+      }
+    }
+    if (changed) {
+      void this.persistQueue();
+      this.notify();
+    }
+    return restored;
+  }
+
+  /**
+   * LOAD BASIS (d22): every queued payload's entries of one movement
+   * and label whose basis is per-side take the new reading (`total`
+   * with the typed weights kept, or the weights halved), so a save
+   * waiting for a connection never re-creates the misread history.
+   * Returns the exact entry snapshots that moved (payloadId + position
+   * + the previous values) so an UNDO restores only those.
+   */
+  rebaseQueuedSetupsLoadBasis(
+    exerciseName: string,
+    setupLabel: string | null,
+    mode: LoadBasisChangeMode,
+  ): QueuedLoadBasisEntrySnapshot[] {
+    const moved: QueuedLoadBasisEntrySnapshot[] = [];
+    let changed = false;
+    for (const item of this.getAll()) {
+      const { dto: next, snapshot } = rebaseQueuedSessionLoadBasis(
+        item.dto,
+        exerciseName,
+        setupLabel,
+        mode,
+      );
+      if (snapshot.length > 0 && next !== item.dto) {
+        this.queue = this.queue.map((q) => (q.id === item.id ? { ...q, dto: next } : q));
+        for (const entry of snapshot) moved.push({ payloadId: item.id, ...entry });
+        changed = true;
+      }
+    }
+    if (changed) {
+      void this.persistQueue();
+      this.notify();
+    }
+    return moved;
+  }
+
+  /**
+   * Restore ONLY the queued entries identified by `snapshot` (by
+   * payload id + position) to the basis and set weights they carried.
+   * Any payload that already flushed or entry that no longer exists is
+   * skipped without error. Returns the entries restored.
+   */
+  restoreQueuedSetupsLoadBasis(
+    snapshot: ReadonlyArray<QueuedLoadBasisEntrySnapshot>,
+  ): QueuedLoadBasisEntrySnapshot[] {
+    if (snapshot.length === 0) return [];
+    const byPayload = new Map<string, QueuedLoadBasisEntrySnapshot[]>();
+    for (const entry of snapshot) {
+      const list = byPayload.get(entry.payloadId);
+      if (list) list.push(entry);
+      else byPayload.set(entry.payloadId, [entry]);
+    }
+    const restored: QueuedLoadBasisEntrySnapshot[] = [];
+    let changed = false;
+    for (const item of this.getAll()) {
+      const entries = byPayload.get(item.id);
+      if (!entries) continue;
+      const next = restoreQueuedSessionLoadBasis(item.dto, entries);
+      if (next !== item.dto) {
+        this.queue = this.queue.map((q) => (q.id === item.id ? { ...q, dto: next } : q));
+        restored.push(...entries);
         changed = true;
       }
     }

@@ -21,8 +21,14 @@
 import { useWorkoutStore } from './workoutStore';
 import { useProgramOverrideStore } from './programOverrideStore';
 import { useSplitPreferenceStore } from './splitPreferenceStore';
-import { sessionSaveQueue, type QueuedEntryPlace } from '../services';
+import {
+  sessionSaveQueue,
+  type DraftLoadBasisBlockSnapshot,
+  type QueuedEntryPlace,
+  type QueuedLoadBasisEntrySnapshot,
+} from '../services';
 import type { LiveProgram } from '../shared/types';
+import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
 
 /** Exact identities of the three device-side holders moved by one relabel. */
 export interface MovedHolders {
@@ -83,6 +89,62 @@ export function syncHoldersWithRelabel(
     draftBlockIds,
     pinKeys,
     queuedEntries,
+  };
+}
+
+/** Exact identities of the device-side holders moved by one load-basis
+ * change (d22). Program pins carry no basis, so there is nothing of
+ * theirs to move. */
+export interface HolderLoadBasisSnapshot {
+  mode: LoadBasisChangeMode;
+  /** Draft blocks moved, with the basis and set weights they carried. */
+  draftBlocks: DraftLoadBasisBlockSnapshot[];
+  /** Queued entries moved, with the basis and set weights they carried. */
+  queuedEntries: QueuedLoadBasisEntrySnapshot[];
+}
+
+export interface HolderLoadBasisSyncResult {
+  draftBlocks: number;
+  queuedSaves: number;
+}
+
+/** Move every in-flight holder of one setup onto the new basis reading
+ * (`read-as-total`: basis to total, typed weights kept; `halve-numbers`:
+ * weights halved): the workout draft in progress and the saves waiting
+ * for a connection. Runs without a React context — call it after the
+ * write lands. Returns the exact snapshot that moved so UNDO can put
+ * back only those holders. */
+export function syncHoldersWithLoadBasis(
+  exerciseName: string,
+  setupLabel: string | null,
+  mode: LoadBasisChangeMode,
+): HolderLoadBasisSnapshot {
+  const draftBlocks = useWorkoutStore
+    .getState()
+    .rebaseDraftSetupLoadBasis(exerciseName, setupLabel, mode);
+  const queuedEntries = sessionSaveQueue.rebaseQueuedSetupsLoadBasis(
+    exerciseName,
+    setupLabel,
+    mode,
+  );
+  return { mode, draftBlocks, queuedEntries };
+}
+
+/** Put back ONLY the exact holders moved by a load-basis change, each
+ * to the basis and set weights it carried. Any holder that no longer
+ * exists (removed draft block, flushed queued save) is skipped. */
+export function restoreHoldersLoadBasis(
+  snapshot: HolderLoadBasisSnapshot,
+): HolderLoadBasisSyncResult {
+  const draftBlocks = useWorkoutStore
+    .getState()
+    .restoreDraftSetupLoadBasis(snapshot.draftBlocks);
+  const queuedEntries = sessionSaveQueue.restoreQueuedSetupsLoadBasis(
+    snapshot.queuedEntries,
+  );
+  return {
+    draftBlocks: draftBlocks.length,
+    queuedSaves: new Set(queuedEntries.map((e) => e.payloadId)).size,
   };
 }
 

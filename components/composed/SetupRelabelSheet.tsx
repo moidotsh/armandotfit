@@ -1,13 +1,17 @@
 // components/composed/SetupRelabelSheet.tsx
-// Shared sheet for renaming and merging a setup (Setup Continuity, Run B).
-// Used by Settings now and by Exercise Detail in Run C.
+// Shared sheet for renaming and merging a setup (Setup Continuity, Run B)
+// and, third, for re-reading a per-hand setup's whole history in the
+// other load basis (d22). Used by Settings, by Exercise Detail, and by
+// the Floor's way in ("Fix past sets").
 //
 // Owns its own exact-count read (all time, past the 200-session cache),
 // silent loading state, rename-collision detection, merge weight-gap fact
 // line, offline guard, tracked write, and inline lossless UNDO result line.
-// Reports nothing upward except that a relabel or a restore landed.
+// The LOAD BASIS section explains itself in the lifter's own figures,
+// never writes on one tap (the plate arms first), and reports upward
+// only that a relabel, a basis change, or a restore landed.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -39,11 +43,16 @@ import {
   formatWeight,
   joinFacts,
   logger,
+  toDisplayWeight,
   type WeightUnit,
 } from '../../utils';
-import type {
-  RelabelCounts,
-  TrackedRelabelResult,
+import {
+  loadBasisSnapshotOf,
+  type LoadBasisChangeMode,
+  type RelabelCounts,
+  type SetupLoadBasisSummary,
+  type TrackedLoadBasisResult,
+  type TrackedRelabelResult,
 } from '../../utils/supabase/repositories';
 
 export const PLAIN_SETUP_DISPLAY_LABEL = 'Plain setup';
@@ -64,6 +73,14 @@ const PINNED_FOOTER_BASE_RESERVE = 72;
 const PINNED_FOOTER_SENTENCE_RESERVE = 64;
 const PINNED_FOOTER_WEIGHT_GAP_RESERVE = 52;
 const PINNED_FOOTER_ERROR_RESERVE = 40;
+/** How long the LOAD BASIS plate stays armed before it disarms itself. */
+export const BASIS_ARM_WINDOW_MS = 4000;
+
+/** The one sentence that says what is wrong, in plain words (d22). */
+export const LOAD_BASIS_EXPLAIN =
+  'These sets were entered per hand: the number you typed was read as one of two equal weights and doubled.';
+/** Printed after the LOAD BASIS undo lands. */
+export const LOAD_BASIS_RESTORED_TEXT = 'Restored.';
 
 export interface SetupRelabelRow {
   key: string;
@@ -97,6 +114,15 @@ export interface SetupRelabelRestoredEvent {
   displayCount: number;
 }
 
+/** One load-basis change that landed (d22): the mode, the setup, and the
+ * tracked report whose `changedRows`/`changedSets` are the exact undo. */
+export interface SetupLoadBasisOutcome {
+  mode: LoadBasisChangeMode;
+  exerciseName: string;
+  setupLabel: string | null;
+  result: TrackedLoadBasisResult;
+}
+
 export interface SetupRelabelSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -112,6 +138,14 @@ export interface SetupRelabelSheetProps {
   isOnline?: boolean;
   /** Reported upward once a tracked relabel write lands (complete or partial). */
   onRelabeled: (outcome: SetupRelabelOutcome) => void | Promise<void>;
+  /** Reported upward once a load-basis write lands (the hosts mirror the
+   *  in-flight holders and invalidate what the rename path invalidates). */
+  onLoadBasisChanged?: (outcome: SetupLoadBasisOutcome) => void | Promise<void>;
+  /** Reported upward once the LOAD BASIS undo lands. */
+  onLoadBasisRestored?: (outcome: SetupLoadBasisOutcome) => void | Promise<void>;
+  /** Where the sheet opens: the top, or scrolled to LOAD BASIS (the
+   *  Floor's "Fix past sets" way in). */
+  initialSection?: 'top' | 'load-basis';
   /** Test ID prefix (default "setup-relabel-sheet"). */
   testID?: string;
 }
@@ -441,6 +475,94 @@ export function formatUndoSuccessText(restoredCount: number): string {
 }
 
 // ──────────────────────────────────────────────────────────────────────
+// LOAD BASIS (d22) — the copy, in the lifter's own figures
+// ──────────────────────────────────────────────────────────────────────
+
+function formatWholeDisplayWeight(weightKg: number, unit: WeightUnit): string {
+  return String(Math.round(toDisplayWeight(weightKg, unit)));
+}
+
+/** The figures the section speaks in, computed at read in the display
+ * unit: the lifter's latest typed number (`weight`), the number it
+ * becomes when halved (`half`), and the total it reads as today. A
+ * setup with no logged weight has none — the section stays silent. */
+export function basisFigures(
+  lastWeightKg: number | null,
+  unit: WeightUnit,
+): { weight: string; half: string; total: string } | null {
+  if (lastWeightKg == null || lastWeightKg <= 0) return null;
+  const weight = formatWholeDisplayWeight(lastWeightKg, unit);
+  const half = formatWholeDisplayWeight(lastWeightKg / 2, unit);
+  const total = formatWholeDisplayWeight(totalLoadKg(lastWeightKg, 'per-side'), unit);
+  return { weight, half, total };
+}
+
+function pluralSets(count: number): string {
+  return count === 1 ? '1 set' : `${count} sets`;
+}
+
+/** The fact line: "Per hand. {sets} sets in {sessions} sessions, the
+ * latest {weight} per hand ({total} total)." */
+export function formatBasisFactLine(
+  summary: Pick<SetupLoadBasisSummary, 'sets' | 'sessions'>,
+  figures: { weight: string; total: string },
+): string {
+  const sessions = summary.sessions === 1 ? '1 session' : `${summary.sessions} sessions`;
+  return `Per hand. ${pluralSets(summary.sets)} in ${sessions}, the latest ${figures.weight} per hand (${figures.total} total).`;
+}
+
+/** The first option's two consequence lines (total is the app's default
+ * from d23 on and matches "type what you carry", so it leads). */
+export function formatBasisTotalOption(
+  sets: number,
+  figures: { weight: string },
+): { first: string; second: string } {
+  return {
+    first: `${figures.weight} stays ${figures.weight} and now reads as ${figures.weight} total. Same for all ${pluralSets(sets)}.`,
+    second: 'Next sessions open on total: type the weight you carry.',
+  };
+}
+
+/** The second option's two consequence lines, for a lifter who thinks
+ * in one hand's weight. */
+export function formatBasisHalfOption(
+  sets: number,
+  figures: { weight: string; half: string },
+): { first: string; second: string } {
+  return {
+    first: `${figures.weight} becomes ${figures.half} per hand (${figures.weight} total). Same for all ${pluralSets(sets)}.`,
+    second: "Next sessions open per hand: type one hand's weight.",
+  };
+}
+
+/** The plate's words: sentence case in source (the plate style
+ * uppercases); the armed words follow the kit's "Tap again to …"
+ * grammar. The plate never writes on one tap. */
+export function formatBasisPlateLabel(sets: number, armed: boolean): string {
+  return armed ? `Tap again to change ${pluralSets(sets)}` : `Change ${pluralSets(sets)}`;
+}
+
+/** The result line after the write: what happened, in words. */
+export function formatBasisResultText(
+  mode: LoadBasisChangeMode,
+  sets: number,
+  figures: { weight: string; half: string },
+): string {
+  if (mode === 'read-as-total') {
+    return `Read ${pluralSets(sets)} as totals. ${figures.weight} is now ${figures.weight} total.`;
+  }
+  return `Halved ${pluralSets(sets)}. ${figures.weight} is now ${figures.half} per hand.`;
+}
+
+/** The two options, in order: total leads (the app's default from d23
+ * on, and "type what you carry"); halving stays for a lifter who
+ * thinks in one hand's weight. */
+const BASIS_OPTIONS: ReadonlyArray<{ mode: LoadBasisChangeMode; title: string }> = [
+  { mode: 'read-as-total', title: 'Read as totals' },
+  { mode: 'halve-numbers', title: 'Keep per hand, halve the numbers' },
+];
+
+// ──────────────────────────────────────────────────────────────────────
 // Shared sheet
 // ──────────────────────────────────────────────────────────────────────
 
@@ -453,6 +575,9 @@ export function SetupRelabelSheet({
   unit,
   isOnline,
   onRelabeled,
+  onLoadBasisChanged,
+  onLoadBasisRestored,
+  initialSection = 'top',
   testID = 'setup-relabel-sheet',
 }: SetupRelabelSheetProps) {
   const { colors } = useAppTheme();
@@ -469,25 +594,99 @@ export function SetupRelabelSheet({
     where: 'rename' | 'merge';
   } | null>(null);
 
-  const busy = busyMode !== null;
+  // LOAD BASIS (d22): the setup's per-side summary (silent while
+  // loading), the picked option, the armed plate, the write's report
+  // with the figures it was written in, and the restored line.
+  const [basisSummary, setBasisSummary] = useState<SetupLoadBasisSummary | null>(null);
+  const [basisChoice, setBasisChoice] = useState<LoadBasisChangeMode | null>(null);
+  const [basisArmed, setBasisArmed] = useState(false);
+  const [basisBusy, setBasisBusy] = useState<'write' | 'undo' | null>(null);
+  const [basisReport, setBasisReport] = useState<{
+    outcome: SetupLoadBasisOutcome;
+    figures: { weight: string; half: string };
+    sets: number;
+  } | null>(null);
+  const [basisRestored, setBasisRestored] = useState(false);
+  const [basisError, setBasisError] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const scrolledToBasisRef = useRef(false);
+  const basisSectionYRef = useRef<number | null>(null);
+  const basisArmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const busy = busyMode !== null || basisBusy !== null;
   const setupKeyId = setup?.key ?? null;
   const setupLabel = setup?.label ?? null;
+  const basisSectionVisible = setup != null && setup.basis === 'per-side' && (basisSummary?.sets ?? 0) > 0;
 
   // Reset form state whenever the sheet opens on a different setup.
+  const disarmBasisPlate = useCallback(() => {
+    if (basisArmTimerRef.current != null) clearTimeout(basisArmTimerRef.current);
+    basisArmTimerRef.current = null;
+    setBasisArmed(false);
+  }, []);
+
+  // R4a: a timer that outlives the sheet still clears.
+  useEffect(() => () => {
+    if (basisArmTimerRef.current != null) clearTimeout(basisArmTimerRef.current);
+  }, []);
+
   useEffect(() => {
     if (!open || setupKeyId === null) {
+      scrolledToBasisRef.current = false;
       setRenameDraft('');
       setMergeTarget(null);
       setExactCounts(null);
       setSheetError(null);
       setBusyMode(null);
+      setBasisSummary(null);
+      setBasisChoice(null);
+      disarmBasisPlate();
+      setBasisBusy(null);
+      setBasisReport(null);
+      setBasisRestored(false);
+      setBasisError(null);
       return;
     }
     setRenameDraft(setupLabel ?? '');
     setMergeTarget(null);
     setExactCounts(null);
     setSheetError(null);
-  }, [open, setupKeyId, setupLabel]);
+    setBasisSummary(null);
+    setBasisChoice(null);
+    disarmBasisPlate();
+    setBasisReport(null);
+    setBasisRestored(false);
+    setBasisError(null);
+  }, [open, setupKeyId, setupLabel, disarmBasisPlate]);
+
+  // The LOAD BASIS pre-write read: the setup's per-side rows all time,
+  // only when the setup is per side today. Prints nothing while loading.
+  useEffect(() => {
+    if (!open || setupKeyId === null || !online || setup?.basis !== 'per-side') return;
+    let cancelled = false;
+    setBasisSummary(null);
+    void WorkoutService.readSetupLoadBasis(exerciseName, setupLabel)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.success) setBasisSummary(res.data);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          logger.warn('queries', 'readSetupLoadBasis failed:', e);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, exerciseName, setupKeyId, setupLabel, setup?.basis, online]);
+
+  // The Floor's way in lands on the LOAD BASIS section.
+  useEffect(() => {
+    if (!open || initialSection !== 'load-basis' || !basisSectionVisible) return;
+    const y = basisSectionYRef.current;
+    if (y == null) return;
+    scrollRef.current?.scrollTo({ y, animated: false });
+  }, [open, initialSection, basisSectionVisible]);
 
   // Fetch the exact all-time DB count when the sheet opens online.
   // Prints nothing while loading (Pass 13 delta 3 / D4).
@@ -614,6 +813,98 @@ export function SetupRelabelSheet({
     await runTrackedWrite(mergeTarget.label, 'merge', 'merge');
   }, [mergeTarget, online, runTrackedWrite, setup]);
 
+  const basisFiguresNow = useMemo(
+    () => (setup ? basisFigures(setup.lastWeightKg, unit) : null),
+    [setup, unit],
+  );
+
+  const handlePickBasisOption = useCallback(
+    (mode: LoadBasisChangeMode) => {
+      if (busy) return;
+      disarmBasisPlate();
+      setBasisError(null);
+      setBasisChoice((prev) => (prev === mode ? null : mode));
+    },
+    [busy, disarmBasisPlate],
+  );
+
+  const runBasisWrite = useCallback(
+    async (mode: LoadBasisChangeMode) => {
+      if (!setup || !online || !basisSummary || busy) return;
+      disarmBasisPlate();
+      setBasisBusy('write');
+      setBasisError(null);
+      try {
+        const res = await WorkoutService.changeSetupLoadBasisTracked(
+          exerciseName,
+          setup.label,
+          mode,
+        );
+        if (!res.success) {
+          setBasisError('Could not change these sets. Please try again.');
+          return;
+        }
+        const figures = basisFiguresNow ?? { weight: '', half: '' };
+        const outcome: SetupLoadBasisOutcome = {
+          mode,
+          exerciseName,
+          setupLabel: setup.label,
+          result: res.data,
+        };
+        setBasisReport({ outcome, figures, sets: res.data.sets });
+        setBasisChoice(null);
+        await onLoadBasisChanged?.(outcome);
+      } catch (e) {
+        logger.warn('mutations', 'change setup load basis failed:', e);
+        setBasisError('Could not change these sets. Please try again.');
+      } finally {
+        setBasisBusy(null);
+      }
+    },
+    [basisFiguresNow, basisSummary, busy, disarmBasisPlate, exerciseName, onLoadBasisChanged, online, setup],
+  );
+
+  // The plate never writes on one tap: the first tap arms it (and it
+  // disarms after 4 seconds or on any other tap), the second writes.
+  const handlePressBasisConfirm = useCallback(async () => {
+    if (!basisChoice || !online || busy) return;
+    if (!basisArmed) {
+      setBasisArmed(true);
+      if (basisArmTimerRef.current != null) clearTimeout(basisArmTimerRef.current);
+      basisArmTimerRef.current = setTimeout(() => {
+        basisArmTimerRef.current = null;
+        setBasisArmed(false);
+      }, BASIS_ARM_WINDOW_MS);
+      return;
+    }
+    await runBasisWrite(basisChoice);
+  }, [basisArmed, basisChoice, busy, online, runBasisWrite]);
+
+  const handleUndoBasis = useCallback(async () => {
+    const report = basisReport;
+    if (!report || basisBusy || !online) return;
+    if (report.outcome.result.changedRows.length === 0 && report.outcome.result.changedSets.length === 0) return;
+    setBasisBusy('undo');
+    setBasisError(null);
+    try {
+      const res = await WorkoutService.restoreSetupLoadBasis(
+        loadBasisSnapshotOf(report.outcome.result),
+      );
+      if (!res.success) {
+        setBasisError('Could not undo. Please try again.');
+        return;
+      }
+      await onLoadBasisRestored?.(report.outcome);
+      setBasisReport(null);
+      setBasisRestored(true);
+    } catch (e) {
+      logger.warn('mutations', 'restore setup load basis failed:', e);
+      setBasisError('Could not undo. Please try again.');
+    } finally {
+      setBasisBusy(null);
+    }
+  }, [basisBusy, basisReport, onLoadBasisRestored, online]);
+
   const isSheetOpen = Boolean(open && setup != null);
 
   const footerReserve = mergeTarget
@@ -647,6 +938,7 @@ export function SetupRelabelSheet({
       {setup ? (
         <View style={styles.sheetBody}>
           <ScrollView
+            ref={scrollRef}
             style={[styles.sheetScroll, { maxHeight: scrollMaxHeight }]}
             contentContainerStyle={styles.sheetContent}
             keyboardShouldPersistTaps="handled"
@@ -683,6 +975,7 @@ export function SetupRelabelSheet({
                 onChangeText={(text) => {
                   setRenameDraft(text);
                   if (sheetError) setSheetError(null);
+                  disarmBasisPlate();
                 }}
                 onSubmitEditing={() => void handleConfirmRename()}
                 maxLength={MAX_SETUP_LABEL_LENGTH}
@@ -750,6 +1043,7 @@ export function SetupRelabelSheet({
                         onPress={() => {
                           setMergeTarget(isSelected ? null : target);
                           if (sheetError) setSheetError(null);
+                          disarmBasisPlate();
                         }}
                         accessibilityRole="radio"
                         accessibilityState={{
@@ -777,6 +1071,173 @@ export function SetupRelabelSheet({
                     );
                   })}
                 </View>
+              </View>
+            ) : null}
+
+            {/* LOAD BASIS (d22) — a per-hand setup's whole history,
+                re-read in the other basis. Explains itself in the
+                lifter's own figures; the plate arms before it writes;
+                the result line carries the exact UNDO. */}
+            {basisSectionVisible || basisReport || basisRestored ? (
+              <View
+                style={styles.section}
+                testID={`${testID}-basis-section`}
+                onLayout={(e) => {
+                  basisSectionYRef.current = e.nativeEvent.layout.y;
+                  if (
+                    open &&
+                    initialSection === 'load-basis' &&
+                    !scrolledToBasisRef.current &&
+                    scrollRef.current
+                  ) {
+                    scrolledToBasisRef.current = true;
+                    scrollRef.current.scrollTo({ y: e.nativeEvent.layout.y, animated: false });
+                  }
+                }}
+              >
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  LOAD BASIS
+                </Text>
+                {basisReport || basisRestored ? (
+                  <View style={styles.resultWrap} testID={`${testID}-basis-result`}>
+                    <View style={styles.resultRow}>
+                      <Text
+                        style={[styles.resultText, { color: colors.textSecondary }]}
+                        testID={`${testID}-basis-result-text`}
+                      >
+                        {basisReport
+                          ? formatBasisResultText(
+                              basisReport.outcome.mode,
+                              basisReport.sets,
+                              basisReport.figures,
+                            )
+                          : LOAD_BASIS_RESTORED_TEXT}
+                      </Text>
+                      {basisReport &&
+                      (basisReport.outcome.result.changedRows.length > 0 ||
+                        basisReport.outcome.result.changedSets.length > 0) ? (
+                        <Pressable
+                          onPress={() => void handleUndoBasis()}
+                          disabled={basisBusy !== null || !online}
+                          accessibilityRole="button"
+                          accessibilityLabel="Undo load basis change"
+                          accessibilityState={{ disabled: basisBusy !== null || !online }}
+                          style={({ pressed }) => [
+                            styles.undoButton,
+                            pressed && basisBusy === null && online ? { opacity: PRESS_DIP } : null,
+                          ]}
+                          testID={`${testID}-undo`}
+                        >
+                          <Text
+                            style={[
+                              styles.undoWord,
+                              {
+                                color:
+                                  basisBusy !== null || !online ? colors.textMuted : colors.text,
+                              },
+                            ]}
+                          >
+                            {basisBusy === 'undo' ? 'Undoing' : 'Undo'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {basisError ? (
+                      <Text
+                        style={[styles.fieldError, { color: colors.brandText }]}
+                        testID={`${testID}-basis-error`}
+                      >
+                        {basisError}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : (
+                  <>
+                    <Text
+                      style={[styles.meta, { color: colors.textMuted }]}
+                      testID={`${testID}-basis-explain`}
+                    >
+                      {LOAD_BASIS_EXPLAIN}
+                    </Text>
+                    {basisSummary && basisFiguresNow ? (
+                      <>
+                        <Text
+                          style={[styles.meta, { color: colors.textMuted }]}
+                          testID={`${testID}-basis-fact`}
+                        >
+                          {formatBasisFactLine(basisSummary, basisFiguresNow)}
+                        </Text>
+                        <View style={[styles.register, { borderTopColor: colors.text }]}>
+                          {BASIS_OPTIONS.map((option) => {
+                            const isSelected = basisChoice === option.mode;
+                            const slug = option.mode === 'read-as-total' ? 'total' : 'half';
+                            const lines =
+                              option.mode === 'read-as-total'
+                                ? formatBasisTotalOption(basisSummary.sets, basisFiguresNow)
+                                : formatBasisHalfOption(basisSummary.sets, basisFiguresNow);
+                            return (
+                              <Pressable
+                                key={option.mode}
+                                disabled={busy}
+                                onPress={() => handlePickBasisOption(option.mode)}
+                                accessibilityRole="radio"
+                                accessibilityState={{ selected: isSelected, disabled: busy }}
+                                accessibilityLabel={`${option.title}. ${lines.first} ${lines.second}`}
+                                style={({ pressed }) => [
+                                  styles.basisRow,
+                                  { borderBottomColor: colors.border },
+                                  pressed && !busy ? { opacity: PRESS_DIP } : null,
+                                ]}
+                                testID={`${testID}-basis-option-${slug}`}
+                              >
+                                <View style={styles.basisRowHead}>
+                                  <Text
+                                    style={[
+                                      styles.mergeRowLabel,
+                                      { color: isSelected ? colors.brandText : colors.text },
+                                    ]}
+                                    testID={`${testID}-basis-option-${slug}-title`}
+                                  >
+                                    {option.title}
+                                  </Text>
+                                  {isSelected ? <Check size={16} color={colors.text} /> : null}
+                                </View>
+                                <Text style={[styles.meta, { color: colors.textSecondary }]}>
+                                  {lines.first}
+                                </Text>
+                                <Text style={[styles.meta, { color: colors.textSecondary }]}>
+                                  {lines.second}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      </>
+                    ) : null}
+                    {basisChoice && basisSummary ? (
+                      <>
+                        {basisError ? (
+                          <Text
+                            style={[styles.fieldError, { color: colors.brandText }]}
+                            testID={`${testID}-basis-error`}
+                          >
+                            {basisError}
+                          </Text>
+                        ) : null}
+                        <MobilePrimaryButton
+                          onPress={() => void handlePressBasisConfirm()}
+                          disabled={!online || busy}
+                          testID={`${testID}-basis-confirm`}
+                          style={styles.plate}
+                        >
+                          {basisBusy === 'write'
+                            ? 'Changing'
+                            : formatBasisPlateLabel(basisSummary.sets, basisArmed)}
+                        </MobilePrimaryButton>
+                      </>
+                    ) : null}
+                  </>
+                )}
               </View>
             ) : null}
           </ScrollView>
@@ -1007,6 +1468,17 @@ const styles = StyleSheet.create({
   mergeRowLabel: {
     ...theme.typography.mobileItemTitle,
     flex: 1,
+  },
+  basisRow: {
+    minHeight: 56,
+    paddingVertical: 12,
+    gap: 4,
+    borderBottomWidth: 1,
+  },
+  basisRowHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   mergeSentence: {
     ...theme.typography.mobileBody,

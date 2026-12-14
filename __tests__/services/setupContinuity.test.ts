@@ -18,6 +18,10 @@ import {
   restoreQueuedSessionPositions,
   setupLabelMatches,
   summarizeRelabelCounts,
+  rebaseDraftSetupLoadBasis,
+  restoreDraftSetupLoadBasis,
+  rebaseQueuedSessionLoadBasis,
+  restoreQueuedSessionLoadBasis,
 } from '../../services/setupContinuity';
 import { liveSlotKey, resolveLiveSlots, slotKey } from '../../services/programService';
 import { SYSTEM_EXERCISES_BY_SLUG } from '../../shared/exercises';
@@ -28,7 +32,9 @@ import { useProgramOverrideStore } from '../../stores/programOverrideStore';
 import { useSplitPreferenceStore } from '../../stores/splitPreferenceStore';
 import { sessionSaveQueue } from '../../services/sessionSaveQueue';
 import {
+  restoreHoldersLoadBasis,
   restoreMovedHolders,
+  syncHoldersWithLoadBasis,
   syncHoldersWithRelabel,
 } from '../../stores/setupContinuitySync';
 
@@ -571,5 +577,161 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
       'station 2',
       'dual pulley',
     ]);
+  });
+});
+
+// ── d22: the holders follow a LOAD BASIS change the same way ──────────
+
+describe('d22 — the in-flight holders follow a load-basis change (pure helpers)', () => {
+  const bss = (overrides: Partial<DraftExercise> & { localId: string }) =>
+    block({
+      exerciseSlug: 'dumbbell-bulgarian-split-squat',
+      exerciseName: 'Bulgarian Split Squat',
+      loadBasis: 'per-side',
+      sets: [
+        { localId: 's1', position: 1, reps: 10, weight: 27.2155, note: null },
+        { localId: 's2', position: 2, reps: 10, weight: 27.2155, note: null },
+      ],
+      ...overrides,
+    });
+
+  it('read-as-total: per-side blocks of the movement and label become total with their typed weights kept; the snapshot carries the previous basis', () => {
+    const d = draft([
+      bss({ localId: 'a' }),
+      bss({ localId: 'other-label', setupLabel: 'front foot elevated' }),
+      bss({ localId: 'other-movement', exerciseName: 'Dumbbell Lunge' }),
+      bss({ localId: 'already-total', loadBasis: 'total' }),
+    ]);
+    const { draft: next, snapshot } = rebaseDraftSetupLoadBasis(d, 'bulgarian split squat', null, 'read-as-total');
+    const byId = Object.fromEntries(next!.exercises.map((e) => [e.localId, e]));
+    expect(byId.a.loadBasis).toBe('total');
+    expect(byId.a.sets.map((set) => set.weight)).toEqual([27.2155, 27.2155]);
+    expect(byId['other-label'].loadBasis).toBe('per-side');
+    expect(byId['other-movement'].loadBasis).toBe('per-side');
+    expect(byId['already-total']).toBe(d.exercises[3]);
+    expect(next?.notes).toBe('a note that must survive');
+    expect(snapshot).toEqual([{ localId: 'a', previousBasis: 'per-side', sets: [] }]);
+  });
+
+  it('halve-numbers: the basis stays and every logged set weight is halved to 2 decimals; an unset weight is left alone; the snapshot carries each previous weight', () => {
+    const d = draft([
+      bss({
+        localId: 'a',
+        sets: [
+          { localId: 's1', position: 1, reps: 10, weight: 27.2155, note: null },
+          { localId: 's2', position: 2, reps: 10, weight: null, note: null },
+        ],
+      }),
+    ]);
+    const { draft: next, snapshot } = rebaseDraftSetupLoadBasis(d, 'Bulgarian Split Squat', null, 'halve-numbers');
+    const a = next!.exercises[0];
+    expect(a.loadBasis).toBe('per-side');
+    expect(a.sets[0].weight).toBe(13.61);
+    expect(a.sets[1].weight).toBeNull();
+    expect(snapshot).toEqual([
+      { localId: 'a', previousBasis: 'per-side', sets: [{ setLocalId: 's1', previousWeight: 27.2155 }] },
+    ]);
+  });
+
+  it('nothing matching: the same draft object comes back with an empty snapshot; no draft at all is fine', () => {
+    const d = draft([bss({ localId: 'a', setupLabel: 'other' })]);
+    const res = rebaseDraftSetupLoadBasis(d, 'Bulgarian Split Squat', null, 'read-as-total');
+    expect(res.draft).toBe(d);
+    expect(res.snapshot).toEqual([]);
+    expect(rebaseDraftSetupLoadBasis(null, 'X', null, 'read-as-total')).toEqual({ draft: null, snapshot: [] });
+  });
+
+  it('the exact restore puts the previous basis and every previous set weight back, by identity, and skips what is gone', () => {
+    const d = draft([bss({ localId: 'a' })]);
+    const halved = rebaseDraftSetupLoadBasis(d, 'Bulgarian Split Squat', null, 'halve-numbers');
+    const restored = restoreDraftSetupLoadBasis(halved.draft, halved.snapshot);
+    expect(restored.draft).toEqual(d);
+    expect(restored.restoredLocalIds).toEqual(['a']);
+
+    const read = rebaseDraftSetupLoadBasis(d, 'Bulgarian Split Squat', null, 'read-as-total');
+    const back = restoreDraftSetupLoadBasis(read.draft, read.snapshot);
+    expect(back.draft).toEqual(d);
+
+    // A block removed meanwhile, a set removed meanwhile: skipped without error.
+    const gone = { ...halved.draft!, exercises: halved.draft!.exercises.map((e) => ({ ...e, sets: [] })) };
+    const partial = restoreDraftSetupLoadBasis(gone, halved.snapshot);
+    expect(partial.restoredLocalIds).toEqual(['a']);
+    expect(partial.draft!.exercises[0].sets).toEqual([]);
+    expect(restoreDraftSetupLoadBasis(d, [])).toEqual({ draft: d, restoredLocalIds: [] });
+  });
+
+  it('queued payloads: entries of the movement and label on per-side take the new reading and restore exactly; total entries never move', () => {
+    const entry = (position: number, loadBasis: 'total' | 'per-side', weight: number) => ({
+      exerciseName: 'Bulgarian Split Squat',
+      position,
+      setupLabel: null,
+      loadBasis,
+      sets: [{ reps: 10, weight }],
+    });
+    const q: LogSessionDTO = {
+      startedAt: '2027-05-01T10:00:00Z',
+      exercises: [entry(1, 'per-side', 27.2155), entry(2, 'total', 27.2155)],
+      cardio: [],
+    };
+    const read = rebaseQueuedSessionLoadBasis(q, 'Bulgarian Split Squat', null, 'read-as-total');
+    expect(read.dto.exercises[0].loadBasis).toBe('total');
+    expect(read.dto.exercises[0].sets[0].weight).toBe(27.2155);
+    expect(read.dto.exercises[1]).toBe(q.exercises[1]);
+    expect(read.snapshot).toEqual([{ position: 1, previousBasis: 'per-side', sets: [] }]);
+    expect(restoreQueuedSessionLoadBasis(read.dto, read.snapshot)).toEqual(q);
+
+    const halved = rebaseQueuedSessionLoadBasis(q, 'Bulgarian Split Squat', null, 'halve-numbers');
+    expect(halved.dto.exercises[0].loadBasis).toBe('per-side');
+    expect(halved.dto.exercises[0].sets[0].weight).toBe(13.61);
+    expect(halved.snapshot).toEqual([
+      { position: 1, previousBasis: 'per-side', sets: [{ index: 0, previousWeight: 27.2155 }] },
+    ]);
+    expect(restoreQueuedSessionLoadBasis(halved.dto, halved.snapshot)).toEqual(q);
+
+    const untouched = rebaseQueuedSessionLoadBasis(q, 'Dumbbell Lunge', null, 'read-as-total');
+    expect(untouched.dto).toBe(q);
+    expect(untouched.snapshot).toEqual([]);
+  });
+
+  it('syncHoldersWithLoadBasis writes the draft store and the save queue together, and restoreHoldersLoadBasis puts both back exactly', () => {
+    useWorkoutStore.setState({ draft: draft([bss({ localId: 'a' })]) });
+    const queued: LogSessionDTO = {
+      startedAt: '2027-05-01T10:00:00Z',
+      exercises: [
+        {
+          exerciseName: 'Bulgarian Split Squat',
+          position: 1,
+          setupLabel: null,
+          loadBasis: 'per-side',
+          sets: [{ reps: 10, weight: 27.2155 }],
+        },
+      ],
+    };
+    sessionSaveQueue.enqueue(queued);
+
+    const moved = syncHoldersWithLoadBasis('Bulgarian Split Squat', null, 'halve-numbers');
+    expect(moved.draftBlocks.map((b) => b.localId)).toEqual(['a']);
+    expect(moved.queuedEntries.map((e) => [e.payloadId, e.position])).toEqual([['2027-05-01T10:00:00Z', 1]]);
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(13.61);
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(13.61);
+
+    const restored = restoreHoldersLoadBasis(moved);
+    expect(restored).toEqual({ draftBlocks: 1, queuedSaves: 1 });
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(27.2155);
+    expect(sessionSaveQueue.getAll()[0].dto).toEqual(queued);
+
+    // The read-as-total reading moves the basis and leaves the weights.
+    const read = syncHoldersWithLoadBasis('Bulgarian Split Squat', null, 'read-as-total');
+    expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(27.2155);
+    restoreHoldersLoadBasis(read);
+    expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('per-side');
+    expect(sessionSaveQueue.getAll()[0].dto).toEqual(queued);
+
+    // A queued entry that flushed before the undo is skipped without error.
+    sessionSaveQueue.reset();
+    expect(restoreHoldersLoadBasis(moved)).toEqual({ draftBlocks: 1, queuedSaves: 0 });
+    useWorkoutStore.setState({ draft: null });
   });
 });

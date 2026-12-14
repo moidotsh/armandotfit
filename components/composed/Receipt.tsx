@@ -279,6 +279,10 @@ export function Receipt({ id }: ReceiptProps) {
     exerciseId: string;
     exerciseName: string;
     position: number;
+    /** The row's load basis — the weight field's label states it
+     *  (d22: "Weight per hand" or "Weight total"), so the number being
+     *  edited is never mistaken for the other reading. */
+    loadBasis: LoadBasis;
     weight: string;
     reps: string;
   } | null>(null);
@@ -487,6 +491,7 @@ export function Receipt({ id }: ReceiptProps) {
                 exerciseId: ex.id,
                 exerciseName: ex.exerciseName || 'Exercise',
                 position: s.position,
+                loadBasis: block.loadBasis,
                 weight:
                   s.weight != null
                     ? String(roundDisplayWeight(toDisplayWeight(s.weight, unit)))
@@ -729,7 +734,7 @@ export function Receipt({ id }: ReceiptProps) {
               <View style={styles.editSheetBody}>
                 <View style={styles.editFieldGroup}>
                   <Text style={[styles.editFieldLabel, { color: colors.textMuted }]}>
-                    {`Weight (${weightUnitLabel(unit)})`}
+                    {editingSet.loadBasis === 'per-side' ? 'Weight per hand' : 'Weight total'}
                   </Text>
                   <TextInput
                     value={editingSet.weight}

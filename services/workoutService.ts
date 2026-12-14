@@ -6,12 +6,19 @@
 
 import {
   workoutRepository,
+  ok,
+  type LoadBasisChangeMode,
+  type LoadBasisSnapshot,
   type RelabelCounts,
   type RelabelLabelResolver,
   type RelabelRowSnapshot,
   type RepositoryResult,
+  type SetupLoadBasisSummary,
+  type TrackedLoadBasisResult,
   type TrackedRelabelResult,
 } from '../utils/supabase/repositories';
+import { SYSTEM_EXERCISES } from '../shared/exercises/data';
+import { isLoadBasisLocked } from './loadBasis';
 import { rowSetupLabel } from './setupPlan';
 import type {
   ID,
@@ -153,6 +160,67 @@ export class WorkoutService {
     rows: ReadonlyArray<RelabelRowSnapshot>,
   ): Promise<RepositoryResult<number>> {
     return workoutRepository.restoreSetupLabels(rows);
+  }
+
+  // ── LOAD BASIS (d22) — one setup's history re-read, with an exact undo ──
+
+  /** The LOAD BASIS section's pre-write read: the setup's per-side rows
+   * all time (rows, sessions, weighted sets, bodyweight sets). */
+  static async readSetupLoadBasis(
+    exerciseName: string,
+    label: string | null,
+  ): Promise<RepositoryResult<SetupLoadBasisSummary>> {
+    return workoutRepository.readSetupLoadBasis(
+      exerciseName,
+      label,
+      WorkoutService.rowLabelResolver(exerciseName),
+    );
+  }
+
+  /**
+   * Re-read a setup's whole history in the other basis (d22), with the
+   * exact undo snapshot in the report. A barbell (`isLoadBasisLocked`)
+   * has no per-side rows by law: the empty result comes back without
+   * a repository call. Otherwise the same write the repository makes,
+   * legacy rows resolved through the one pure `rowSetupLabel` mapper.
+   */
+  static async changeSetupLoadBasisTracked(
+    exerciseName: string,
+    setupLabel: string | null,
+    mode: LoadBasisChangeMode,
+  ): Promise<RepositoryResult<TrackedLoadBasisResult>> {
+    const target = exerciseName.trim().toLowerCase();
+    const catalog = SYSTEM_EXERCISES.find((e) => e.name.trim().toLowerCase() === target);
+    if (catalog && isLoadBasisLocked(catalog.modality ?? '')) {
+      return ok({
+        mode,
+        rows: 0,
+        sessions: 0,
+        sets: 0,
+        bodyweightSets: 0,
+        changedRows: [],
+        changedSets: [],
+        complete: true,
+        failed: [],
+      });
+    }
+    return workoutRepository.changeSetupLoadBasisTracked(
+      exerciseName,
+      setupLabel,
+      mode,
+      WorkoutService.rowLabelResolver(exerciseName),
+    );
+  }
+
+  /**
+   * Write every previous value back BY ID for the lifter's own rows
+   * and sets: the restore behind the LOAD BASIS result line's UNDO.
+   * Returns how many values were restored.
+   */
+  static async restoreSetupLoadBasis(
+    snapshot: LoadBasisSnapshot,
+  ): Promise<RepositoryResult<number>> {
+    return workoutRepository.restoreSetupLoadBasis(snapshot);
   }
 
   /** Recent sessions for the home dashboard (headers only). */

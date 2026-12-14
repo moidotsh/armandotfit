@@ -47,6 +47,7 @@ import type {
   ProgramSlotOverride,
 } from '../shared/types';
 import type { ProgramEdition, ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
+import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
 import {
@@ -61,6 +62,9 @@ import {
   resolveLiveSlots,
   relabelDraftSetupWithIds,
   restoreDraftSetupByIds,
+  rebaseDraftSetupLoadBasis,
+  restoreDraftSetupLoadBasis,
+  type DraftLoadBasisBlockSnapshot,
   type PlanSession,
 } from '../services';
 
@@ -291,6 +295,21 @@ interface WorkoutState {
   restoreDraftSetups: (
     localIds: ReadonlyArray<string>,
     label: string | null,
+  ) => string[];
+  /** LOAD BASIS (d22): blocks of one movement and label whose basis is
+   *  per-side take the new reading (`total` with the typed weights
+   *  kept, or the weights halved) so an open workout never saves the
+   *  misread basis back. Returns the exact snapshot of what moved so an
+   *  UNDO restores only those blocks and sets. */
+  rebaseDraftSetupLoadBasis: (
+    exerciseName: string,
+    setupLabel: string | null,
+    mode: LoadBasisChangeMode,
+  ) => DraftLoadBasisBlockSnapshot[];
+  /** Restore ONLY the draft blocks and sets named by `snapshot` to the
+   *  basis and weights they carried. Removed blocks are skipped. */
+  restoreDraftSetupLoadBasis: (
+    snapshot: ReadonlyArray<DraftLoadBasisBlockSnapshot>,
   ) => string[];
   /** Set the station's progression rating (single choice). */
   setDraftExerciseRating: (exerciseLocalId: string, rating: EffortRating) => void;
@@ -933,6 +952,31 @@ export const useWorkoutStore = create<WorkoutState>()(
           localIds,
           label,
         );
+        if (restoredLocalIds.length > 0 && next && next !== draft) {
+          set({ draft: next });
+        }
+        return restoredLocalIds;
+      },
+
+      rebaseDraftSetupLoadBasis: (exerciseName, setupLabel, mode) => {
+        const draft = get().draft;
+        if (!draft) return [];
+        const { draft: next, snapshot } = rebaseDraftSetupLoadBasis(
+          draft,
+          exerciseName,
+          setupLabel,
+          mode,
+        );
+        if (snapshot.length > 0 && next && next !== draft) {
+          set({ draft: next });
+        }
+        return snapshot;
+      },
+
+      restoreDraftSetupLoadBasis: (snapshot) => {
+        const draft = get().draft;
+        if (!draft || snapshot.length === 0) return [];
+        const { draft: next, restoredLocalIds } = restoreDraftSetupLoadBasis(draft, snapshot);
         if (restoredLocalIds.length > 0 && next && next !== draft) {
           set({ draft: next });
         }

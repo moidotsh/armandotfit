@@ -22,6 +22,7 @@ import {
   rowLoadBasis,
   rowSetupLabel,
   setupKey,
+  totalLoadKg,
   type LoadBasis,
   type PlanExerciseRow,
   type PlanReason,
@@ -2393,5 +2394,92 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
       expect(s.endsWith('(UP)'), `Bare (UP) in "${s}"`).toBe(false);
       expect(s.endsWith('(DOWN)'), `Bare (DOWN) in "${s}"`).toBe(false);
     }
+  });
+});
+
+// ── d22: the forward default — after the write, the next session opens
+// on the new reading by construction (the basis follows the setup's
+// most recent row; no stored preference exists to keep it per side).
+
+describe('d22 — after a load-basis change the next session opens on the new reading', () => {
+  const bss = (loadBasis: LoadBasis, weight: number): PlanExerciseRow => ({
+    exerciseName: 'Bulgarian Split Squat',
+    setupLabel: null,
+    loadBasis,
+    sets: [{ weight, reps: 10 }],
+  });
+  // The owner's history: 60 typed on a per-side station, read as 120.
+  const before: PlanSession[] = [
+    makeSession('2026-12-01T10:00:00Z', [bss('per-side', 27.2155)]),
+    makeSession('2026-12-03T10:00:00Z', [bss('per-side', 27.2155)]),
+  ];
+  const args = (sessions: ReadonlyArray<PlanSession>): Parameters<typeof resolveDefaultSetup>[0] => ({
+    sessions,
+    exerciseName: 'Bulgarian Split Squat',
+    catalogBasis: 'per-side',
+  });
+
+  it('before: the setup resolves per-side from its most recent row', () => {
+    const res = resolveDefaultSetup(args(before));
+    expect(res).toEqual({ label: null, loadBasis: 'per-side', source: 'recent' });
+    const [summary] = deriveSetupList(before, 'Bulgarian Split Squat');
+    expect(summary.basis).toBe('per-side');
+    expect(totalLoadKg(summary.lastWeightKg!, summary.basis)).toBeCloseTo(54.431);
+  });
+
+  it('after read-as-total (rows rewritten to total, typed numbers kept): the next session opens on total, 60 reading as 60', () => {
+    const after: PlanSession[] = before.map((session) => ({
+      ...session,
+      exercises: session.exercises.map((row) => ({ ...row, loadBasis: 'total' as const })),
+    }));
+    expect(resolveDefaultSetup(args(after))).toEqual({ label: null, loadBasis: 'total', source: 'recent' });
+    const [summary] = deriveSetupList(after, 'Bulgarian Split Squat');
+    expect(summary.basis).toBe('total');
+    expect(summary.lastWeightKg).toBe(27.2155);
+    expect(totalLoadKg(summary.lastWeightKg!, summary.basis)).toBeCloseTo(27.2155);
+    // The plan's today weight is the typed number, read as the total.
+    const plan = derivePlan({
+      sessions: after,
+      exerciseName: 'Bulgarian Split Squat',
+      setupLabel: null,
+      loadBasis: 'total',
+      originRange: [6, 8],
+      stepKg: 2.5,
+    });
+    expect(plan.today.weightKg).toBe(27.2155);
+  });
+
+  it('after halve-numbers (rows kept per-side, numbers halved): the next session opens per-side on 30, 60 total', () => {
+    const after: PlanSession[] = before.map((session) => ({
+      ...session,
+      exercises: session.exercises.map((row) => ({
+        ...row,
+        sets: row.sets.map((set) => ({ ...set, weight: Math.round(set.weight! * 50 + 1e-9) / 100 })),
+      })),
+    }));
+    expect(resolveDefaultSetup(args(after))).toEqual({ label: null, loadBasis: 'per-side', source: 'recent' });
+    const [summary] = deriveSetupList(after, 'Bulgarian Split Squat');
+    expect(summary.basis).toBe('per-side');
+    expect(summary.lastWeightKg).toBe(13.61);
+    expect(totalLoadKg(summary.lastWeightKg!, summary.basis)).toBeCloseTo(27.22);
+    const plan = derivePlan({
+      sessions: after,
+      exerciseName: 'Bulgarian Split Squat',
+      setupLabel: null,
+      loadBasis: 'per-side',
+      originRange: [6, 8],
+      stepKg: 2.5,
+    });
+    expect(plan.today.weightKg).toBe(13.61);
+  });
+
+  it('a pinned label never pins a basis: the basis still follows the setup\'s rows', () => {
+    const after: PlanSession[] = before.map((session) => ({
+      ...session,
+      exercises: session.exercises.map((row) => ({ ...row, loadBasis: 'total' as const })),
+    }));
+    expect(
+      resolveDefaultSetup({ ...args(after), pinnedLabel: null }),
+    ).toEqual({ label: null, loadBasis: 'total', source: 'pinned' });
   });
 });
