@@ -164,10 +164,10 @@ requires owner sign-off (`CLAUDE.md` invariant 4).
   `WEIGHT` its unit (`LB` or `KG`). The word `EARNED` is retired. A bare
   `UP`, `DOWN`, `+5`, or `-5` with no noun is banned. All station copy
   comes from `buildStationCopy` (`services/setupPlan.ts`): the Floor
-  prints `SETUP: <label>` (or `+ SETUP`),
-  `PLAN 300×10–12, REPS UP (WAS 8–10)`,
-  `LAST 300×10 (8–10), + LIGHT, 2D AGO`, and after a verdict
-  `NEXT TIME …`.
+  renders `Setup: <label> ›` (or `Add a setup ›`), side-by-side Last time
+  and Today columns in plain words (`300 × 10` with verdict and recency
+  or `No history yet`, beside `300 × 10–12` and the plain-word reason
+  such as `Reps climb from 10`), and after a verdict `Next time …`.
 - **Per-setup records, charts, and history depth:** records
   (`deriveSetupRecords`), personal bests (`derivePersonalBests`), the PR
   timeline (`derivePrTimeline`), the prior record (`derivePriorTopSets`),

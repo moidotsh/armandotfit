@@ -1,5 +1,11 @@
 # THE INTERVAL — the live figure owns the counter
 
+> **Superseded in part (2026-12-13) by `docs/design/DESIGN.md` (THE TIMETABLE).**
+> This thesis's visual system (its palette, its type ramp, the paper grain, the
+> ruled-row Floor) is replaced by that document. Its behavioural laws (the
+> two-state logger, ink as state, figures computed when read, budgets you can
+> count) still hold and are restated there as the design laws.
+
 > **REVISION 2026-12-12 — THE SETUP MODEL AMENDMENT (owner decision).**
 > Per-setup memory (`setup_label` ≤48 chars + `load_basis` `'total' |
 > 'per-side'`) replaces tags across every surface. The logger figure is
@@ -620,7 +626,8 @@
 > contract with the re-weight event, the rest instrument recomposed,
 > and the per-screen map with its budgets and measurement spec.
 > `constants/theme.ts`, `constants/interval.ts`, the MobilePremium
-> kit, and the routes build to THIS doc. It supersedes
+> kit, and the routes built to this doc until `docs/design/DESIGN.md`
+> (THE TIMETABLE) superseded it. It supersedes
 > `scoreboard-thesis.md` (retired with thanks — whatever survives
 > below survives on its own argument, not THE SCOREBOARD's
 > authority). The succession: logbook → signal → count → broadsheet

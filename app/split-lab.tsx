@@ -1,41 +1,43 @@
 // app/split-lab.tsx
 //
-// THE SPLIT LAB — the constraint suite surfaced as a dial
-// (services/splitGenerator.ts + shared/exercises/splitRules.ts), in
-// THE PROGRAM PAGE'S OWN GRAMMAR:
+// THE SPLIT LAB — THE TIMETABLE's constraint-driven program generator
+// (services/splitGenerator.ts + shared/exercises/splitRules.ts), built
+// in the Program page's own card and chapter grammar:
 //
-//   /split-lab                 THE OVERVIEW — one CARD per generator
-//                             program type, the six: Full Body
-//                             (one-a-day), HF Full Body (AM/PM),
-//                             Push/Pull/Leg, Upper/Lower, Bro Split,
-//                             Anything Goes. Each card previews THAT
-//                             type's generated board for the current
-//                             seed (sessions figure, side facts,
-//                             rotation strip, top-muscle share). Tap →
-//                             the days.
-//   /split-lab?program=…      THE DAYS — the generated rotation as
-//                             equal chapters of ruled lines (the
-//                             program days' own grammar), closed by
-//                             VS THE PROGRAM: the diverging ± share
-//                             delta against the authored program (the
-//                             full-body types compare against their own
-//                             shape; the other types against the
-//                             shape you run) and the laws' verdict.
-//                             The PENCIL opens Edit Mode — the board's
-//                             slots become editable exactly like the
-//                             authored previews (swap, remove, re-rx,
-//                             add), keyed to this program AND seed; VS
-//                             THE PROGRAM stays the generator's pure
-//                             verdict.
+//   /split-lab                 THE OVERVIEW (`split-lab-overview`) —
+//                              hero statement (40/700, wrapping) over
+//                              the seed fact line, followed by one card
+//                              per generator program type under a 2px
+//                              ink rule: 22/700 wrapping title with
+//                              "Live" in brandText when running and a
+//                              chevron, 40/700 tabular sessions figure
+//                              beside "sessions a week", wrapping
+//                              14/500 secondary-ink side facts, plain-
+//                              label day strip ("Day 1"), and 8px ink
+//                              balance bars with wrapping muscle names.
+//                              Closed by the Reroll plate. Tap → days.
+//   /split-lab?program=…       THE DAYS (`split-lab-days`) — "Rotation ·
+//                              Seed {n}", wrapping 40/700 title with
+//                              Edit Mode toggle, secondary-ink fact
+//                              line, and "Make live". Each day opens
+//                              with a 2px ink rule, "Day {n}" in the
+//                              label style beside the 22/700 wrapping
+//                              day title and lift count, Morning and
+//                              Evening labels for two-window shapes,
+//                              and 56px hairline-ruled rows (wrapping
+//                              name, right-aligned mobileFigure
+//                              prescription). Closed by Vs the program
+//                              (hairline-ruled diverging delta rows),
+//                              Restore to defaults, and Reroll.
 //
 // Reroll picks a new seed; the same seed rebuilds the same boards
-// (deterministic — the live program persists BY SEED, never as stored
-// rows). RUN THIS PROGRAM adopts the board you're reading as the live
+// (deterministic — the live program persists by seed, never as stored
+// rows). Make live adopts the board you're reading as the live
 // program — the preference store holds {program, seed, edition} and
 // every surface rebuilds it from that identity.
 
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { ChevronRight } from '@tamagui/lucide-icons-2';
 import { useLocalSearchParams } from 'expo-router';
 import { MobilePrimaryButton } from '../components/MobilePremium';
@@ -48,7 +50,6 @@ import {
   RemoveSlotGlyph,
   RestoreSlotGlyph,
   RxEditSheet,
-  SectionWhisper,
   SetupGlyph,
   SetupPinSheet,
   SwapGlyph,
@@ -71,20 +72,24 @@ import {
   nextAddedPosition,
   programOverridePrefix,
   deriveSetupList,
+  derivePlanMuscleShare,
   GENERATED_PROGRAM_LABELS,
 } from '../services';
 import type { LiveProgram } from '../shared/types';
-import { derivePlanMuscleShare } from '../services';
-import { INTERVAL, ROW_GAP, PAGE_GUTTER, PRESS_DIP, theme } from '../constants';
+import { INTERVAL, PAGE_GUTTER, PRESS_DIP, theme } from '../constants';
 import { joinFacts } from '../utils';
-import { MUSCLE_DISPLAY_NAMES, type ProgramType } from '../shared/exercises';
-import type { ResolvedSlot } from '../shared/exercises';
+import {
+  MUSCLE_DISPLAY_NAMES,
+  type MuscleSlug,
+  type ProgramType,
+  type ResolvedSlot,
+} from '../shared/exercises';
 
 /** The card list — the generator program types, in the owner's order.
  *  Titles are GENERATED_PROGRAM_LABELS (services — one truth). */
 const PROGRAM_CARDS: ReadonlyArray<{
   program: ProgramType;
-  /** The days view's statement (short — it prints at 36). */
+  /** The days view's statement. */
   short: string;
   /** Sessions per day (only HF Full Body trains twice). */
   sessionsPerDay: 1 | 2;
@@ -100,12 +105,13 @@ const PROGRAM_CARDS: ReadonlyArray<{
 
 const CARD_BY_PROGRAM = new Map(PROGRAM_CARDS.map((c) => [c.program, c]));
 
-/** The diverging bars' half-width, in glyphs (the leader fills it). */
-const DELTA_BAR_HALF = 8;
-
 function rxLabel(sets: [number, number], reps: [number, number]): string {
   const s = sets[1] > 0 ? sets[1] : sets[0];
-  return `${s}×${reps[0]}–${reps[1]}`;
+  return `${s} × ${reps[0]}–${reps[1]}`;
+}
+
+function dayStripLabel(days: ReadonlyArray<{ day: number }>, windowCount: number): string {
+  return joinFacts(days.map((d) => `Day ${d.day} ${'\u2588'.repeat(windowCount)}`));
 }
 
 const newSeed = (): number => 1000 + Math.floor(Math.random() * 9000);
@@ -148,7 +154,7 @@ export default function SplitLabScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedParam]);
 
-  // All six boards are pure functions of the seed — the overview
+  // All boards are pure functions of the seed — the overview
   // previews them; the days view reads one.
   const boards = useMemo(() => {
     const map = {} as Record<ProgramType, ReturnType<typeof generateProgram>>;
@@ -158,9 +164,48 @@ export default function SplitLabScreen() {
     return map;
   }, [seed]);
 
+  /** Muscle share rows — wrapping muscle name in mobileMeta, 8px ink
+   * bar scaled to the leading muscle, right-aligned percentage. */
+  const renderShareRows = (
+    rows: ReadonlyArray<{ muscle: MuscleSlug; share: number }>,
+    lead: number,
+  ) =>
+    rows.map((row) => {
+      const pct = Math.max(4, Math.round((row.share / (lead || 1)) * 100));
+      return (
+        <View key={row.muscle} style={styles.shareRow}>
+          <Text style={[styles.shareLabel, { color: colors.textSecondary }]}>
+            {MUSCLE_DISPLAY_NAMES[row.muscle]}
+          </Text>
+          <View
+            style={[
+              styles.shareBarTrack,
+              { backgroundColor: colors.mobilePremium.railTrack },
+            ]}
+          >
+            <View
+              style={[
+                styles.shareBarFill,
+                {
+                  backgroundColor: colors.text,
+                  width: `${pct}%`,
+                },
+              ]}
+            />
+          </View>
+          <Text
+            style={[styles.sharePct, { color: colors.textMuted }]}
+            numberOfLines={1}
+          >
+            {`${row.share}%`}
+          </Text>
+        </View>
+      );
+    });
+
   const rerollVerb = (
     <MobilePrimaryButton onPress={() => setSeed(newSeed())} testID="split-lab-reroll">
-      REROLL THE SEED
+      Reroll
     </MobilePrimaryButton>
   );
 
@@ -173,18 +218,16 @@ export default function SplitLabScreen() {
         testID="split-lab-overview"
         contentContainerStyle={styles.bodyContent}
       >
-        <Text style={[styles.pageWhisper, { color: colors.textMuted }]}>THE SPLIT LAB</Text>
-        <Text style={[styles.statement, { color: colors.text }]} numberOfLines={2}>
+        <Text style={[styles.pageWhisper, { color: colors.textMuted }]}>Split Lab</Text>
+        <Text style={[styles.statement, { color: colors.text }]}>
           Alternatives, by construction.
         </Text>
-        <Text style={[styles.fact, { color: colors.textMuted }]} numberOfLines={1}>
-          {joinFacts([`seed ${seed}`, 'reroll until it fits — then make it live'])}
+        <Text style={[styles.dayFact, { color: colors.textSecondary }]}>
+          {joinFacts([`Seed ${seed}`, 'Reroll until it fits, then make it live'])}
         </Text>
 
         {PROGRAM_CARDS.map(({ program: which, sessionsPerDay }, i) => {
           const board = boards[which];
-          // The board that IS the live program wears the red word and
-          // the full-ink rule (the program page's card hierarchy).
           const isLive =
             liveProgram.kind === 'generated' &&
             liveProgram.program === which &&
@@ -193,9 +236,7 @@ export default function SplitLabScreen() {
           const sessions = board.days.length * sessionsPerDay;
           const rows = derivePlanMuscleShare(slots, 4);
           const lead = rows[0]?.share ?? 1;
-          const strip = board.days
-            .map((d) => `D${d.day} ${'\u2588'.repeat(sessionsPerDay)}`)
-            .join(' \u2009·\u2009 ');
+          const strip = dayStripLabel(board.days, sessionsPerDay);
           return (
             <Pressable
               key={which}
@@ -204,57 +245,42 @@ export default function SplitLabScreen() {
               accessibilityLabel={`${GENERATED_PROGRAM_LABELS[which]} generated program — ${slots.length} lifts, ${sessions} sessions a week. View the days`}
               style={({ pressed }) => [
                 styles.card,
-                {
-                  borderTopWidth: isLive ? 2 : 1,
-                  borderTopColor: isLive ? colors.text : colors.mobilePremium.hairlineBorder,
-                },
-                i > 0 ? styles.cardNotFirst : null,
+                { borderTopColor: colors.text },
+                i === 0 ? styles.cardFirst : styles.cardNotFirst,
                 pressed ? { opacity: PRESS_DIP } : null,
               ]}
               testID={`split-lab-card-${which}`}
             >
               <View style={styles.cardHead}>
-                <Text
-                  style={[styles.cardTitle, { color: isLive ? colors.text : colors.textSecondary }]}
-                  numberOfLines={1}
-                >
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
                   {GENERATED_PROGRAM_LABELS[which]}
                 </Text>
                 {isLive ? (
-                  <Text style={[styles.liveWord, { color: colors.brandText }]}>LIVE</Text>
+                  <Text style={[styles.liveWord, { color: colors.brandText }]}>Live</Text>
                 ) : null}
-                <ChevronRight size={20} color={isLive ? colors.text : colors.textSecondary} />
+                <ChevronRight size={20} color={colors.textMuted} />
               </View>
               <View style={styles.cardFigureRow}>
                 <Text
                   style={[styles.cardBigFigure, { color: colors.text }]}
                   accessibilityLabel={`${sessions} sessions per week`}
+                  numberOfLines={1}
                 >
                   {String(sessions)}
                 </Text>
-                <Text style={[styles.cardBigUnit, { color: colors.textSecondary }]}>SESSIONS/WK</Text>
-                <Text style={[styles.cardSideFacts, { color: colors.textSecondary }]} numberOfLines={1}>
+                <Text style={[styles.cardBigUnit, { color: colors.textSecondary }]}>
+                  sessions a week
+                </Text>
+                <Text style={[styles.cardSideFacts, { color: colors.textSecondary }]}>
                   {joinFacts([`${board.days.length} days`, `${slots.length} lifts`])}
                 </Text>
               </View>
-              <Text style={[styles.cardStrip, { color: colors.textSecondary }]} numberOfLines={1}>
+              <Text style={[styles.cardStrip, { color: colors.textSecondary }]}>
                 {strip}
               </Text>
               {rows.length > 0 ? (
                 <View style={styles.cardShare}>
-                  {rows.map((row) => (
-                    <View key={row.muscle} style={styles.cardShareRow}>
-                      <Text style={[styles.cardShareLabel, { color: colors.textSecondary }]} numberOfLines={1}>
-                        {MUSCLE_DISPLAY_NAMES[row.muscle].toUpperCase()}
-                      </Text>
-                      <Text style={[styles.cardShareBar, { color: colors.text }]}>
-                        {'\u2588'.repeat(Math.max(1, Math.round((row.share / lead) * 10)))}
-                      </Text>
-                      <Text style={[styles.cardSharePct, { color: colors.textMuted }]}>
-                        {`${row.share}%`}
-                      </Text>
-                    </View>
-                  ))}
+                  {renderShareRows(rows, lead)}
                 </View>
               ) : null}
             </Pressable>
@@ -290,7 +316,7 @@ export default function SplitLabScreen() {
   const passing = board.rules.filter((r) => r.ok).length;
 
   // ── THE EDIT HELPERS — the program days' own slot grammar, keyed to
-  // this board's identity (program AND seed). VS THE PROGRAM below
+  // this board's identity (program AND seed). Vs the program below
   // stays the generator's pure verdict; only the day list and the
   // figures read the edited board.
   const openBench = (
@@ -326,7 +352,7 @@ export default function SplitLabScreen() {
     const isEdited = key in overrides;
     const rx = rxLabel(slot.sets, slot.reps);
     return (
-      <View key={key} style={styles.slotRow}>
+      <View key={key} style={[styles.slotRow, { borderBottomColor: colors.border }]}>
         <Pressable
           onPress={() => navigateToExerciseDetail(slot.exercise)}
           accessibilityRole="button"
@@ -334,35 +360,33 @@ export default function SplitLabScreen() {
           style={({ pressed }) => [styles.slotNameHold, pressed ? { opacity: PRESS_DIP } : null]}
           testID={`split-lab-slot-${slot.exercise}`}
         >
-          <Text style={[styles.slotName, { color: colors.text }]} numberOfLines={1}>
+          <Text style={[styles.slotName, { color: colors.text }]}>
             {name}
           </Text>
           {slot.setupLabel ? (
-            <Text style={[styles.slotTags, { color: colors.textMuted }]} numberOfLines={1}>
+            <Text style={[styles.slotTags, { color: colors.textSecondary }]}>
               {slot.setupLabel}
             </Text>
           ) : null}
         </Pressable>
         {editing ? (
-          <SwapGlyph onPress={() => openBench('swap', window, slot, day)} label={name} />
-        ) : null}
-        {editing ? (
-          <SetupGlyph
-            onPress={() => openBench('setup', window, slot, day)}
-            label={name}
-            active={overrides[key]?.setupLabel !== undefined}
-            testID={`split-lab-slot-setup-${key}`}
-          />
-        ) : null}
-        {editing ? (
-          <RemoveSlotGlyph
-            name={name}
-            onRemove={() => {
-              setOverride(key, { removed: true });
-              showToast('success', `${name} removed`);
-            }}
-            testID={`split-lab-slot-remove-${key}`}
-          />
+          <View style={styles.slotControls}>
+            <SwapGlyph onPress={() => openBench('swap', window, slot, day)} label={name} />
+            <SetupGlyph
+              onPress={() => openBench('setup', window, slot, day)}
+              label={name}
+              active={overrides[key]?.setupLabel !== undefined}
+              testID={`split-lab-slot-setup-${key}`}
+            />
+            <RemoveSlotGlyph
+              name={name}
+              onRemove={() => {
+                setOverride(key, { removed: true });
+                showToast('success', `${name} removed`);
+              }}
+              testID={`split-lab-slot-remove-${key}`}
+            />
+          </View>
         ) : null}
         {editing ? (
           <Pressable
@@ -372,12 +396,18 @@ export default function SplitLabScreen() {
             style={({ pressed }) => [styles.slotRxHold, pressed ? { opacity: PRESS_DIP } : null]}
             testID={`split-lab-slot-rx-${key}`}
           >
-            <Text style={[styles.slotRx, { color: isEdited ? colors.brandText : colors.text }]}>
+            <Text
+              style={[styles.slotRx, { color: isEdited ? colors.brandText : colors.text }]}
+              numberOfLines={1}
+            >
               {rx}
             </Text>
           </Pressable>
         ) : (
-          <Text style={[styles.slotRx, { color: isEdited ? colors.brandText : colors.text }]}>
+          <Text
+            style={[styles.slotRx, { color: isEdited ? colors.brandText : colors.text }]}
+            numberOfLines={1}
+          >
             {rx}
           </Text>
         )}
@@ -386,26 +416,30 @@ export default function SplitLabScreen() {
   };
 
   const ghostRow = (key: string, name: string) => (
-    <View key={`ghost:${key}`} style={styles.slotRow}>
+    <View key={`ghost:${key}`} style={[styles.slotRow, { borderBottomColor: colors.border }]}>
       <View style={styles.slotNameHold}>
-        <Text style={[styles.slotName, styles.slotGhost, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text style={[styles.slotName, styles.slotGhost, { color: colors.textMuted }]}>
           {name}
         </Text>
       </View>
-      <RestoreSlotGlyph
-        name={name}
-        onRestore={() => {
-          clearOverride(key);
-          showToast('success', `${name} — back in`);
-        }}
-        testID={`split-lab-slot-restore-${key}`}
-      />
-      <Text style={[styles.slotRx, { color: colors.textMuted }]}>{'\u2014'}</Text>
+      <View style={styles.slotControls}>
+        <RestoreSlotGlyph
+          name={name}
+          onRestore={() => {
+            clearOverride(key);
+            showToast('success', `${name} — back in`);
+          }}
+          testID={`split-lab-slot-restore-${key}`}
+        />
+      </View>
+      <Text style={[styles.slotRx, { color: colors.textMuted }]} numberOfLines={1}>
+        {'\u2014'}
+      </Text>
     </View>
   );
 
   /** One window's rows: ghosts (edit mode only), the resolved slots,
-   * and — in edit mode — the + ADD EXERCISE line. */
+   * and — in edit mode — the + Add exercise line. */
   const windowRows = (day: number, window: 'am' | 'pm') => {
     const rows: React.ReactNode[] = [];
     if (editing) {
@@ -426,7 +460,7 @@ export default function SplitLabScreen() {
         <AddExerciseRow
           key={`add:${day}:${window}`}
           onPress={() => setAddFor({ day, window })}
-          testID={`split-lab-slot-add`}
+          testID="split-lab-slot-add"
         />,
       );
     }
@@ -444,7 +478,7 @@ export default function SplitLabScreen() {
       ),
     0,
   );
-  // The program-scoped RESTORE TO DEFAULTS verb (seed-distinct prefix).
+  // The program-scoped Restore to defaults verb (seed-distinct prefix).
   const restoreKeys = Object.keys(overrides).filter((k) =>
     k.startsWith(programOverridePrefix(boardIdentity)),
   );
@@ -456,16 +490,16 @@ export default function SplitLabScreen() {
       testID="split-lab-days"
       contentContainerStyle={styles.bodyContent}
     >
-      <View style={styles.headBlock}>
+      <View style={styles.dayFirst}>
         <Text style={[styles.pageWhisper, { color: colors.textMuted }]}>
-          {joinFacts(['THE ROTATION', `SEED ${seed}`])}
+          {joinFacts(['Rotation', `Seed ${seed}`])}
         </Text>
         <View style={styles.statementRow}>
-          <Text style={[styles.statement, { color: colors.text }]} numberOfLines={1}>
+          <Text style={[styles.statement, styles.statementFlex, { color: colors.text }]}>
             {card.short}
           </Text>
           {isLive ? (
-            <Text style={[styles.liveWord, { color: colors.brandText }]}>LIVE</Text>
+            <Text style={[styles.liveWord, { color: colors.brandText }]}>Live</Text>
           ) : null}
           <View style={styles.headTools}>
             <EditToggleGlyph
@@ -475,43 +509,48 @@ export default function SplitLabScreen() {
             />
           </View>
         </View>
-        <Text style={[styles.fact, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text style={[styles.dayFact, { color: colors.textSecondary }]}>
           {joinFacts([
             `${board.days.length} days`,
             `${resolvedLifts} lifts`,
-            `${board.days.length * card.sessionsPerDay} sessions/week`,
+            `${board.days.length * card.sessionsPerDay} sessions a week`,
             'generated',
           ])}
         </Text>
         {!isLive ? (
-          <MobilePrimaryButton
-            onPress={() => {
-              setLiveProgram(boardIdentity);
-              showToast('success', `${card.short} is live`);
-            }}
-            testID="split-lab-make-live"
-          >
-            RUN THIS PROGRAM
-          </MobilePrimaryButton>
+          <View style={styles.makeLiveHold}>
+            <MobilePrimaryButton
+              onPress={() => {
+                setLiveProgram(boardIdentity);
+                showToast('success', `${card.short} is live`);
+              }}
+              testID="split-lab-make-live"
+            >
+              Make live
+            </MobilePrimaryButton>
+          </View>
         ) : null}
       </View>
 
-      {/* THE DAYS — equal chapters of ruled lines; every slot taps
-          through to its spec sheet. The pencil opens Edit Mode; the
-          edits key to this program AND seed. */}
-      {board.days.map((day, di) => (
+      {/* Every day a chapter under a 2px ink rule: Day {n} in label
+          style + 22/700 wrapping title + lift count, followed by
+          Morning and Evening tables (or a single unlabelled table). */}
+      {board.days.map((day) => (
         <View
           key={day.day}
-          style={[
-            di === 0 ? styles.dayFirst : styles.daySeparated,
-            di > 0 ? { borderTopColor: colors.mobilePremium.hairlineBorder } : null,
-          ]}
+          style={[styles.dayChapter, { borderTopColor: colors.text }]}
         >
           <View style={styles.dayHeadRow}>
-            <Text style={[styles.dayTitle, { color: colors.text }]} numberOfLines={1}>
+            <Text style={[styles.dayChapterLabel, { color: colors.textMuted }]}>
+              {`Day ${day.day}`}
+            </Text>
+            <Text style={[styles.dayTitle, { color: colors.text }]}>
               {day.title}
             </Text>
-            <Text style={[styles.dayHeadFigure, { color: colors.textMuted }]}>
+            <Text
+              style={[styles.dayHeadFigure, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
               {`${labWindows.reduce(
                 (m, w) =>
                   m + resolveLiveSlots(boardIdentity, day.day, w, overrides, board.edition).length,
@@ -519,11 +558,17 @@ export default function SplitLabScreen() {
               )} lifts`}
             </Text>
           </View>
-          {labWindows.map((window) => (
+          {labWindows.map((window, wi) => (
             <View key={window} style={styles.windowBlock}>
               {isTwoADay ? (
-                <Text style={[styles.windowLabel, { color: colors.textMuted }]}>
-                  {window.toUpperCase()}
+                <Text
+                  style={[
+                    styles.windowLabel,
+                    wi > 0 ? styles.windowLabelNotFirst : null,
+                    { color: colors.textMuted },
+                  ]}
+                >
+                  {window === 'am' ? 'Morning' : 'Evening'}
                 </Text>
               ) : null}
               {windowRows(day.day, window)}
@@ -532,44 +577,52 @@ export default function SplitLabScreen() {
         </View>
       ))}
 
-      {/* VS THE PROGRAM — the page's 2px-rule closer. The diverging
-          bars: left of the axis the generated program works the muscle
-          LESS than the authored one, right more; the figure carries
-          the signed points. */}
+      {/* VS THE PROGRAM — 2px-rule closer with hairline-ruled diverging
+          delta rows: left of the axis works the muscle less than the
+          authored program, right more; the figure carries signed points. */}
       <View style={[styles.deltaBlock, { borderTopColor: colors.text }]} testID="split-lab-delta">
-        <SectionWhisper rule={false}>VS THE PROGRAM</SectionWhisper>
-        <Text style={[styles.deltaFact, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text style={[styles.shareHeading, { color: colors.textMuted }]}>Vs the program</Text>
+        <Text style={[styles.deltaFact, { color: colors.textSecondary }]}>
           {joinFacts([
-            'share of weekly set volume',
+            'Share of weekly set volume',
             board.ok
               ? `${passing}/${board.rules.length} laws pass`
               : `${board.rules.length - passing} law${board.rules.length - passing === 1 ? '' : 's'} fail`,
           ])}
         </Text>
         {deltaRows.map((row) => {
-          const len =
-            maxAbsDelta === 0
+          const pct =
+            maxAbsDelta === 0 || row.delta === 0
               ? 0
-              : Math.round((Math.abs(row.delta) / maxAbsDelta) * DELTA_BAR_HALF);
+              : Math.max(4, Math.round((Math.abs(row.delta) / maxAbsDelta) * 100));
           return (
-            <View key={row.muscle} style={styles.deltaRow}>
-              <Text style={[styles.deltaLabel, { color: colors.textSecondary }]} numberOfLines={1}>
-                {MUSCLE_DISPLAY_NAMES[row.muscle as keyof typeof MUSCLE_DISPLAY_NAMES]?.toUpperCase() ?? row.muscle}
+            <View
+              key={row.muscle}
+              style={[styles.deltaRow, { borderBottomColor: colors.border }]}
+            >
+              <Text style={[styles.shareLabel, { color: colors.textSecondary }]}>
+                {MUSCLE_DISPLAY_NAMES[row.muscle as MuscleSlug] ?? row.muscle}
               </Text>
               <View style={styles.deltaBarZone}>
                 <View style={styles.deltaNeg}>
                   {row.delta < 0 ? (
-                    <Text style={[styles.deltaBar, { color: colors.textMuted }]}>
-                      {'\u2588'.repeat(len)}
-                    </Text>
+                    <View
+                      style={[
+                        styles.deltaBarFill,
+                        { backgroundColor: colors.textMuted, width: `${pct}%` },
+                      ]}
+                    />
                   ) : null}
                 </View>
-                <View style={[styles.deltaAxis, { backgroundColor: colors.mobilePremium.hairlineBorder }]} />
+                <View style={[styles.deltaAxis, { backgroundColor: colors.border }]} />
                 <View style={styles.deltaPos}>
                   {row.delta > 0 ? (
-                    <Text style={[styles.deltaBar, { color: colors.text }]}>
-                      {'\u2588'.repeat(len)}
-                    </Text>
+                    <View
+                      style={[
+                        styles.deltaBarFill,
+                        { backgroundColor: colors.text, width: `${pct}%` },
+                      ]}
+                    />
                   ) : null}
                 </View>
               </View>
@@ -578,6 +631,7 @@ export default function SplitLabScreen() {
                   styles.deltaFigure,
                   { color: row.delta === 0 ? colors.textMuted : colors.text },
                 ]}
+                numberOfLines={1}
               >
                 {row.delta === 0 ? '0' : `${row.delta > 0 ? '+' : '−'}${Math.abs(row.delta).toFixed(1)}`}
               </Text>
@@ -587,17 +641,19 @@ export default function SplitLabScreen() {
       </View>
 
       {restoreKeys.length > 0 ? (
-        <MobilePrimaryButton
-          variant="ghost"
-          onPress={() => {
-            restoreKeys.forEach(clearOverride);
-            setEditing(false);
-            showToast('success', `${card.short} · seed ${seed} — back to the generated board`);
-          }}
-          testID="split-lab-restore-defaults"
-        >
-          {`Restore to defaults (${restoreKeys.length})`}
-        </MobilePrimaryButton>
+        <View style={styles.restoreHold}>
+          <MobilePrimaryButton
+            variant="ghost"
+            onPress={() => {
+              restoreKeys.forEach(clearOverride);
+              setEditing(false);
+              showToast('success', `${card.short} · seed ${seed} — back to the generated board`);
+            }}
+            testID="split-lab-restore-defaults"
+          >
+            {`Restore to defaults (${restoreKeys.length})`}
+          </MobilePrimaryButton>
+        </View>
       ) : null}
 
       {/* The edit sheets — the same bench the program days open; the
@@ -713,40 +769,58 @@ export default function SplitLabScreen() {
 }
 
 const styles = StyleSheet.create({
-  bodyContent: { paddingHorizontal: PAGE_GUTTER, paddingTop: 4, paddingBottom: 80 },
+  bodyContent: {
+    paddingHorizontal: PAGE_GUTTER,
+    paddingTop: 4,
+    paddingBottom: 80,
+  },
+  dayFirst: {
+    ...INTERVAL.blockFirst,
+  },
+  dayChapter: {
+    ...INTERVAL.block,
+    borderTopWidth: 2,
+    paddingTop: 12,
+  },
   pageWhisper: {
-    ...INTERVAL.whisper,
+    ...theme.typography.mobileEyebrow,
     marginBottom: 6,
   },
   statement: {
-    ...INTERVAL.statement,
-  },
-  fact: {
-    ...INTERVAL.fact,
-    marginBottom: 8,
-  },
-  headBlock: {
-    ...INTERVAL.blockFirst,
+    ...theme.typography.mobileHero,
+    textWrap: 'balance',
+  } as unknown as TextStyle,
+  statementFlex: {
+    flex: 1,
+    minWidth: 0,
   },
   statementRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: 10,
   },
-  liveWord: {
-    ...theme.typography.mobileEyebrow,
+  dayFact: {
+    ...theme.typography.mobileBody,
+    marginTop: 8,
   },
-  // ── THE CARDS (the program overview's card grammar — equal
-  // previews, hairline rules; the live/non-live hierarchy belongs to
-  // the program page, not the lab).
-  card: {
-    borderTopWidth: 1,
-    paddingTop: 12,
-    paddingBottom: 8,
+  makeLiveHold: {
     marginTop: 16,
   },
-  cardNotFirst: {
+  restoreHold: {
     marginTop: 20,
+  },
+  // ── CARDS — Program page grammar: 2px ink top rule, wrapping 22/700
+  // title, 40/700 figure, plain-label strip and 8px ink balance bars.
+  card: {
+    borderTopWidth: 2,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  cardFirst: {
+    marginTop: 20,
+  },
+  cardNotFirst: {
+    marginTop: 24,
   },
   cardHead: {
     flexDirection: 'row',
@@ -754,149 +828,173 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cardTitle: {
-    ...theme.typography.mobileItemTitle,
-    fontWeight: '700',
+    ...theme.typography.mobileSubtitle,
     flex: 1,
+    minWidth: 0,
+  },
+  liveWord: {
+    ...theme.typography.mobileEyebrow,
+    flexShrink: 0,
   },
   cardFigureRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'baseline',
     gap: 8,
     marginTop: 10,
   },
   cardBigFigure: {
-    ...INTERVAL.demotedFigure,
+    ...theme.typography.mobileHero,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
   },
   cardBigUnit: {
-    ...theme.typography.mobileEyebrow,
+    ...theme.typography.mobileMeta,
+    flexShrink: 0,
   },
   cardSideFacts: {
-    ...theme.typography.mobileLedger,
+    ...theme.typography.mobileMeta,
     marginLeft: 'auto',
+    textAlign: 'right',
     flexShrink: 1,
   },
   cardStrip: {
-    ...theme.typography.mobileLedger,
-    letterSpacing: 0,
-    marginTop: 6,
+    ...theme.typography.mobileMeta,
+    marginTop: 8,
   },
   cardShare: {
-    marginTop: 10,
+    marginTop: 12,
+    gap: 6,
   },
-  cardShareRow: {
+  // ── SHARE ROWS (overview cards + delta labels) ──────────────────────
+  shareHeading: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  shareRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 18,
+    gap: 10,
+    minHeight: 24,
+    paddingVertical: 2,
   },
-  cardShareLabel: {
-    ...theme.typography.mobileEyebrow,
-    width: 84,
+  shareLabel: {
+    ...theme.typography.mobileMeta,
+    width: 112,
     flexShrink: 0,
   },
-  cardShareBar: {
-    ...theme.typography.mobileLedger,
-    letterSpacing: 0,
-    color: undefined,
+  shareBarTrack: {
+    flex: 1,
+    height: 8,
   },
-  cardSharePct: {
-    ...theme.typography.mobileLedger,
-    marginLeft: 'auto',
-    fontVariant: ['tabular-nums'],
+  shareBarFill: {
+    height: 8,
   },
-  // ── THE DAYS (the program days view's chapter grammar).
-  dayFirst: {
-    ...INTERVAL.block,
+  sharePct: {
+    ...theme.typography.mobileMeta,
+    minWidth: 36,
+    textAlign: 'right',
+    flexShrink: 0,
   },
-  daySeparated: {
-    ...INTERVAL.block,
-    borderTopWidth: 1,
-    borderTopColor: undefined,
-    paddingTop: 12,
-  },
+  // ── DAY CHAPTERS — Day {n} + 22/700 title + lift count, Morning &
+  // Evening tables with 56px hairline-ruled rows.
   dayHeadRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
+    marginBottom: 8,
+  },
+  dayChapterLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    flexShrink: 0,
   },
   dayTitle: {
-    ...theme.typography.mobileTitle,
+    ...theme.typography.mobileSubtitle,
+    flex: 1,
+    minWidth: 0,
   },
   dayHeadFigure: {
     ...theme.typography.mobileFigure,
-    fontVariant: ['tabular-nums'],
     flexShrink: 0,
   },
   windowBlock: {
-    marginTop: ROW_GAP / 2,
+    marginTop: 4,
   },
   windowLabel: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
     marginTop: 8,
     marginBottom: 4,
   },
+  windowLabelNotFirst: {
+    marginTop: 16,
+  },
+  // ── SLOT ROWS — 56px tall, hairline bottom, wrapping name, 44×44
+  // edit controls before the right-aligned mobileFigure prescription.
   slotRow: {
-    minHeight: 48,
+    minHeight: 56,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
   slotNameHold: {
     flex: 1,
-    minHeight: 48,
+    minWidth: 0,
+    minHeight: 44,
     justifyContent: 'center',
   },
   slotName: {
     ...theme.typography.mobileItemTitle,
   },
-  // The pencil's berth in the statement row (the head's tools sit
-  // right, clear of the LIVE word).
+  slotTags: {
+    ...theme.typography.mobileMeta,
+    marginTop: 2,
+  },
+  slotControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
   headTools: {
     marginLeft: 'auto',
+    flexShrink: 0,
   },
-  // A removed slot's ghost — struck through, muted (edit mode only).
   slotGhost: {
     textDecorationLine: 'line-through',
   },
-  // The rx figure as a button (edit mode) — the plain rx's metrics so
-  // the row doesn't shift when the pencil turns.
   slotRxHold: {
-    minWidth: 88,
+    minHeight: 44,
+    minWidth: 44,
+    justifyContent: 'center',
     alignItems: 'flex-end',
-  },
-  slotTags: {
-    ...theme.typography.mobileLedger,
-    letterSpacing: 0,
-    marginTop: 2,
+    flexShrink: 0,
   },
   slotRx: {
     ...theme.typography.mobileFigure,
-    fontWeight: '600',
-    minWidth: 88,
     textAlign: 'right',
+    flexShrink: 0,
   },
-  // ── VS THE PROGRAM — the diverging delta closer (the page's one
-  // 2px rule; the axis hairline inside each row is the bars' zero).
+  // ── VS THE PROGRAM — 2px-rule closer with hairline-ruled delta rows ─
   deltaBlock: {
-    marginTop: 36,
+    marginTop: 32,
     borderTopWidth: 2,
-    paddingTop: 10,
+    paddingTop: 12,
   },
   deltaFact: {
-    ...INTERVAL.fact,
+    ...theme.typography.mobileMeta,
     marginBottom: 8,
   },
   deltaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 20,
-  },
-  deltaLabel: {
-    ...theme.typography.mobileEyebrow,
-    width: 92,
-    flexShrink: 0,
+    gap: 10,
+    minHeight: 40,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
   },
   deltaBarZone: {
     flex: 1,
@@ -914,18 +1012,15 @@ const styles = StyleSheet.create({
   },
   deltaAxis: {
     width: 1,
-    height: 14,
+    height: 16,
     marginHorizontal: 4,
   },
-  deltaBar: {
-    ...theme.typography.mobileLedger,
-    letterSpacing: 0,
-    color: undefined,
+  deltaBarFill: {
+    height: 8,
   },
   deltaFigure: {
     ...theme.typography.mobileFigure,
-    fontVariant: ['tabular-nums'],
-    minWidth: 44,
+    minWidth: 48,
     textAlign: 'right',
     flexShrink: 0,
   },

@@ -24,8 +24,8 @@
    lives in a per-setup label (≤48 chars) and load basis (`total` or
    `per-side`), with one plan derivation (`derivePlan`) and rename/merge
    in Settings as the sole relabel carve-out.
-6. **Stack-from-home + the ticker** — no tab bar; the live session
-   stays one tap away on every Desk page.
+6. **Stack-from-home + the ticker** — the session stays one tap from
+   every Desk screen through the ticker, with no tab bar.
 
 ## The design method (the visionless law)
 7. **One statement per screen + countable budgets** — sizes, inks,

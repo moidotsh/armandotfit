@@ -1,0 +1,652 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T18:36:47Z",
+  "title": "Design System: armandotfit",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(97.0% 0.004 91.4)",
+        "tonalRamp": [
+          "#0C0B09",
+          "#252422",
+          "#40403D",
+          "#61605E",
+          "#848380",
+          "#A8A8A5",
+          "#CBCAC7",
+          "#EFEEEB"
+        ]
+      },
+      "tint": {
+        "role": "neutral",
+        "displayName": "Tint",
+        "canonical": "oklch(93.9% 0.007 97.4)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#252420",
+          "#41403C",
+          "#61605C",
+          "#84837F",
+          "#A9A8A3",
+          "#CBCBC6",
+          "#F0EEE9"
+        ]
+      },
+      "tint-2": {
+        "role": "neutral",
+        "displayName": "Tint 2",
+        "canonical": "oklch(90.6% 0.008 98.9)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#252420",
+          "#41403B",
+          "#61615B",
+          "#84837E",
+          "#A9A8A2",
+          "#CCCBC5",
+          "#F0EFE9"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(14.5% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#404040",
+          "#606060",
+          "#838383",
+          "#A8A8A8",
+          "#CACACA",
+          "#EEEEEE"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "oklch(40.8% 0.003 106.5)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#242422",
+          "#40403E",
+          "#60605E",
+          "#838381",
+          "#A8A8A5",
+          "#CBCBC8",
+          "#EFEFEC"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Ink 3",
+        "canonical": "oklch(50.8% 0.009 106.7)",
+        "tonalRamp": [
+          "#0C0B07",
+          "#24241F",
+          "#40403B",
+          "#61615B",
+          "#84847D",
+          "#A8A8A2",
+          "#CBCBC4",
+          "#EFEFE8"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(87.9% 0.007 97.4)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#252420",
+          "#41403C",
+          "#61605C",
+          "#84837F",
+          "#A9A8A3",
+          "#CCCBC6",
+          "#F0EFE9"
+        ]
+      },
+      "red": {
+        "role": "primary",
+        "displayName": "Red",
+        "canonical": "oklch(56.0% 0.211 29.2)",
+        "tonalRamp": [
+          "#200000",
+          "#4B0000",
+          "#7B0805",
+          "#B60604",
+          "#E6392C",
+          "#FE7A69",
+          "#FCB7AB",
+          "#FEE9E5"
+        ]
+      },
+      "on-red": {
+        "role": "neutral",
+        "displayName": "On red",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#404040",
+          "#606060",
+          "#838383",
+          "#A8A8A8",
+          "#CACACA",
+          "#EEEEEE"
+        ]
+      },
+      "on-ink": {
+        "role": "neutral",
+        "displayName": "On ink",
+        "canonical": "oklch(97.0% 0.004 91.4)",
+        "tonalRamp": [
+          "#0C0B09",
+          "#252422",
+          "#40403D",
+          "#61605E",
+          "#848380",
+          "#A8A8A5",
+          "#CBCAC7",
+          "#EFEEEB"
+        ]
+      },
+      "scrim": {
+        "role": "neutral",
+        "displayName": "Scrim",
+        "canonical": "rgba(10,10,10,0.30)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#404040",
+          "#606060",
+          "#838383",
+          "#A8A8A8",
+          "#CACACA",
+          "#EEEEEE"
+        ]
+      },
+      "density-1": {
+        "role": "neutral",
+        "displayName": "Density 1",
+        "canonical": "oklch(83.2% 0.008 98.9)",
+        "tonalRamp": [
+          "#0C0B07",
+          "#252420",
+          "#41403B",
+          "#61615B",
+          "#84837E",
+          "#A9A8A2",
+          "#CCCBC5",
+          "#F0EFE8"
+        ]
+      },
+      "density-2": {
+        "role": "neutral",
+        "displayName": "Density 2",
+        "canonical": "oklch(68.2% 0.007 97.4)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#252420",
+          "#41403B",
+          "#61605C",
+          "#84837E",
+          "#A9A8A3",
+          "#CCCBC5",
+          "#F0EFE9"
+        ]
+      },
+      "density-3": {
+        "role": "neutral",
+        "displayName": "Density 3",
+        "canonical": "oklch(47.8% 0.006 95.2)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#252421",
+          "#41403C",
+          "#61605C",
+          "#84837F",
+          "#A9A8A3",
+          "#CCCAC6",
+          "#F0EEEA"
+        ]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "Paper, dark theme",
+        "canonical": "oklch(15.4% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#404040",
+          "#606060",
+          "#838383",
+          "#A8A8A8",
+          "#CACACA",
+          "#EEEEEE"
+        ]
+      },
+      "tint-dark": {
+        "role": "neutral",
+        "displayName": "Tint, dark theme",
+        "canonical": "oklch(21.3% 0.002 106.6)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#242423",
+          "#40403F",
+          "#60605F",
+          "#838382",
+          "#A8A8A6",
+          "#CACAC9",
+          "#EEEEED"
+        ]
+      },
+      "tint-2-dark": {
+        "role": "neutral",
+        "displayName": "Tint 2, dark theme",
+        "canonical": "oklch(26.8% 0.002 106.5)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#242423",
+          "#40403F",
+          "#60605F",
+          "#838382",
+          "#A8A8A6",
+          "#CACAC9",
+          "#EEEEED"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink, dark theme",
+        "canonical": "oklch(95.8% 0.007 97.4)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#252420",
+          "#41403C",
+          "#61605C",
+          "#84837F",
+          "#A9A8A3",
+          "#CBCBC6",
+          "#EFEEEA"
+        ]
+      },
+      "ink-2-dark": {
+        "role": "neutral",
+        "displayName": "Ink 2, dark theme",
+        "canonical": "oklch(78.2% 0.008 98.9)",
+        "tonalRamp": [
+          "#0C0B07",
+          "#252420",
+          "#41403B",
+          "#61615B",
+          "#84837E",
+          "#A9A8A2",
+          "#CCCBC5",
+          "#F0EFE8"
+        ]
+      },
+      "ink-3-dark": {
+        "role": "neutral",
+        "displayName": "Ink 3, dark theme",
+        "canonical": "oklch(64.5% 0.009 106.6)",
+        "tonalRamp": [
+          "#0B0B07",
+          "#242420",
+          "#40403B",
+          "#61615B",
+          "#84847E",
+          "#A8A8A2",
+          "#CBCBC5",
+          "#EFEFE8"
+        ]
+      },
+      "hairline-dark": {
+        "role": "neutral",
+        "displayName": "Hairline, dark theme",
+        "canonical": "oklch(28.4% 0.004 106.6)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#242422",
+          "#40403E",
+          "#60605E",
+          "#838381",
+          "#A8A8A5",
+          "#CBCBC8",
+          "#EFEFEC"
+        ]
+      },
+      "red-dark": {
+        "role": "primary",
+        "displayName": "Red, dark theme",
+        "canonical": "oklch(65.4% 0.233 29.7)",
+        "tonalRamp": [
+          "#200000",
+          "#4B0200",
+          "#7D0100",
+          "#B41106",
+          "#EF2617",
+          "#FC7C69",
+          "#FEB6AA",
+          "#FFE9E5"
+        ]
+      },
+      "density-1-dark": {
+        "role": "neutral",
+        "displayName": "Density 1, dark theme",
+        "canonical": "oklch(25.6% 0.002 106.5)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#242423",
+          "#40403F",
+          "#60605F",
+          "#838382",
+          "#A8A8A6",
+          "#CACAC9",
+          "#EEEEED"
+        ]
+      },
+      "density-2-dark": {
+        "role": "neutral",
+        "displayName": "Density 2, dark theme",
+        "canonical": "oklch(35.5% 0.003 106.6)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#242422",
+          "#40403E",
+          "#60605E",
+          "#838381",
+          "#A8A8A5",
+          "#CBCBC8",
+          "#EFEFEC"
+        ]
+      },
+      "density-3-dark": {
+        "role": "neutral",
+        "displayName": "Density 3, dark theme",
+        "canonical": "oklch(56.5% 0.011 100.1)",
+        "tonalRamp": [
+          "#0C0B07",
+          "#25241E",
+          "#41403A",
+          "#62615A",
+          "#84837C",
+          "#A9A8A0",
+          "#CCCBC3",
+          "#F0EFE7"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The one live figure on a screen: the armed weight or reps, the rest clock."
+      },
+      "display-small": {
+        "displayName": "Display, small",
+        "purpose": "A count that leads a screen: sessions today, the streak."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "A screen's own heading."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The station name on the Floor and the title of a sheet."
+      },
+      "subhead": {
+        "displayName": "Subhead",
+        "purpose": "A row's figure pair and a section heading on a long page."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The default: list rows, sentences, plan lines."
+      },
+      "body-small": {
+        "displayName": "Body, small",
+        "purpose": "The line under a figure, table figures, notes."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "One to three words above a figure. Uppercase, 88 percent width."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Words inside a segment, a stepper value, a button in the band."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Words on the black plate. Uppercase, 92 percent width."
+      },
+      "text-button": {
+        "displayName": "Text button",
+        "purpose": "A secondary action in a chrome bar or a row. Uppercase, 90 percent width."
+      },
+      "field": {
+        "displayName": "Field",
+        "purpose": "Text typed into a rule field."
+      },
+      "tag": {
+        "displayName": "Tag",
+        "purpose": "The PR tag. Uppercase."
+      },
+      "cell-figure": {
+        "displayName": "Cell figure",
+        "purpose": "The weight in a timetable cell."
+      },
+      "display-compact": {
+        "displayName": "Display, compact",
+        "purpose": "The live figure on the small phone."
+      },
+      "clock-compact": {
+        "displayName": "Rest clock, compact",
+        "purpose": "The rest clock on the small phone."
+      },
+      "headline-compact": {
+        "displayName": "Headline, compact",
+        "purpose": "A screen's own heading on the small phone."
+      },
+      "title-compact": {
+        "displayName": "Title, compact",
+        "purpose": "The station or sheet title on the small phone."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "stamp",
+        "value": "opacity 0 to 1 over 0.22s ease-out",
+        "purpose": "The PR tag landing on a set cell. The only motion in the system."
+      },
+      {
+        "name": "pressed",
+        "value": "opacity 0.82 (plate), 0.6 to 0.7 (text, icon), no transition",
+        "purpose": "A control dims the moment it is pressed. Nothing else animates."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "390 x 844"
+      },
+      {
+        "name": "small-phone",
+        "value": "375 x 667 (a size class in the prototype, not a media query)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The black plate. One per screen, docked, always fully visible.",
+      "html": "<button class=\"ds-btn\">Log set</button>",
+      "css": ".ds-btn{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;width:100%;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;background:#0A0A0A;color:#F6F5F2;border:0;font-size:15px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-stretch:92%;cursor:pointer;padding:0 16px}\n.ds-btn:hover{opacity:.92}\n.ds-btn:active{opacity:.82}\n.ds-btn:focus-visible{outline:2px solid #D42319;outline-offset:2px}"
+    },
+    {
+      "name": "Text button",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "A secondary action in a chrome bar or a row. A link is the same, underlined.",
+      "html": "<button class=\"ds-textbtn\">Forgot password</button>",
+      "css": ".ds-textbtn{height:44px;padding:0 8px;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;background:none;border:0;color:#0A0A0A;font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;font-stretch:90%;cursor:pointer;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}\n.ds-textbtn:hover{color:#4A4A48}\n.ds-textbtn:active{opacity:.6}\n.ds-textbtn:focus-visible{outline:2px solid #D42319;outline-offset:2px}"
+    },
+    {
+      "name": "Segment control",
+      "kind": "chip",
+      "refersTo": "segment",
+      "description": "Equal cells in a hairline frame. The selected cell is a red field.",
+      "html": "<div class=\"ds-seg\" role=\"group\" aria-label=\"Units\"><button class=\"ds-seg-btn\" aria-pressed=\"true\">Pounds</button><button class=\"ds-seg-btn\" aria-pressed=\"false\">Kilograms</button></div>",
+      "css": ".ds-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid #D8D7D2;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;}\n.ds-seg-btn{height:48px;background:none;border:0;border-left:1px solid #D8D7D2;color:#0A0A0A;font-size:14px;font-weight:600;cursor:pointer;padding:0 6px}\n.ds-seg-btn:first-child{border-left:0}\n.ds-seg-btn:hover{background:#ECEBE6}\n.ds-seg-btn[aria-pressed=\"true\"]{background:#D42319;color:#FFFFFF}\n.ds-seg-btn[aria-pressed=\"true\"]:hover{background:#D42319}\n.ds-seg-btn:active{opacity:.7}\n.ds-seg-btn:focus-visible{outline:2px solid #D42319;outline-offset:2px}"
+    },
+    {
+      "name": "Rule field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "No box. Text is typed on a hairline that turns 2px ink on focus and 2px red on error.",
+      "html": "<label class=\"ds-fieldwrap\"><span class=\"ds-field-label\">Email</span><input class=\"ds-field\" type=\"email\" placeholder=\"you@example.com\"></label>",
+      "css": ".ds-fieldwrap{display:block;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;width:100%}\n.ds-field-label{display:block;font-size:12px;line-height:18px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;font-stretch:88%;color:#666660}\n.ds-field{display:block;width:100%;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;border:0;border-bottom:1px solid #D8D7D2;background:none;color:#0A0A0A;font-size:20px;font-weight:500;padding:10px 0;outline:0;border-radius:0}\n.ds-field::placeholder{color:#4A4A48}\n.ds-field:focus{border-bottom:2px solid #0A0A0A;padding-bottom:9px}\n.ds-field.is-error{border-bottom:2px solid #D42319;padding-bottom:9px}"
+    },
+    {
+      "name": "List row",
+      "kind": "custom",
+      "refersTo": "list-row",
+      "description": "An index row: text at the left, a figure at the right, a hairline below.",
+      "html": "<button class=\"ds-row\"><span class=\"ds-row-grow\">Progression<br><span class=\"ds-row-sub\">Bests and history</span></span><span class=\"ds-row-val\">12-day streak</span><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg></button>",
+      "css": ".ds-row{display:flex;align-items:center;min-height:56px;width:100%;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;background:none;border:0;border-bottom:1px solid #D8D7D2;color:#0A0A0A;font-size:17px;font-weight:500;text-align:left;cursor:pointer;padding:0;gap:12px}\n.ds-row:hover{background:#ECEBE6}\n.ds-row:active{opacity:.7}\n.ds-row-grow{flex:1;min-width:0}\n.ds-row-sub{font-size:14px;color:#4A4A48}\n.ds-row-val{font-weight:600;white-space:nowrap;text-align:right}\n.ds-row:focus-visible{outline:2px solid #D42319;outline-offset:2px}"
+    },
+    {
+      "name": "Session timetable",
+      "kind": "custom",
+      "refersTo": "cell-done",
+      "description": "The signature. Stations are rows, sets are columns; a logged cell is tint, the live cell is outlined in red.",
+      "html": "<div class=\"ds-tim\"><div class=\"ds-th\"></div><div class=\"ds-th\">Set 1</div><div class=\"ds-th\">Set 2</div><div class=\"ds-rl\"><span class=\"ds-ix\">01</span><span>Bulgarian Split Squat</span></div><div class=\"ds-cell ds-done\">40<span class=\"ds-r\">× 10</span></div><div class=\"ds-cell ds-done\">40<span class=\"ds-r\">× 12</span></div><div class=\"ds-rl\"><span class=\"ds-ix ds-cur\">02</span><span>Standing Machine Calf Raise</span></div><div class=\"ds-cell ds-done\">215<span class=\"ds-r\">× 15</span></div><div class=\"ds-cell ds-live\">215<span class=\"ds-r\">× 16</span></div></div>",
+      "css": ".ds-tim{display:grid;grid-template-columns:116px repeat(2,minmax(58px,1fr));font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;border-top:2px solid #0A0A0A}\n.ds-th{display:flex;align-items:flex-end;padding:0 8px 6px;font-size:12px;line-height:1;font-weight:600;letter-spacing:.09em;text-transform:uppercase;font-stretch:88%;color:#666660}\n.ds-rl{min-height:64px;border-bottom:1px solid #D8D7D2;padding:8px 8px 8px 0;display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px;font-weight:600}\n.ds-ix{font-weight:750;color:#666660;min-width:14px}\n.ds-ix.ds-cur{color:#D42319}\n.ds-cell{position:relative;min-height:64px;border-bottom:1px solid #D8D7D2;border-left:1px solid #D8D7D2;display:flex;flex-direction:column;justify-content:center;padding:6px 8px;font-size:16px;line-height:1.1;font-weight:750;letter-spacing:-.02em;white-space:nowrap}\n.ds-r{font-size:12px;line-height:16px;font-weight:600;color:#4A4A48}\n.ds-done{background:#ECEBE6}\n.ds-live{box-shadow:inset 0 0 0 2px #D42319;color:#D42319}\n.ds-live .ds-r{color:#D42319}"
+    },
+    {
+      "name": "Logger figure",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "The one live figure: the armed field at display size over a 4px red rule, its caption a fact.",
+      "html": "<div class=\"ds-fig-row\"><div class=\"ds-figwrap\"><button class=\"ds-fig ds-armed\">40</button><span class=\"ds-basis\">lb per side</span></div><span class=\"ds-x\">×</span><div class=\"ds-figwrap\"><button class=\"ds-fig ds-unarmed\">10</button><span class=\"ds-basis ds-blank\">&nbsp;</span></div></div>",
+      "css": ".ds-fig-row{display:flex;align-items:baseline;gap:10px;min-height:106px;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;}\n.ds-figwrap{display:flex;flex-direction:column}\n.ds-fig{background:none;border:0;color:#0A0A0A;padding:0 0 3px;cursor:pointer;font-size:40px;line-height:1;font-weight:500;letter-spacing:-.03em;color:#666660;border-bottom:4px solid transparent;white-space:nowrap;text-align:left}\n.ds-fig:hover{color:#4A4A48}\n.ds-fig:active{opacity:.7}\n.ds-armed{font-size:112px;line-height:.9;font-weight:750;letter-spacing:-.045em;color:#0A0A0A;border-bottom-color:#D42319}\n.ds-armed:hover{color:#0A0A0A}\n.ds-x{font-size:28px;line-height:1;color:#666660}\n.ds-basis{font-size:12px;line-height:18px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;font-stretch:88%;color:#666660;margin-top:2px}\n.ds-fig:focus-visible{outline:2px solid #D42319;outline-offset:2px}"
+    },
+    {
+      "name": "Rest band",
+      "kind": "custom",
+      "refersTo": "rest-band",
+      "description": "The signature. A full-bleed red band takes the counter whole.",
+      "html": "<div class=\"ds-band\"><div class=\"ds-band-top\"><span class=\"ds-band-label\">Rest</span><button class=\"ds-skip\">Skip</button></div><div class=\"ds-clock\">1:29</div><div class=\"ds-bctl\"><button>− 15 s</button><button>+ 15 s</button></div></div>",
+      "css": ".ds-band{margin:0 -20px;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;background:#D42319;color:#FFFFFF;padding:10px 20px 14px}\n.ds-band-top{display:flex;align-items:baseline;justify-content:space-between}\n.ds-band-label{font-size:12px;line-height:18px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;font-stretch:88%;opacity:.9}\n.ds-skip{height:22px;padding:0;background:none;border:0;color:inherit;font:inherit;font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}\n.ds-skip:active{opacity:.7}\n.ds-clock{font-size:112px;line-height:.92;font-weight:750;letter-spacing:-.045em}\n.ds-bctl{display:grid;grid-template-columns:1fr 1fr;gap:1px;margin-top:4px}\n.ds-bctl button{height:48px;background:none;border:1px solid currentColor;color:inherit;font:inherit;font-size:14px;font-weight:600;letter-spacing:.06em;cursor:pointer}\n.ds-bctl button:hover{background:rgba(255,255,255,.12)}\n.ds-bctl button:active{opacity:.7}"
+    },
+    {
+      "name": "Record tag",
+      "kind": "chip",
+      "refersTo": "tag-record",
+      "description": "The PR tag on the set cell that earned a personal best.",
+      "html": "<span class=\"ds-pr\">PR</span>",
+      "css": ".ds-pr{display:inline-block;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;background:#D42319;color:#FFFFFF;font-size:11px;line-height:1;font-weight:700;letter-spacing:.08em;padding:4px 6px;text-transform:uppercase;animation:ds-stamp .22s ease-out}\n@keyframes ds-stamp{from{opacity:0}to{opacity:1}}"
+    },
+    {
+      "name": "Stepper",
+      "kind": "input",
+      "refersTo": "stepper",
+      "description": "Minus and plus cells around the step, a fact with its unit.",
+      "html": "<div class=\"ds-stepper\"><button aria-label=\"Decrease\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/></svg></button><span class=\"ds-sv\">5 lb</span><button aria-label=\"Increase\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg></button></div>",
+      "css": ".ds-stepper{display:grid;grid-template-columns:64px 1fr 64px;height:56px;font-family:Archivo, system-ui, -apple-system, sans-serif;font-variant-numeric:tabular-nums lining-nums;border-radius:0;box-sizing:border-box;border:1px solid #D8D7D2}\n.ds-stepper button{background:none;border:0;color:#0A0A0A;display:grid;place-items:center;cursor:pointer;padding:0 0 4px}\n.ds-stepper button:hover{background:#ECEBE6}\n.ds-stepper button:active{opacity:.6}\n.ds-sv{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-stretch:90%;border-left:1px solid #D8D7D2;border-right:1px solid #D8D7D2;color:#4A4A48}\n.ds-stepper button:focus-visible{outline:2px solid #D42319;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The logbook as a Swiss timetable",
+    "overview": "A session is a grid: stations down, sets across, the work inked in. Everything else on the phone is set like a printed timetable, with one typeface, black on paper, and a single red that marks what is happening now. The page is built to be read from the rack and across the room during rest, so the important figure is large, the labels are short, and nothing decorative stands between the lifter and the next set.\n\nIt is an Operate surface. Expression lives in three places only: the type (one grotesk, tightly tracked, tabular numerals), the palette (paper, ink, red), and one signature move (the timetable grid). Every other decision favours the real usage scene: scanability, native controls, a still page.",
+    "keyCharacteristics": [
+      "One typeface, Archivo, from an 11px tag to a 112px figure. Hierarchy is size and weight, never a second face.",
+      "Flat ink on paper. No shadows, no gradients, no texture, no rounded corners.",
+      "Ink is state. Black is the thing you press and the fact that is true. Grey is what is not yet.",
+      "Red is live. It marks a selection, the rest, a record, a change, or an error, and nothing else.",
+      "Every figure is a whole figure. Names wrap, numbers never truncate, an unset figure says so.",
+      "The session is a grid. Stations are rows, sets are columns, done cells are tinted, the live cell is outlined in red."
+    ],
+    "rules": [
+      {
+        "name": "The Red Is Live Rule",
+        "body": "Red marks only what is happening now: a selection, the rest, a record, a change, an error. It is never a decoration and never the colour of a settled thing.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Is State Rule",
+        "body": "Black is what you press and what is true. Grey is what is not yet. A figure changes from grey to black when it becomes a fact.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor Rule",
+        "body": "Text is at least 4.5:1 on its ground in both themes. Ink 3 stays off tint 2, and small red text is semibold or heavier.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Voice Rule",
+        "body": "One typeface at every size, and only the sizes in the ramp. A second face, a mono, or a serif is never added to make something look different; size and weight do that work.",
+        "section": "typography"
+      },
+      {
+        "name": "The Whole Name Rule",
+        "body": "A name or a figure is never truncated. Wrap it (balanced), give it its own line, or shorten the label above it.",
+        "section": "typography"
+      },
+      {
+        "name": "The Date Goes Below Rule",
+        "body": "No kicker or eyebrow above a heading. The date, the day, or the unit sits on the line under the heading it belongs to.",
+        "section": "typography"
+      },
+      {
+        "name": "The Still Page Rule",
+        "body": "Between the armed and the rest state nothing above the band moves. The exchange is a repaint, never a reflow.",
+        "section": "layout"
+      },
+      {
+        "name": "The Whole Line Rule",
+        "body": "A pane ends on a gap, never inside a line of text. Lay each stack out against the fold before it is built: on the 844 tall phone the content region ends at 525 in the armed state and 494 during rest; on the small phone at 386 and 372.",
+        "section": "layout"
+      },
+      {
+        "name": "The Reach Rule",
+        "body": "A touch target is 44px or taller, and the primary action is fully visible at 375 by 667 without scrolling.",
+        "section": "layout"
+      },
+      {
+        "name": "The Session Thread Rule",
+        "body": "While a session runs, every page other than the Floor carries the ticker under its chrome bar, so the session is one tap away from anywhere and the rest clock follows the lifter across the app.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Rule",
+        "body": "Nothing floats. A surface is paper, a rule, or a tint, and it never casts a shadow or fades.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** put one live figure on a screen, at the display size, over its red rule.",
+      "**Do** draw a session as a grid: stations down, sets across, one figure per cell.",
+      "**Do** state the reason for today's figure in words beside the figure (Reps climb from 10).",
+      "**Do** compute every figure when it is read, and show the unit with the figure.",
+      "**Do** keep the session one tap away: the ticker on every Desk page while a session runs.",
+      "**Do** put the date or the unit on the line under its heading.",
+      "**Do** end a pane on a gap, in every state and at both phone sizes.",
+      "**Do** use the label style for one to three words and the body style for anything longer."
+    ],
+    "donts": [
+      "**Don't** use red for anything that is not live: not a streak, not a link, not a heading, not a stripe on a row.",
+      "**Don't** truncate a name or a figure, and don't print a zero that means no data; say No history yet or leave the cell blank.",
+      "**Don't** add a second typeface, a mono, or a serif.",
+      "**Don't** use a shadow, a gradient, a texture, a rounded corner, or a card that floats.",
+      "**Don't** put a kicker or an eyebrow above a heading.",
+      "**Don't** move anything above the band when rest starts.",
+      "**Don't** put ink 3 on tint 2 (4.37:1 in light, 4.60:1 in dark).",
+      "**Don't** invent a label the lifter did not ask for (TGT, EARNED, a P or U prefix); write the words."
+    ]
+  }
+}

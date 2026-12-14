@@ -2,43 +2,52 @@
 // Email + password registration. Default auth flow — Supabase
 // sends a confirmation email; until the user clicks the link, no
 // session exists. The AuthProvider fires `session === null` and the
-// user stays on this screen with a "check your inbox" notice.
+// user stays on this screen with a ruled "Check your inbox" notice.
 //
-// THE GATE, PITCH SIDE: the statement is the promise ("Every set,
-// remembered.") and THE PITCH carries the three facts of the product
-// — the program, the logger, the numbers — in the app's own
-// whisper-and-fact grammar. The MODE TOGGLE sits between pitch and
-// form: an existing lifter flips to SIGN IN without reading a pitch
-// twice. Links are underlined ink; the verb is ink-filled.
+// THE GATE, PITCH SIDE (THE TIMETABLE): the statement promises
+// ("Every set, remembered." in mobileHero); the pitch (`register-pitch`)
+// opens under a "What you get" label and a 2px ink rule as three
+// hairline-ruled rows (label-style caps at the left in textMuted,
+// wrapping mobileItemTitle fact at the right); the mode toggle
+// (`auth-mode-toggle`) is the kit's ruled segment ("Sign in" /
+// "Create account") matching app/login.tsx; the fields write on bare
+// rule fields under muted label-style headings (errors turn the rule
+// red and print under the field); "Continue as guest" sits in sentence
+// case with its chevron; and the verb is the page's one full-width
+// plate ("Create account"). `auth-back` holds the top-left return.
 
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChevronLeft, ChevronRight } from '@tamagui/lucide-icons-2';
 import {
   MobileAtmosphere,
   MobileInput,
   MobilePrimaryButton,
-  MobileAlert,
   SegmentedControl,
 } from '../components/MobilePremium';
-import { ChevronLeft, ChevronRight } from '@tamagui/lucide-icons-2';
 import { useAuth, useAppTheme } from '../context';
 import { replaceWithHome, replaceWithLogin, safeGoBack } from '../navigation';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SCREEN_BODY_STYLE, MOBILE_CONTENT_WIDTH_STYLE, INTERVAL, theme, PRESS_DIP } from '../constants';
+import {
+  SCREEN_BODY_STYLE,
+  MOBILE_CONTENT_WIDTH_STYLE,
+  INTERVAL,
+  theme,
+  PRESS_DIP,
+} from '../constants';
 
-/** THE PITCH — the product in three facts, the app's own grammar. */
-const PITCH: ReadonlyArray<{ whisper: string; fact: string }> = [
+/** THE PITCH — the product in three ruled rows. */
+const PITCH: ReadonlyArray<{ label: string; fact: string }> = [
   {
-    whisper: 'THE PROGRAM',
+    label: 'The program',
     fact: 'Four days a week, the whole body — one-a-day or AM/PM.',
   },
   {
-    whisper: 'THE LOGGER',
+    label: 'The logger',
     fact: 'One field. The set is logged before the chalk settles.',
   },
   {
-    whisper: 'THE NUMBERS',
+    label: 'The numbers',
     fact: 'PRs, streaks, and the next plate jump — computed, not guessed.',
   },
 ];
@@ -97,36 +106,43 @@ export default function RegisterScreen() {
         showsVerticalScrollIndicator={false}
         testID="register-scroll"
       >
-        {/* THE STATEMENT — the promise; the pitch facts carry the rest. */}
+        {/* THE STATEMENT — the promise; the pitch rows carry the rest. */}
         <Text style={[styles.statement, { color: colors.text }]}>
           Every set, remembered.
         </Text>
 
         {!confirmationNeeded ? (
           <>
-            {/* THE PITCH — three facts in the app's own grammar (the
-                program cards' whisper + fact lines). */}
+            {/* THE PITCH — three hairline-ruled rows under a label and a
+                2px ink rule. */}
             <View style={styles.pitchBlock} testID="register-pitch">
-              {PITCH.map((row) => (
-                <View key={row.whisper} style={styles.pitchRow}>
-                  <Text style={[styles.pitchWhisper, { color: colors.textMuted }]}>
-                    {row.whisper}
-                  </Text>
-                  <Text style={[styles.pitchFact, { color: colors.textSecondary }]}>
-                    {row.fact}
-                  </Text>
-                </View>
-              ))}
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                What you get
+              </Text>
+              <View style={[styles.pitchTable, { borderTopColor: colors.text }]}>
+                {PITCH.map((row) => (
+                  <View
+                    key={row.label}
+                    style={[styles.pitchRow, { borderBottomColor: colors.border }]}
+                  >
+                    <Text style={[styles.pitchLabel, { color: colors.textMuted }]}>
+                      {row.label}
+                    </Text>
+                    <Text style={[styles.pitchFact, { color: colors.text }]}>
+                      {row.fact}
+                    </Text>
+                  </View>
+                ))}
+              </View>
             </View>
 
-            {/* THE MODE TOGGLE — the returning lifter's door, one tap
-                away; the guest funnel never annoys them with a pitch. */}
+            {/* THE MODE TOGGLE — the kit's ruled segment, matching login. */}
             <View style={styles.toggleBlock}>
               <SegmentedControl<string>
                 variant="selection"
                 segments={[
-                  { value: 'login', label: 'SIGN IN' },
-                  { value: 'register', label: 'CREATE ACCOUNT' },
+                  { value: 'login', label: 'Sign in' },
+                  { value: 'register', label: 'Create account' },
                 ]}
                 value="register"
                 onChange={(v) => {
@@ -134,12 +150,16 @@ export default function RegisterScreen() {
                 }}
                 accessibilityLabel="Sign in or create account"
                 testID="auth-mode-toggle"
+                style={styles.segment}
               />
             </View>
 
+            {/* THE FIELDS — bare rule fields under muted label-style
+                headings, matching app/login.tsx. */}
             <View style={styles.block}>
+              <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Email</Text>
               <MobileInput
-                label="Email"
+                label=""
                 value={email}
                 onChangeText={setEmail}
                 placeholder="you@example.com"
@@ -147,33 +167,31 @@ export default function RegisterScreen() {
                 autoComplete="email"
                 autoCapitalize="none"
               />
-              <View style={{ height: 12 }} />
+              <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Password</Text>
               <MobileInput
-                label="Password"
+                label=""
                 value={password}
                 onChangeText={setPassword}
                 placeholder="At least 8 characters"
                 secureTextEntry
                 autoComplete="new-password"
               />
-              <View style={{ height: 12 }} />
+              <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                Confirm password
+              </Text>
               <MobileInput
-                label="Confirm password"
+                label=""
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 placeholder="Re-enter password"
                 secureTextEntry
                 autoComplete="new-password"
+                error={error ?? undefined}
+                style={styles.fieldFlush}
               />
-              {error ? (
-                <>
-                  <View style={{ height: 12 }} />
-                  <MobileAlert variant="error" title="Sign-up failed" body={error} />
-                </>
-              ) : null}
             </View>
 
-            {/* The guest's door — same as the login side. */}
+            {/* The guest's door — sentence case with its chevron, matching login. */}
             <Pressable
               onPress={replaceWithHome}
               accessibilityRole="link"
@@ -182,42 +200,53 @@ export default function RegisterScreen() {
               testID="auth-continue-guest"
             >
               <Text style={[styles.guestWord, { color: colors.textSecondary }]}>
-                CONTINUE AS GUEST
+                Continue as guest
               </Text>
               <ChevronRight size={16} color={colors.textMuted} />
             </Pressable>
           </>
         ) : (
           <View style={styles.block}>
-            <MobileAlert
-              variant="success"
-              title="Check your inbox"
-              body={`We sent a confirmation link to ${email}. Click it to activate your account.`}
-            />
-            <View style={{ height: 16 }} />
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+              Check your inbox
+            </Text>
+            <View
+              style={[
+                styles.confirmRow,
+                { borderTopColor: colors.text, borderBottomColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.confirmBody, { color: colors.textSecondary }]}>
+                {`We sent a confirmation link to ${email}. Click it to activate your account.`}
+              </Text>
+            </View>
             <Pressable
               onPress={replaceWithLogin}
               accessibilityRole="link"
               accessibilityLabel="Sign in"
-              style={styles.helpLinkBox}
+              style={({ pressed }) => [
+                styles.helpLinkBox,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
             >
-              <Text style={[styles.helpLink, { color: colors.textMuted }]}>
+              <Text style={[styles.helpLink, { color: colors.textSecondary }]}>
                 Already confirmed?{' '}
-                <Text style={[styles.helpLinkUnderline, { color: colors.brandText }]}>Sign in</Text>
+                <Text style={[styles.helpLinkUnderline, { color: colors.text }]}>Sign in</Text>
               </Text>
             </Pressable>
           </View>
         )}
       </ScrollView>
-      {/* THE VERB — bare on the ground (no footer plate; see login). */}
+      {/* THE VERB — the page's one plate, full width, bare on the ground. */}
       {!confirmationNeeded ? (
         <View style={styles.verbDock}>
           <MobilePrimaryButton
             onPress={handleSubmit}
             loading={submitting}
             disabled={!email || !password || !confirmPassword}
+            style={styles.plate}
           >
-            CREATE ACCOUNT
+            Create account
           </MobilePrimaryButton>
         </View>
       ) : null}
@@ -229,14 +258,10 @@ const styles = StyleSheet.create({
   shell: {
     flex: 1,
   },
-  // The chevron rides the mobile column (same constraint as the
-  // body — 20px gutter, centered; the raw 8px offset broke the
-  // constraint on wide viewports).
+  // The chevron rides the mobile column (20px gutter, centered).
   backBlock: {
     ...MOBILE_CONTENT_WIDTH_STYLE,
     alignSelf: 'center',
-    // The body's own 20px gutter — the chevron opens the column
-    // exactly where the statement does (8px left it 12px shy).
     paddingHorizontal: 20,
   },
   backCta: {
@@ -254,34 +279,70 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   statement: {
-    ...INTERVAL.statement,
+    ...theme.typography.mobileHero,
+    textWrap: 'balance',
+  } as unknown as TextStyle,
+  sectionLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    marginBottom: 8,
   },
   pitchBlock: {
     ...INTERVAL.block,
-    gap: 10,
+  },
+  pitchTable: {
+    borderTopWidth: 2,
   },
   pitchRow: {
-    minHeight: 20,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 12,
+    minHeight: 56,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
   },
-  pitchWhisper: {
+  pitchLabel: {
     ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    width: 96,
+    flexShrink: 0,
   },
   pitchFact: {
-    ...theme.typography.mobileLedger,
-    marginTop: 2,
+    ...theme.typography.mobileItemTitle,
+    flex: 1,
+    minWidth: 0,
   },
   toggleBlock: {
     ...INTERVAL.block,
   },
+  segment: {
+    height: 44,
+  },
   block: {
     ...INTERVAL.block,
   },
+  fieldLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  fieldFlush: {
+    marginBottom: 0,
+  },
+  confirmRow: {
+    borderTopWidth: 2,
+    borderBottomWidth: 1,
+    paddingVertical: 14,
+  },
+  confirmBody: {
+    ...theme.typography.mobileBody,
+  },
   helpLinkBox: {
+    marginTop: 12,
     minHeight: 44,
     justifyContent: 'center',
   },
   helpLink: {
-    ...theme.typography.mobileItemTitle,
+    ...theme.typography.mobileBody,
   },
   helpLinkUnderline: {
     textDecorationLine: 'underline',
@@ -300,5 +361,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 8,
+  },
+  plate: {
+    height: 56,
+    width: '100%',
   },
 });
