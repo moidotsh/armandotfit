@@ -54,7 +54,7 @@ export const MERGE_WEIGHT_GAP_RATIO = 0.25;
 // MobileSheet caps the panel at 85% of viewport height; reserve space for
 // MobileSheet's top border, header, and vertical padding plus the pinned
 // merge footer (when active) so the scroller never pushes the sheet past
-// the viewport on compact phones (e.g. 375x667) and the MERGE SETUPS
+// the viewport on compact phones (e.g. 375x667) and the Merge setups
 // button stays whole and reachable on both 390x844 and 375x667.
 const SHEET_VIEWPORT_RATIO = 0.85;
 const SHEET_CHROME_RESERVE = 120;
@@ -730,7 +730,7 @@ export function SetupRelabelSheet({
                 testID={`${testID}-rename-confirm`}
                 style={styles.plate}
               >
-                {busyMode === 'rename' ? 'SAVING' : 'RENAME'}
+                {busyMode === 'rename' ? 'Saving' : 'Rename'}
               </MobilePrimaryButton>
             </View>
 
@@ -822,7 +822,7 @@ export function SetupRelabelSheet({
                 testID={`${testID}-merge-confirm`}
                 style={styles.plate}
               >
-                {busyMode === 'merge' ? 'MERGING' : 'MERGE SETUPS'}
+                {busyMode === 'merge' ? 'Merging' : 'Merge setups'}
               </MobilePrimaryButton>
             </View>
           ) : null}

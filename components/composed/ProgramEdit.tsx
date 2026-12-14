@@ -388,7 +388,7 @@ export function RxEditSheet({
           }}
           testID={testID ? `${testID}-save` : undefined}
         >
-          {`SAVE ${rxWord(sets, reps)}`}
+          {`Save ${rxWord(sets, reps)}`}
         </MobilePrimaryButton>
       </View>
     </MobileSheet>
@@ -606,7 +606,7 @@ export function SetupPinSheet({
               disabled={normalizedDraft === null}
               testID={testID ? `${testID}-save` : undefined}
             >
-              PIN SETUP
+              Pin setup
             </MobilePrimaryButton>
           </View>
         </View>

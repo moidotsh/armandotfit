@@ -2,14 +2,17 @@
 // THE IMPORTED CATALOG's integrity — the composition law holds: unique
 // slugs across the WHOLE catalog, no imported name shadows a core
 // identity, every plate path resolves on disk (a plate that 404s on the
-// spec sheet is a broken figure), and the strength-family filter kept
-// its word.
+// spec sheet is a broken figure), a core plate is keyed by its CATALOG
+// slug (the Cable Crunch's 'cable-rope-crunch', not slugify(name)), and
+// the strength-family filter kept its word.
 
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { SYSTEM_EXERCISES, MUSCLE_DISPLAY_NAMES } from '../../shared/exercises/data';
+import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG, MUSCLE_DISPLAY_NAMES } from '../../shared/exercises/data';
 import { IMPORTED_EXERCISES } from '../../shared/exercises/importedData';
+import { CORE_PLATES } from '../../shared/exercises/corePlates';
+import { CORE_PLATES_B } from '../../shared/exercises/corePlatesB';
 
 describe('imported catalog', () => {
   it('the whole catalog is slug- and name-unique (ours wins)', () => {
@@ -71,5 +74,19 @@ describe('imported catalog', () => {
       const p = join(root, e.image!.replace(/^\//, ''));
       expect(existsSync(p), `missing plate ${e.image}`).toBe(true);
     }
+  });
+
+  it('the Cable Crunch is plated under its own slug', () => {
+    // The plate maps key by CATALOG slug — the way data.ts composes them
+    // (image: CORE_PLATES[e.slug]). The Cable Crunch's catalog slug is
+    // 'cable-rope-crunch', not slugify(name): a 'cable-crunch' key plates
+    // nothing, because no entry wears that slug (the figure sat under a
+    // name the spec sheet never looks up).
+    expect(CORE_PLATES['cable-rope-crunch']).toBeDefined();
+    expect(CORE_PLATES_B['cable-rope-crunch']).toBeDefined();
+    expect('cable-crunch' in CORE_PLATES).toBe(false);
+    expect('cable-crunch' in CORE_PLATES_B).toBe(false);
+    // And the composed catalog wears it on the spec sheet.
+    expect(SYSTEM_EXERCISES_BY_SLUG['cable-rope-crunch']?.image).toBe('/exercise-plates/cable-crunch.jpg');
   });
 });

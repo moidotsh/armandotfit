@@ -8,12 +8,12 @@
 //           load-basis caption below; unarmed field beside it at 40/500
 //           muted with `×` between — tapping the small field swaps sizes
 //           by repaint), one square ruled stepper below adjusting the armed
-//           field, and the full-width ink LOG SET plate.
+//           field, and the full-width ink Log set plate.
 //   REST  — full-bleed red band (`Rest` / `Skip`, 112 countdown clock as
 //           dismiss target, side-by-side 48px `− 15 s` and `+ 15 s` outlined
 //           buttons), followed by the next-set row (`Next set`, small 40/700
 //           armed + 2px red rule beside 40/500 muted), the same one stepper,
-//           and LOG SET.
+//           and Log set.
 //   SETTLED — the band leaves, the armed dock returns, and the top row's
 //           right side reads `Rest finished · tap to clear` as a pressable
 //           that dismisses it.
@@ -690,7 +690,7 @@ export function TheLogger({
         />
       </View>
 
-      {/* LOG SET — full-width ink plate, unchanged. */}
+      {/* Log set — full-width ink plate, unchanged. */}
       <Pressable
         onPress={onLog}
         accessibilityRole="button"
@@ -707,7 +707,7 @@ export function TheLogger({
         testID={`${tid}-log`}
       >
         <Text style={[styles.logLabel, { color: colors.textOnBrand }]}>
-          LOG SET
+          Log set
         </Text>
       </Pressable>
     </View>
@@ -948,7 +948,7 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileLedger,
     fontWeight: '600',
   },
-  // ── LOG SET ─────────────────────────────────────────────────────────────
+  // ── Log set ─────────────────────────────────────────────────────────────
   logButton: {
     height: 48,
     borderRadius: theme.shapes.control,
@@ -956,8 +956,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 8,
   },
+  // The plate's words are written sentence case in source; the style
+  // uppercases them (the plate grammar — caps by style, never by string).
   logLabel: {
     ...theme.typography.mobileAction,
+    textTransform: 'uppercase',
   },
 });
 

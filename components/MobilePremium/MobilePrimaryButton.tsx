@@ -68,6 +68,7 @@ const ACTION_LABEL_STYLE = {
   lineHeight: theme.typography.mobileAction.lineHeight,
   letterSpacing: theme.typography.mobileAction.letterSpacing,
   fontFamily: theme.typography.mobileAction.fontFamily,
+  textTransform: 'uppercase',
 } as const;
 
 /**
@@ -161,7 +162,7 @@ export function MobilePrimaryButton({
           <View style={styles.iconSlot}>{icon}</View>
         ) : null}
         <Text style={[ACTION_LABEL_STYLE, isSmall && ACTION_LABEL_STYLE_SM, { color: textColor }]}>
-          {loading ? 'PLEASE WAIT\u2026' : children}
+          {loading ? 'Please wait\u2026' : children}
         </Text>
         {!loading && showTrailingIcon ? (
           <View style={styles.iconSlot}>{icon}</View>
@@ -174,6 +175,7 @@ export function MobilePrimaryButton({
 const ACTION_LABEL_STYLE_SM = {
   fontSize: theme.typography.mobileEyebrow.fontSize,
   lineHeight: theme.typography.mobileEyebrow.lineHeight,
+  textTransform: 'uppercase',
 } as const;
 
 const styles = StyleSheet.create({

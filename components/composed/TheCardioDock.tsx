@@ -8,7 +8,7 @@
 // statement rank; the OUTCOMES the console reports at the end (dist,
 // kcal) ride the row rank. THE ONE-FIELD LAW holds across all of it:
 // exactly one armed field, ONE shared stepper pair stepping it by its
-// own step, tap to arm, tap again to type. LOG CARDIO commits the
+// own step, tap to arm, tap again to type. Log cardio commits the
 // sitting as a row (the armed values carry — the same law as the
 // barbell). Still system throughout: nothing moves.
 
@@ -322,7 +322,7 @@ export function TheCardioDock({
         ]}
         testID={`${tid}-log`}
       >
-        <Text style={[styles.logLabel, { color: colors.textOnBrand }]}>LOG CARDIO</Text>
+        <Text style={[styles.logLabel, { color: colors.textOnBrand }]}>Log cardio</Text>
       </Pressable>
     </View>
   );
@@ -428,8 +428,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 10,
   },
+  // The plate's words are written sentence case in source; the style
+  // uppercases them (the plate grammar — caps by style, never by string).
   logLabel: {
     ...theme.typography.mobileAction,
+    textTransform: 'uppercase',
   },
 });
 

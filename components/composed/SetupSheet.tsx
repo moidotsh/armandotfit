@@ -672,7 +672,7 @@ export function SetupSheet({
                       disabled={!online || busy || normalizedOldName === null}
                       testID={`${tid}-old-name-submit`}
                     >
-                      {busyChoice === 'name_old' ? 'SAVING' : 'SAVE OLD NAME'}
+                      {busyChoice === 'name_old' ? 'Saving' : 'Save old name'}
                     </MobilePrimaryButton>
                   </View>
                 ) : null}
@@ -818,7 +818,7 @@ export function SetupSheet({
                 disabled={normalizedDraft === null}
                 testID={`${tid}-new-submit`}
               >
-                USE NEW SETUP
+                Use new setup
               </MobilePrimaryButton>
             </View>
 

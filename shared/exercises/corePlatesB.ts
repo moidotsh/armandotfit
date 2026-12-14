@@ -40,7 +40,7 @@ export const CORE_PLATES_B: Record<string, string> = {
   'lateral-raise': '/exercise-plates/side-lateral-raise-b.jpg',
   'lying-leg-curl-machine': '/exercise-plates/lying-leg-curls-b.jpg',
   'pull-up': '/exercise-plates/pullups-b.jpg',
-  'cable-crunch': '/exercise-plates/cable-crunch-b.jpg',
+  'cable-rope-crunch': '/exercise-plates/cable-crunch-b.jpg',
   'walking-lunge': '/exercise-plates/barbell-walking-lunge-b.jpg',
   'dumbbell-pullover': '/exercise-plates/straight-arm-dumbbell-pullover-b.jpg',
   'bench-dip': '/exercise-plates/bench-dips-b.jpg',

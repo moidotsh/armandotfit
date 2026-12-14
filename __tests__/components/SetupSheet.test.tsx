@@ -213,7 +213,7 @@ describe('SetupSheet', () => {
       input!,
       '   far   corner   cable   tower   with   wide   handle   extra   text   ',
     );
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     const lastCall = onSelectSetup.mock.calls[onSelectSetup.mock.calls.length - 1][0];
     expect(lastCall.setupLabel.length).toBeLessThanOrEqual(48);
@@ -589,7 +589,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
 
     const input = container.querySelector('[testid="sheet-new-input"] textinput')!;
     typeIntoTextInput(input, 'dual pulley');
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     // Sheet swapped to EARLIER LIFTS without closing or selecting yet
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -643,7 +643,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
     );
 
     typeIntoTextInput(container.querySelector('[testid="sheet-new-input"] textinput')!, 'dual pulley');
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     await waitFor(() => {
       expect(container.querySelector('[testid="sheet-earlier-count"]')).not.toBeNull();
@@ -718,7 +718,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
       </Wrap>,
     );
     typeIntoTextInput(view1.container.querySelector('[testid="same-new-input"] textinput')!, 'dual pulley');
-    fireEvent.click(view1.getByText('USE NEW SETUP'));
+    fireEvent.click(view1.getByText('Use new setup'));
     await waitFor(() => expect(view1.container.querySelector('[testid="same-choice-same"]')).not.toBeNull());
     fireEvent.click(view1.container.querySelector('[testid="same-choice-same"]')!);
     await waitFor(() => expect(onRelabeledSame).toHaveBeenCalledTimes(1));
@@ -761,12 +761,12 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
       </Wrap>,
     );
     typeIntoTextInput(view2.container.querySelector('[testid="old-new-input"] textinput')!, 'dual pulley');
-    fireEvent.click(view2.getByText('USE NEW SETUP'));
+    fireEvent.click(view2.getByText('Use new setup'));
     await waitFor(() => expect(view2.container.querySelector('[testid="old-choice-name-old"]')).not.toBeNull());
     fireEvent.click(view2.container.querySelector('[testid="old-choice-name-old"]')!);
     expect(view2.container.querySelector('[testid="old-name-old-panel"]')).not.toBeNull();
     expect(view2.container.textContent).toContain('Old setup name');
-    expect(view2.container.textContent).toContain('SAVE OLD NAME');
+    expect(view2.container.textContent).toContain('Save old name');
     typeIntoTextInput(
       view2.container.querySelector('[testid="old-old-name-input"] textinput')!,
       'single pulley',
@@ -813,7 +813,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
       </Wrap>,
     );
     typeIntoTextInput(view3.container.querySelector('[testid="leave-new-input"] textinput')!, 'dual pulley');
-    fireEvent.click(view3.getByText('USE NEW SETUP'));
+    fireEvent.click(view3.getByText('Use new setup'));
     await waitFor(() => expect(view3.container.querySelector('[testid="leave-choice-leave-plain"]')).not.toBeNull());
     fireEvent.click(view3.container.querySelector('[testid="leave-choice-leave-plain"]')!);
     expect(relabelSpy).not.toHaveBeenCalled();
@@ -852,7 +852,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
       </Wrap>,
     );
     typeIntoTextInput(view4.container.querySelector('[testid="dismiss-new-input"] textinput')!, 'dual pulley');
-    fireEvent.click(view4.getByText('USE NEW SETUP'));
+    fireEvent.click(view4.getByText('Use new setup'));
     await waitFor(() => expect(view4.container.querySelector('[testid="dismiss-earlier-step"]')).not.toBeNull());
     const backdrop = view4.container.querySelector('[accessibilitylabel="Close sheet"]');
     expect(backdrop).not.toBeNull();
@@ -945,7 +945,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
       );
 
       typeIntoTextInput(view.container.querySelector('[testid="guard-new-input"] textinput')!, 'dual pulley');
-      fireEvent.click(view.getByText('USE NEW SETUP'));
+      fireEvent.click(view.getByText('Use new setup'));
 
       expect(view.container.querySelector('[testid="guard-earlier-step"]'), c.name).toBeNull();
       expect(onSelectSetup, c.name).toHaveBeenCalledWith({
@@ -1044,7 +1044,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
     );
 
     typeIntoTextInput(container.querySelector('[testid="err-sheet-new-input"] textinput')!, 'dual pulley');
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
     await waitFor(() => expect(container.querySelector('[testid="err-sheet-choice-same"]')).not.toBeNull());
     fireEvent.click(container.querySelector('[testid="err-sheet-choice-same"]')!);
 
@@ -1148,7 +1148,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     await waitFor(() => {
       expect(
@@ -1252,7 +1252,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     await waitFor(() => {
       expect(container.querySelector('[testid="stage-setup-sheet-choice-name-old"]')).not.toBeNull();
@@ -1310,7 +1310,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     // No step, no DB writes, nothing queued
     expect(container.querySelector('[testid="stage-setup-sheet-earlier-step"]')).toBeNull();
@@ -1350,7 +1350,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
     await waitFor(() => expect(container.querySelector('[testid="stage-setup-sheet-choice-same"]')).not.toBeNull());
     fireEvent.click(container.querySelector('[testid="stage-setup-sheet-choice-same"]')!);
     await waitFor(() => expect(container.querySelector('[testid="stage-setup-continuity-undo"]')).not.toBeNull());
@@ -1386,7 +1386,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       view1.container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(view1.getByText('USE NEW SETUP'));
+    fireEvent.click(view1.getByText('Use new setup'));
     expect(view1.container.querySelector('[testid="stage-setup-sheet-earlier-step"]')).toBeNull();
     expect(useWorkoutStore.getState().draft?.exercises).toHaveLength(2);
     expect(useWorkoutStore.getState().draft?.exercises[1].setupLabel).toBe('dual pulley');
@@ -1409,7 +1409,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       view2.container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(view2.getByText('USE NEW SETUP'));
+    fireEvent.click(view2.getByText('Use new setup'));
     expect(view2.container.querySelector('[testid="stage-setup-sheet-earlier-step"]')).toBeNull();
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
     view2.unmount();
@@ -1460,7 +1460,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
       container.querySelector('[testid="stage-setup-sheet-new-input"] textinput')!,
       'dual pulley',
     );
-    fireEvent.click(getByText('USE NEW SETUP'));
+    fireEvent.click(getByText('Use new setup'));
 
     await waitFor(() => {
       expect(container.querySelector('[testid="stage-setup-sheet-earlier-step"]')).not.toBeNull();

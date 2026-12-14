@@ -1156,7 +1156,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   // THE LOG PLATE — the kit's ink plate at the row measure: at least
-  // 96 wide, 44 tall, the compact label.
+  // 96 wide, 44 tall, the compact label. The word is written sentence
+  // case in source; the style uppercases it (the plate grammar).
   logPlate: {
     minWidth: 96,
     height: 44,
@@ -1168,6 +1169,7 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileAction,
     fontSize: theme.typography.mobileEyebrow.fontSize,
     lineHeight: theme.typography.mobileEyebrow.lineHeight,
+    textTransform: 'uppercase',
   },
   setupGroups: {
     gap: 12,

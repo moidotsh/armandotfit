@@ -90,6 +90,7 @@ const MUSCLE_OF: Record<string, string> = {
 // Catalog-slug overrides for the plate/copy maps: entries whose catalog
 // slug differs from slugify(name) (the -machine suffixed identities).
 const CORE_PLATE_SLUG_KEYS: Record<string, string> = {
+  'Cable Crunch': 'cable-rope-crunch',
   'Lying Leg Curl': 'lying-leg-curl-machine',
 };
 
