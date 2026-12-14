@@ -29,7 +29,7 @@ import {
 } from 'react-native';
 import { EmptyState, SegmentedControl } from '../components/MobilePremium';
 import { LoadingSpinner } from '../components/primitives';
-import { BoardShell, RegisterLine, SectionWhisper, TrendGraph } from '../components/composed';
+import { BoardShell, TrendGraph } from '../components/composed';
 import { useAppTheme } from '../context';
 import { navigateToExerciseDetail, safeGoBack } from '../navigation';
 import {
@@ -710,41 +710,79 @@ export default function AnalyticsScreen() {
             </View>
           ) : null}
 
-          {/* THE PROGRESSION — the top lifts' estimated 1RM lines, one
-              graph per lift (ink on the ground; tap the name for the
-              spec sheet). */}
+          {/* Top lifts — the top lifts' estimated 1RM lines, one graph per
+              lift (full-width wrapping name above the single-line figure and
+              note; tap the row for the spec sheet). */}
           {topLifts.length > 0 ? (
             <View style={styles.block}>
-              <SectionWhisper testID="analytics-progression-whisper">
-                {joinFacts(['THE PROGRESSION', 'EST. 1RM', unit.toUpperCase()])}
-              </SectionWhisper>
-              {topLifts.map((lift) => {
-                const { first, last, pct, figure } = lift.summary;
-                const liftId = lift.key.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                const pctAria = pct !== null ? `, ${pct >= 0 ? '+' : ''}${pct} percent` : '';
-                return (
-                  <View
-                    key={lift.key}
-                    style={[styles.liftBlock, { borderBottomColor: colors.border }]}
-                    testID={`analytics-lift-${liftId}`}
-                  >
-                    <RegisterLine
-                      label={lift.name}
-                      sublabel={joinFacts([lift.setupLabel, 'est. 1RM'])}
-                      figure={figure}
-                      onPress={lift.slug ? () => navigateToExerciseDetail(lift.slug!) : undefined}
-                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''}: estimated 1RM ${first} to ${last} ${unit}${pctAria} over ${lift.sessions} sessions`}
-                      testID={`analytics-lift-row-${liftId}`}
-                      figureTestID={`analytics-lift-figure-${liftId}`}
-                    />
-                    <TrendGraph
-                      points={lift.points}
-                      accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''} estimated 1RM progression line graph`}
-                      testID={`analytics-lift-graph-${liftId}`}
-                    />
-                  </View>
-                );
-              })}
+              <View style={styles.sectionHeadRow} testID="analytics-progression-whisper">
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Top lifts
+                </Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  {joinFacts(['Est. 1RM', unit])}
+                </Text>
+              </View>
+              <View style={ruleStyleFor('lifts')}>
+                {topLifts.map((lift) => {
+                  const { first, last, pct, figure } = lift.summary;
+                  const liftId = lift.key.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                  const pctAria = pct !== null ? `, ${pct >= 0 ? '+' : ''}${pct} percent` : '';
+                  const rowAria = `${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''}: estimated 1RM ${first} to ${last} ${unit}${pctAria} over ${lift.sessions} sessions`;
+                  const entryBody = (
+                    <>
+                      <Text style={[styles.liftName, { color: colors.text }]}>
+                        {lift.name}
+                      </Text>
+                      <Text
+                        testID={`analytics-lift-figure-${liftId}`}
+                        style={[styles.liftFigure, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {figure}
+                      </Text>
+                      <Text style={[styles.liftNote, { color: colors.textMuted }]}>
+                        {joinFacts([lift.setupLabel, 'est. 1RM'])}
+                      </Text>
+                    </>
+                  );
+                  return (
+                    <View
+                      key={lift.key}
+                      style={[styles.liftBlock, { borderBottomColor: colors.border }]}
+                      testID={`analytics-lift-${liftId}`}
+                    >
+                      {lift.slug ? (
+                        <Pressable
+                          onPress={() => navigateToExerciseDetail(lift.slug!)}
+                          accessibilityRole="button"
+                          accessibilityLabel={rowAria}
+                          testID={`analytics-lift-row-${liftId}`}
+                          style={({ pressed }) => [
+                            styles.liftEntry,
+                            pressed ? { opacity: PRESS_DIP } : null,
+                          ]}
+                        >
+                          {entryBody}
+                        </Pressable>
+                      ) : (
+                        <View
+                          accessibilityLabel={rowAria}
+                          testID={`analytics-lift-row-${liftId}`}
+                          style={styles.liftEntry}
+                        >
+                          {entryBody}
+                        </View>
+                      )}
+                      <TrendGraph
+                        points={lift.points}
+                        accessibilityLabel={`${lift.name}${lift.setupLabel ? ` (${lift.setupLabel})` : ''} estimated 1RM progression line graph`}
+                        testID={`analytics-lift-graph-${liftId}`}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
             </View>
           ) : null}
 
@@ -995,6 +1033,21 @@ const styles = StyleSheet.create({
   liftBlock: {
     borderBottomWidth: 1,
     paddingBottom: 12,
+  },
+  liftEntry: {
+    minHeight: 48,
+    paddingTop: 10,
+    paddingBottom: 6,
+    gap: 2,
+  },
+  liftName: {
+    ...theme.typography.mobileItemTitle,
+  },
+  liftFigure: {
+    ...theme.typography.mobileFigure,
+  },
+  liftNote: {
+    ...theme.typography.mobileMeta,
   },
   liftRow: {
     minHeight: 56,

@@ -1,22 +1,20 @@
 // app/+not-found.tsx
 //
-// THE DEAD END (docs/architecture/interval-thesis.md §8): "Nothing
-// runs here." The 404 is THE LIVE FIGURE's last case — the counter
-// rank in INK (the incumbent's red 404 broke the red law: a dead
-// end is neither record nor live; furniture and dead figures never
-// wear the red), one line of copy, one way back. No wordmark, no
-// title stack. Excluded from SB1 by filename, but it composes
-// ScreenScaffold anyway (the centered column + atmosphere read is
-// the same as every other screen).
+// THE DEAD END (THE TIMETABLE, run d15): "Nothing runs here."
+// "404" in mobileHero primary ink (never red — a dead end is neither
+// record nor live), one line of mobileBody copy in textSecondary, and
+// a 44px hairline-ruled row back home in mobileMeta primary ink. All
+// typography and colours come from theme tokens. Excluded from SB1 by
+// filename, composing ScreenScaffold for the centered column read.
 
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronRight } from '@tamagui/lucide-icons-2';
 import { ScreenScaffold } from '../components/composed';
-import { MobilePrimaryButton } from '../components/MobilePremium';
 import { useAppTheme } from '../context';
 import { replaceWithHome } from '../navigation';
 import { markNotFoundActive, markNotFoundInactive } from '../components/primitives/AuthGuard';
-import { INTERVAL, theme } from '../constants';
+import { BLOCK_GAP, PRESS_DIP, ROW_GAP, theme } from '../constants';
 
 // The honest dead end renders for EVERY visitor — a mistyped URL shows
 // this page, never a login wall. The mount effect exempts the screen
@@ -34,12 +32,24 @@ export default function NotFoundScreen() {
         <Text style={[styles.statement, { color: colors.text }]} testID="not-found-hero">
           404
         </Text>
-        <Text style={[styles.copy, { color: colors.textMuted }]}>
+        <Text style={[styles.copy, { color: colors.textSecondary }]}>
           Nothing runs here.
         </Text>
-        <MobilePrimaryButton onPress={replaceWithHome} style={styles.button}>
-          BACK TO HOME
-        </MobilePrimaryButton>
+        <Pressable
+          onPress={replaceWithHome}
+          accessibilityRole="button"
+          accessibilityLabel="Back to home"
+          style={({ pressed }) => [
+            styles.backRow,
+            { borderTopColor: colors.border, borderBottomColor: colors.border },
+            pressed ? { opacity: PRESS_DIP } : null,
+          ]}
+        >
+          <Text style={[styles.backLabel, { color: colors.text }]}>
+            Back to home
+          </Text>
+          <ChevronRight size={16} color={colors.textMuted} />
+        </Pressable>
       </View>
     </ScreenScaffold>
   );
@@ -54,14 +64,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   statement: {
-    ...INTERVAL.liveFigure,
+    ...theme.typography.mobileHero,
   },
   copy: {
-    ...theme.typography.mobileItemTitle,
-    marginTop: 36,
-    marginBottom: 40,
+    ...theme.typography.mobileBody,
+    marginTop: ROW_GAP,
+    marginBottom: BLOCK_GAP,
   },
-  button: {
-    alignSelf: 'stretch' as const,
+  backRow: {
+    minHeight: 44,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+  },
+  backLabel: {
+    ...theme.typography.mobileMeta,
   },
 });

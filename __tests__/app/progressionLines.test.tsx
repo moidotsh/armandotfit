@@ -205,15 +205,15 @@ describe('Progression lines count reps (Analytics + Exercise Detail)', () => {
       }),
     ];
 
-    // 1. Analytics — THE PROGRESSION
+    // 1. Analytics — Top lifts
     const analyticsRender = renderWithProviders(makeQueryClient(history), <AnalyticsScreen />);
     await waitFor(() => {
       expect(byTestId(analyticsRender.container, 'analytics-lift-lat-pulldown-dual-pulley')).toBeTruthy();
     });
 
-    expect(byTestId(analyticsRender.container, 'analytics-progression-whisper')?.textContent).toBe(
-      joinFacts(['THE PROGRESSION', 'EST. 1RM', 'LB']),
-    );
+    const whisperEl = byTestId(analyticsRender.container, 'analytics-progression-whisper');
+    const whisperTexts = Array.from(whisperEl?.querySelectorAll('text') ?? []).map((t) => t.textContent);
+    expect(whisperTexts).toEqual(['Top lifts', joinFacts(['Est. 1RM', 'lb'])]);
     const row = byTestId(analyticsRender.container, 'analytics-lift-row-lat-pulldown-dual-pulley');
     const fig = byTestId(analyticsRender.container, 'analytics-lift-figure-lat-pulldown-dual-pulley');
     expect(fig?.textContent).toBe(joinFacts(['390 → 400 lb', '+3%']));
@@ -464,5 +464,57 @@ describe('Progression lines count reps (Analytics + Exercise Detail)', () => {
     expect(byTestId(container, 'entry-plate-image-b')).toBeTruthy();
     expect(plate.textContent ?? '').not.toContain("'");
     expect(plate.textContent ?? '').not.toContain('"');
+  });
+
+  it('a long lift name on Analytics wraps full width without truncation above the figure and est. 1RM note', async () => {
+    const kgProfile: Profile = { ...SIGNED_IN_PROFILE, weightUnit: 'kg' };
+    const history = [
+      makeSession({
+        id: 's-2',
+        startedAt: daysAgoIso(2),
+        exerciseName: 'Straight-Arm Pulldown',
+        setupLabel: null,
+        weightLb: 100,
+        reps: 10,
+      }),
+      makeSession({
+        id: 's-1',
+        startedAt: daysAgoIso(10),
+        exerciseName: 'Straight-Arm Pulldown',
+        setupLabel: null,
+        weightLb: 88,
+        reps: 10,
+      }),
+    ];
+
+    const analyticsRender = renderWithProviders(
+      makeQueryClient(history, kgProfile),
+      <AnalyticsScreen />,
+    );
+    await waitFor(() => {
+      expect(
+        byTestId(analyticsRender.container, 'analytics-lift-row-straight-arm-pulldown-'),
+      ).toBeTruthy();
+    });
+
+    const whisperEl = byTestId(analyticsRender.container, 'analytics-progression-whisper');
+    const whisperTexts = Array.from(whisperEl?.querySelectorAll('text') ?? []).map(
+      (t) => t.textContent,
+    );
+    expect(whisperTexts).toEqual(['Top lifts', joinFacts(['Est. 1RM', 'kg'])]);
+
+    const row = byTestId(analyticsRender.container, 'analytics-lift-row-straight-arm-pulldown-')!;
+    const texts = Array.from(row.querySelectorAll('text'));
+    expect(texts[0]?.textContent).toBe('Straight-Arm Pulldown');
+    const nameKey = Object.keys(texts[0]!).find((k) => k.startsWith('__reactProps'));
+    const nameProps = nameKey
+      ? ((texts[0] as unknown as Record<string, Record<string, unknown>>)[nameKey] ?? {})
+      : {};
+    expect(nameProps.numberOfLines).toBeUndefined();
+
+    const fig = byTestId(analyticsRender.container, 'analytics-lift-figure-straight-arm-pulldown-');
+    expect(fig?.textContent).toContain('→');
+    expect(fig?.textContent).toContain('kg');
+    expect(texts[2]?.textContent).toBe('est. 1RM');
   });
 });
