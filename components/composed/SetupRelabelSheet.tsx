@@ -927,7 +927,7 @@ export function SetupRelabelResultLine({
                 { color: undoDisabled ? colors.textMuted : colors.text },
               ]}
             >
-              {undoBusy ? 'UNDOING' : 'UNDO'}
+              {undoBusy ? 'Undoing' : 'Undo'}
             </Text>
           </Pressable>
         ) : null}

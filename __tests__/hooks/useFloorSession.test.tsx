@@ -211,7 +211,7 @@ describe('useFloorSession — history-aware default setup hydration', () => {
     expect(after[0].loadBasis).toBe('total');
     // Station with a logged set stayed untouched.
     expect(after[1].sets).toHaveLength(1);
-    expect(after[1].setupLabel).toBe('eccentric');
+    expect(after[1].setupLabel).toBe('kneeling, rope');
     // Station whose setup/basis was chosen by hand kept the lifter's choice.
     expect(after[2].setupLabel).toBe('preacher bench');
     expect(after[2].loadBasis).toBe('total');

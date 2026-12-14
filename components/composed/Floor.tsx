@@ -1459,7 +1459,7 @@ export function Floor() {
                       }
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Add the ${otherWindow.toUpperCase()} exercises to this session${confirmAddWindow ? ' — tap again to confirm' : ''}`}
+                    accessibilityLabel={`Add the ${otherWindow.toUpperCase()} exercises to this session${confirmAddWindow ? ', tap again to confirm' : ''}`}
                     style={({ pressed }) => [
                       styles.boardRuledRow,
                       { borderBottomColor: colors.border },
@@ -1474,8 +1474,8 @@ export function Floor() {
                       ]}
                     >
                       {confirmAddWindow
-                        ? `TAP AGAIN · ADD ${otherWindow.toUpperCase()} BLOCK`
-                        : `+ ADD ${otherWindow.toUpperCase()} EXERCISES`}
+                        ? `Tap again · add ${otherWindow.toUpperCase()} block`
+                        : `+ Add ${otherWindow.toUpperCase()} exercises`}
                     </Text>
                     <ChevronRight size={20} color={colors.textMuted} />
                   </Pressable>
@@ -1652,7 +1652,7 @@ export function Floor() {
                               { color: undoDisabled ? colors.textMuted : colors.text },
                             ]}
                           >
-                            {undoBusy ? 'UNDOING' : 'UNDO'}
+                            {undoBusy ? 'Undoing' : 'Undo'}
                           </Text>
                         </Pressable>
                       ) : null}

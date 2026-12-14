@@ -541,7 +541,7 @@ describe('SetupRelabelResultLine — exact UNDO after merge, failed undo, partia
       'Merged Plain setup into dual pulley (2 lifts).',
       ['Plain setup', 'dual pulley'],
     );
-    expect(container.querySelector('[testid="result-undo"]')?.textContent).toBe('UNDO');
+    expect(container.querySelector('[testid="result-undo"]')?.textContent).toBe('Undo');
 
     // Advance past the 4-second toast window: inline UNDO stays in place.
     act(() => {
@@ -648,7 +648,7 @@ describe('SetupRelabelResultLine — exact UNDO after merge, failed undo, partia
       'Partially renamed station 2 to far column (100 lifts updated, 250 left).',
       ['station 2', 'far column'],
     );
-    expect(container.querySelector('[testid="result-undo"]')?.textContent).toBe('UNDO');
+    expect(container.querySelector('[testid="result-undo"]')?.textContent).toBe('Undo');
 
     await act(async () => {
       fireEvent.click(container.querySelector('[testid="result-undo"]')!);

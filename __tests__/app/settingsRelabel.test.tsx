@@ -328,7 +328,7 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
       ),
     ).toEqual(['station 2', 'dual pulley']);
     const undoBtn = container.querySelector('[testid="settings-setups-note-undo"]')!;
-    expect(undoBtn.textContent).toBe('UNDO');
+    expect(undoBtn.textContent).toBe('Undo');
 
     // Tap inline UNDO -> restores ONLY the moved rows and ONLY the moved holders;
     // holders that already carried "dual pulley" keep "dual pulley".

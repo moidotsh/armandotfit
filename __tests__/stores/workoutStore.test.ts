@@ -24,15 +24,15 @@ describe('workoutStore', () => {
     const exercises = useWorkoutStore.getState().draft!.exercises;
     expect(exercises.map((e) => e.exerciseName)).toEqual([
       'Lat Pulldown',
-      'Machine Ab Crunch',
+      'Cable Crunch',
       'Dumbbell Curl',
       'Face Pull',
     ]);
     // Authored setup labels carried from the program slot.
     expect(exercises[0].authoredLabel).toBe('underhand, lat bar');
     expect(exercises[0].setupLabel).toBe('underhand, lat bar');
-    expect(exercises[1].authoredLabel).toBe('eccentric');
-    expect(exercises[1].setupLabel).toBe('eccentric');
+    expect(exercises[1].authoredLabel).toBe('kneeling, rope');
+    expect(exercises[1].setupLabel).toBe('kneeling, rope');
     expect(exercises[0]).not.toHaveProperty('tags');
     // The armed-set model (signal-thesis §7): draft rows exist ONLY
     // once logged — the stage's armed slab commits rows; it never

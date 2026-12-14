@@ -6,7 +6,7 @@
 //   RemoveSlotGlyph   the row's ✕ — two-tap confirm (the receipt-delete
 //                     grammar), writing removed:true
 //   RestoreSlotGlyph  the ↺ on a removed row's ghost — clears the edit
-//   AddExerciseRow    the window's + ADD EXERCISE line (edit mode only)
+//   AddExerciseRow    the window's + Add exercise line (edit mode only)
 //   RxEditSheet       the prescription bench: set range + rep range as
 //                     steppers, the slot's DEFAULT one tap back
 //   SetupPinSheet     the setup bench: pin one setup label (or plain
@@ -182,7 +182,7 @@ export function RestoreSlotGlyph({
 
 // ── THE WINDOW'S ADD LINE ─────────────────────────────────────────────
 
-/** The + ADD EXERCISE line — edit mode only, closing each window's
+/** The + Add exercise line — edit mode only, closing each window's
  * slot list. */
 export function AddExerciseRow({
   onPress,
@@ -201,7 +201,7 @@ export function AddExerciseRow({
       testID={testID}
     >
       <Plus size={16} color={colors.textMuted} />
-      <Text style={[styles.addRowLabel, { color: colors.textSecondary }]}>ADD EXERCISE</Text>
+      <Text style={[styles.addRowLabel, { color: colors.textSecondary }]}>Add exercise</Text>
     </Pressable>
   );
 }

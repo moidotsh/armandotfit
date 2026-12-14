@@ -1186,7 +1186,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
     ).toBe('Moved 14 plain lifts to dual pulley.');
     const undoBtn = container.querySelector('[testid="stage-setup-continuity-undo"]');
     expect(undoBtn).not.toBeNull();
-    expect(undoBtn!.textContent).toBe('UNDO');
+    expect(undoBtn!.textContent).toBe('Undo');
 
     // Tap UNDO -> restores exact changed rows and moved holders, refreshes history
     fireEvent.click(undoBtn!);

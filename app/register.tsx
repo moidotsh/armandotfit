@@ -40,7 +40,7 @@ import {
 const PITCH: ReadonlyArray<{ label: string; fact: string }> = [
   {
     label: 'The program',
-    fact: 'Four days a week, the whole body — one-a-day or AM/PM.',
+    fact: 'Four days a week, the whole body: one-a-day or AM/PM.',
   },
   {
     label: 'The logger',
@@ -48,7 +48,7 @@ const PITCH: ReadonlyArray<{ label: string; fact: string }> = [
   },
   {
     label: 'The numbers',
-    fact: 'PRs, streaks, and the next plate jump — computed, not guessed.',
+    fact: 'PRs, streaks, and the next plate jump, computed not guessed.',
   },
 ];
 
