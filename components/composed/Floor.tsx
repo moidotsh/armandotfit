@@ -17,7 +17,12 @@
 // question: the rest clock while rest runs, the armed expression
 // otherwise (the logger never scrolls away). The finish sheet lists
 // the stations that logged sets but carry no verdict and rates them
-// there, says which logged nothing, and never blocks Save (d24).
+// there, says which logged nothing, and never blocks Save (d24). The
+// per-hand helper line on the dock ends in "Fix past sets" when the
+// setup has logged per-hand rows (d25), and when the active station
+// completes unrated the scroller moves once, without animation, so the
+// rating row sits above the dock (d25): the question is on screen when
+// it is asked.
 //
 // Self-sufficient: reads the workout store directly (no prop drilling
 // of store actions) and composes useFloorSession for the draft
@@ -410,9 +415,14 @@ export function Floor() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
   // The shared relabel sheet opened from the Floor's "Fix past sets"
-  // (d22), landing on its LOAD BASIS section.
+  // (d22), landing on its LOAD BASIS section — from the setup sheet's
+  // button and from the dock's helper line (d25), one handler.
   const [basisSheetOpen, setBasisSheetOpen] = useState(false);
   const basisHoldersRef = useRef<HolderLoadBasisSnapshot | null>(null);
+  const openFixPastSets = useCallback(() => {
+    setSetupSheetOpen(false);
+    setBasisSheetOpen(true);
+  }, []);
   const [pendingStationRemove, setPendingStationRemove] =
     useState<PendingStationRemove | null>(null);
   const stationRemoveOpenedAtRef = useRef(0);
@@ -1079,6 +1089,19 @@ export function Floor() {
     [movementSetups],
   );
 
+  // d25 — the dock's way in under the setup sheet's own rule: the
+  // station's setup is per hand and its summary counts rows with sets
+  // in history (SetupSheet's `showFixPastSets`, same list, same key).
+  const canFixPastSets = useMemo(
+    () =>
+      exercise != null &&
+      exercise.loadBasis === 'per-side' &&
+      (movementSetups.find((item) => item.key === setupKey(exercise.exerciseName, exercise.setupLabel))
+        ?.instanceCount ??
+        0) > 0,
+    [exercise?.exerciseName, exercise?.setupLabel, exercise?.loadBasis, movementSetups],
+  );
+
   const handleFloorSheetRelabeled = async (outcome: SetupRelabelOutcome) => {
     if (outcome.result.changed.length > 0) {
       syncHoldersWithRelabel(outcome.exerciseName, outcome.oldLabel, outcome.targetLabel);
@@ -1433,6 +1456,58 @@ export function Floor() {
     exercise.rating == null;
   const stationComplete =
     targetSets > 0 && (exercise?.sets.length ?? 0) >= targetSets;
+
+  // d25 — THE QUESTION ON SCREEN: when the active station becomes
+  // complete (every planned set logged) and carries no verdict, the
+  // kicker asks for the rating, so the rating row must be visible. The
+  // row's frame and the dock's top edge are measured in window
+  // coordinates; when the row is not fully visible above the dock the
+  // scroller moves once, just enough to bring it there (the row keeps
+  // the air the layout already gives it), without animation. Never
+  // when the row is already visible, never on any other state change.
+  const ratingRowRef = useRef<View>(null);
+  const dockRef = useRef<View>(null);
+  const ratingAskRef = useRef<{ key: string | null; complete: boolean } | null>(null);
+  const activeLocalId = exercise?.localId ?? null;
+  const activeRating = exercise?.rating ?? null;
+  useEffect(() => {
+    const prev = ratingAskRef.current;
+    ratingAskRef.current = { key: activeLocalId, complete: stationComplete };
+    // The first run only records the opening state; a station that was
+    // already complete does not count as becoming complete.
+    if (!prev || !stationComplete || prev.complete) return;
+    if (activeRating != null || scrollerH <= 0) return;
+    const row = ratingRowRef.current;
+    const dock = dockRef.current;
+    if (!row || !dock) return;
+    if (typeof row.measureInWindow !== 'function' || typeof dock.measureInWindow !== 'function') {
+      return;
+    }
+    // Both measurements answer asynchronously; the one scroll waits for both.
+    const frames: { row?: { y: number; h: number }; dock?: { y: number } } = {};
+    const decide = () => {
+      if (!frames.row || !frames.dock) return;
+      const dockTop = frames.dock.y;
+      const rowTop = frames.row.y;
+      const rowBottom = frames.row.y + frames.row.h;
+      let delta = 0;
+      if (rowBottom > dockTop) delta = rowBottom - dockTop;
+      else if (rowTop < dockTop - scrollerH) delta = rowTop - (dockTop - scrollerH);
+      if (delta === 0) return;
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, scrollYRef.current + delta),
+        animated: false,
+      });
+    };
+    row.measureInWindow((_x, y, _w, h) => {
+      frames.row = { y, h };
+      decide();
+    });
+    dock.measureInWindow((_x, y) => {
+      frames.dock = { y };
+      decide();
+    });
+  }, [activeLocalId, activeRating, stationComplete, scrollerH]);
   // d24 — THE COUNT: before completion it is the muted fact ("Sets · 1 of 2
   // done"); once every planned set is logged it becomes a filled ink tag
   // ("All sets done", the PR tag's shape in ink instead of red) with the
@@ -1998,15 +2073,17 @@ export function Floor() {
                   ruled Next time line replaces the question when the plan can
                   project next session (sentence fallback otherwise). */}
               {exercise.sets.length > 0 ? (
-                <VerdictRow
-                  rating={exercise.rating}
-                  bodyweight={isBodyweight}
-                  nextCopy={nextStationCopy}
-                  onRate={(r) => setDraftExerciseRating(exercise.localId, r)}
-                  complete={stationComplete}
-                  plannedSets={targetSets}
-                  testID={`stage-rating-${exercise.localId}`}
-                />
+                <View ref={ratingRowRef}>
+                  <VerdictRow
+                    rating={exercise.rating}
+                    bodyweight={isBodyweight}
+                    nextCopy={nextStationCopy}
+                    onRate={(r) => setDraftExerciseRating(exercise.localId, r)}
+                    complete={stationComplete}
+                    plannedSets={targetSets}
+                    testID={`stage-rating-${exercise.localId}`}
+                  />
+                </View>
               ) : null}
 
               {index < exercises.length - 1 ?(
@@ -2133,7 +2210,10 @@ export function Floor() {
         {/* THE DOCK ZONE — ONE instrument under the screen's one 2px
             rule, never scrolling away: the logger (iron) or the cardio
             dock (the machines). The focus follows the last board tap —
-            one counter, one question at a time. */}
+            one counter, one question at a time. The zone's own frame is
+            the dock's top edge, measured so the rating row can be
+            brought above it (d25). */}
+        <View ref={dockRef}>
         {instrument === 'cardio' && activeCardio ? (
           <TheCardioDock
             station={activeCardio.station}
@@ -2163,12 +2243,15 @@ export function Floor() {
             rest={restLine}
             suggestArm={suggestArm}
             unit={unit}
+            canFixPastSets={canFixPastSets}
+            onFixPastSets={openFixPastSets}
             onLog={handleLog}
             onChangeWeight={(weight) => setArmed({ ...armed, weight })}
             onChangeReps={(reps) => setArmed({ ...armed, reps })}
             testID="armed-set"
           />
         ) : null}
+        </View>
 
         {/* Finish — the summary sheet. */}
         <MobileDialog
@@ -2467,10 +2550,7 @@ export function Floor() {
             onOfflineFirstSetup={handleOfflineFirstSetup}
             onChangeLoadBasis={handleChangeLoadBasis}
             onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
-            onFixPastSets={() => {
-              setSetupSheetOpen(false);
-              setBasisSheetOpen(true);
-            }}
+            onFixPastSets={openFixPastSets}
             testID="stage-setup-sheet"
           />
         ) : null}

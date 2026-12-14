@@ -1,7 +1,8 @@
 // __tests__/components/TheLogger.test.tsx
 // THE LOGGER under THE TIMETABLE: one live figure, one stepper adjusting the
 // armed field, the full-bleed red rest band with ±15 s buttons, the next-set
-// row, settled-rest clear, beyond-the-plan copy, and constant-height exchange.
+// row, settled-rest clear, beyond-the-plan copy, constant-height exchange, and
+// (d25) the "Fix past sets" link at the helper line's end.
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
@@ -11,6 +12,8 @@ import { ThemeProvider } from '../../context';
 import {
   TheLogger,
   BASIS_HINT_TEXT,
+  BASIS_HINT_FIX_TEXT,
+  BASIS_HINT_FIX_LINK_HEIGHT,
   loggerBasisCaption,
   loggerDockHeight,
 } from '../../components/composed/TheLogger';
@@ -526,6 +529,147 @@ describe('TheLogger — one live figure, one stepper, and the red rest band', ()
       expect(flattenedStyle(rest.container.querySelector('[testid="hr-basis-hint-slot"]')).minHeight).toBe(19);
       expect(rest.container.querySelector('[testid="hr-log"]')).not.toBeNull();
       rest.unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+// ── d25: the way in from the gym floor ────────────────────────────────
+// The helper line is where a lifter notices the per-hand problem; with a
+// way in (the setup has logged per-hand rows) it ends in a "Fix past
+// sets" link in the kit's link grammar: ink, underlined, the same type
+// size, sentence case, a 44px target (the register row's link).
+
+describe('TheLogger — d25 the helper line ends in "Fix past sets" when the setup can be fixed', () => {
+  it('shows the link only on a per-hand station with the flag and the handler; the line reads exactly as before otherwise', () => {
+    const onFixPastSets = vi.fn();
+    const without = [
+      { loadBasis: 'per-side' as const },
+      { loadBasis: 'per-side' as const, canFixPastSets: true },
+      { loadBasis: 'total' as const, canFixPastSets: true, onFixPastSets },
+    ];
+    for (const props of without) {
+      const { container, unmount } = render(
+        <Wrap>
+          <TheLogger {...base} {...props} testID="n" />
+        </Wrap>,
+      );
+      expect(container.querySelector('[testid="stage-basis-hint-fix"]')).toBeNull();
+      // A per-hand station keeps its plain sentence; a total station has no line at all.
+      expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent ?? null).toBe(
+        props.loadBasis === 'per-side' ? BASIS_HINT_TEXT : null,
+      );
+      unmount();
+    }
+  });
+
+  it('the link: role link, the sentence then "Fix past sets" in ink and underlined at the meta type size, a 44px target, and one call per tap — in the armed dock and in the rest band', () => {
+    const onFixPastSets = vi.fn();
+    const armed = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          unit="lb"
+          loadBasis="per-side"
+          canFixPastSets
+          onFixPastSets={onFixPastSets}
+          testID="f"
+        />
+      </Wrap>,
+    );
+    const link = armed.container.querySelector('[testid="stage-basis-hint-fix"]')!;
+    expect(link).not.toBeNull();
+    expect(link.getAttribute('accessibilityrole')).toBe('link');
+    expect(link.getAttribute('role')).toBe('link');
+    // The sentence stays whole and the link is its last words; the line never truncates.
+    const sentence = armed.container.querySelector('[testid="stage-basis-hint"]')!;
+    expect(sentence.textContent).toBe(`${BASIS_HINT_TEXT} ${BASIS_HINT_FIX_TEXT}`);
+    expect(sentence.textContent).toBe("You type one hand's weight. Two are carried. Fix past sets");
+    expect(sentence.getAttribute('numberoflines')).toBeNull();
+    const word = armed.container.querySelector('[testid="stage-basis-hint-fix-word"]')!;
+    expect(word.textContent).toBe('Fix past sets');
+    const wordStyle = flattenedStyle(word);
+    expect(wordStyle.textDecorationLine).toBe('underline');
+    expect(wordStyle.color).toBe(theme.colors.light.text);
+    expect(wordStyle.fontSize).toBeUndefined();
+    // Same type size as the sentence: the kit's meta style.
+    const sentenceStyle = flattenedStyle(sentence);
+    expect(sentenceStyle.fontSize).toBe(14);
+    expect(sentenceStyle.fontWeight).toBe('500');
+    // The kit's link target: the whole line, 44 tall.
+    expect(flattenedStyle(link).minHeight).toBe(BASIS_HINT_FIX_LINK_HEIGHT);
+    expect(BASIS_HINT_FIX_LINK_HEIGHT).toBe(44);
+    // In the helper slot, between the exchange slot and the stepper, as before.
+    const slot = armed.container.querySelector('[testid="f-basis-hint-slot"]')!;
+    const stepper = armed.container.querySelector('[testid="f-stepper"]')!;
+    expect(slot.contains(link)).toBe(true);
+    expect(slot.compareDocumentPosition(stepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(link);
+    expect(onFixPastSets).toHaveBeenCalledTimes(1);
+    armed.unmount();
+
+    const rest = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          unit="lb"
+          loadBasis="per-side"
+          canFixPastSets
+          onFixPastSets={onFixPastSets}
+          rest={{ readout: '1:12', settled: false, onDismiss: () => {} }}
+          testID="r"
+        />
+      </Wrap>,
+    );
+    const restLink = rest.container.querySelector('[testid="stage-basis-hint-fix"]')!;
+    expect(restLink).not.toBeNull();
+    expect(restLink.textContent).toBe(`${BASIS_HINT_TEXT} ${BASIS_HINT_FIX_TEXT}`);
+    fireEvent.click(restLink);
+    expect(onFixPastSets).toHaveBeenCalledTimes(2);
+    rest.unmount();
+  });
+
+  it('the dock at 375 with the link: the helper line is 44 tall (the link target) and the dock height says so; the Log set plate stays', () => {
+    // 375x667 (compact): slot 213 + chrome 134 = 347 on a total station;
+    // the helper line adds 19, or 44 with the link (391). At 390x844:
+    // 377 + 19 = 396, or 421 with the link.
+    expect(loggerDockHeight(667, 'per-side', true)).toEqual({ compact: true, dock: 391 });
+    expect(loggerDockHeight(844, 'per-side', true)).toEqual({ compact: false, dock: 421 });
+    expect(loggerDockHeight(667, 'per-side', false)).toEqual({ compact: true, dock: 366 });
+    expect(loggerDockHeight(667, 'total', true)).toEqual({ compact: true, dock: 347 });
+
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const withLink = render(
+        <Wrap>
+          <TheLogger
+            {...base}
+            unit="lb"
+            loadBasis="per-side"
+            canFixPastSets
+            onFixPastSets={() => {}}
+            testID="l"
+          />
+        </Wrap>,
+      );
+      const link = withLink.container.querySelector('[testid="stage-basis-hint-fix"]')!;
+      expect(flattenedStyle(link).minHeight).toBe(44);
+      // The slot's own floor is the one meta line; the link box sets the height.
+      expect(flattenedStyle(withLink.container.querySelector('[testid="l-basis-hint-slot"]')).minHeight).toBe(19);
+      // The exchange slot is untouched: the rest band repaints inside it.
+      expect(flattenedStyle(withLink.container.querySelector('[testid="l-exchange-slot"]')).height).toBe(213);
+      const log = withLink.container.querySelector('[testid="l-log"]')!;
+      expect(log).not.toBeNull();
+      const stepper = withLink.container.querySelector('[testid="l-stepper"]')!;
+      expect(link.compareDocumentPosition(stepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(stepper.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      withLink.unmount();
     } finally {
       spy.mockRestore();
     }

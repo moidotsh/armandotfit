@@ -7,12 +7,16 @@
 // Owns its own exact-count read (all time, past the 200-session cache),
 // silent loading state, rename-collision detection, merge weight-gap fact
 // line, offline guard, tracked write, and inline lossless UNDO result line.
-// The LOAD BASIS section explains itself in the lifter's own figures,
-// never writes on one tap (the plate arms first), and reports upward
-// only that a relabel, a basis change, or a restore landed. Its SESSIONS
-// list (d26) names every session the fix would touch, newest first,
-// every one checked; unchecking one takes it out of every figure and out
-// of the write, so a session fixed once is never fixed twice.
+// The LOAD BASIS section explains itself in the lifter's own figures —
+// every load through the app's formatter with its unit word ("37.5 kg"),
+// never a whole-number round (d25) — never writes on one tap (the plate
+// arms first), and reports upward only that a relabel, a basis change,
+// or a restore landed. Its SESSIONS list (d26) names every session the
+// fix would touch, newest first, every one checked; unchecking one takes
+// it out of every figure and out of the write, so a session fixed once
+// is never fixed twice. Once the UNDO lands the sheet re-runs its read
+// and the explain line, the fact line and both options return under
+// "Restored." without reopening (d25).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -38,6 +42,7 @@ import { PRESS_DIP, theme } from '../../constants';
 import {
   MAX_SETUP_LABEL_LENGTH,
   WorkoutService,
+  fromTotalLoadKg,
   normalizeSetupLabel,
   totalLoadKg,
   type LoadBasis,
@@ -48,7 +53,6 @@ import {
   formatWeight,
   joinFacts,
   logger,
-  toDisplayWeight,
   type WeightUnit,
 } from '../../utils';
 import {
@@ -253,12 +257,18 @@ export function hasMergeWeightGap(
   return Math.abs(sourceTotal - targetTotal) / maxLoad >= MERGE_WEIGHT_GAP_RATIO;
 }
 
+/** One load as the sheet prints it everywhere: the app's formatter in the
+ *  display unit, then the unit word — "37.5 kg", "165.3 lb" (d25). */
+function formatLoadWithUnit(weightKg: number, unit: WeightUnit): string {
+  return `${formatWeight(weightKg, unit)} ${unit}`;
+}
+
 function formatSingleWeightForGap(
   weightKg: number,
   basis: LoadBasis,
   unit: WeightUnit,
 ): string {
-  const base = `${formatWeight(weightKg, unit)} ${unit}`;
+  const base = formatLoadWithUnit(weightKg, unit);
   return basis === 'per-side' ? `${base} per hand` : base;
 }
 
@@ -485,23 +495,23 @@ export function formatUndoSuccessText(restoredCount: number): string {
 // LOAD BASIS (d22) — the copy, in the lifter's own figures
 // ──────────────────────────────────────────────────────────────────────
 
-function formatWholeDisplayWeight(weightKg: number, unit: WeightUnit): string {
-  return String(Math.round(toDisplayWeight(weightKg, unit)));
-}
-
 /** The figures the section speaks in, computed at read in the display
- * unit: the lifter's latest typed number (`weight`), the number it
- * becomes when halved (`half`), and the total it reads as today. A
- * setup with no logged weight has none — the section stays silent. */
+ *  unit and printed with their unit word through the app's formatter
+ *  (never a hand-rolled round, d25): the lifter's latest typed number
+ *  (`weight`, "37.5 kg"), the number it becomes when halved (`half` —
+ *  the same halving the write performs, `fromTotalLoadKg`), and the
+ *  total it reads as today. A setup with no logged weight has none —
+ *  the section stays silent. */
 export function basisFigures(
   lastWeightKg: number | null,
   unit: WeightUnit,
 ): { weight: string; half: string; total: string } | null {
   if (lastWeightKg == null || lastWeightKg <= 0) return null;
-  const weight = formatWholeDisplayWeight(lastWeightKg, unit);
-  const half = formatWholeDisplayWeight(lastWeightKg / 2, unit);
-  const total = formatWholeDisplayWeight(totalLoadKg(lastWeightKg, 'per-side'), unit);
-  return { weight, half, total };
+  return {
+    weight: formatLoadWithUnit(lastWeightKg, unit),
+    half: formatLoadWithUnit(fromTotalLoadKg(lastWeightKg, 'per-side'), unit),
+    total: formatLoadWithUnit(totalLoadKg(lastWeightKg, 'per-side'), unit),
+  };
 }
 
 function pluralSets(count: number): string {
@@ -509,7 +519,8 @@ function pluralSets(count: number): string {
 }
 
 /** The fact line: "Per hand. {sets} sets in {sessions} sessions, the
- * latest {weight} per hand ({total} total)." */
+ * latest {weight} per hand ({total} total)." — each figure already
+ * carries its unit word (d25). */
 export function formatBasisFactLine(
   summary: Pick<SetupLoadBasisSummary, 'sets' | 'sessions'>,
   figures: { weight: string; total: string },
@@ -667,6 +678,10 @@ export function SetupRelabelSheet({
   } | null>(null);
   const [basisRestored, setBasisRestored] = useState(false);
   const [basisError, setBasisError] = useState<string | null>(null);
+  // d25 — bumped once the UNDO lands so the read below runs again for
+  // the same setup (its deps would otherwise hold: the basis never
+  // moved on a halve-numbers write and its undo).
+  const [basisReadKey, setBasisReadKey] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   const scrolledToBasisRef = useRef(false);
   const basisSectionYRef = useRef<number | null>(null);
@@ -731,7 +746,8 @@ export function SetupRelabelSheet({
 
   // The LOAD BASIS pre-write read: the setup's per-side rows all time,
   // only when the setup is per hand today. Prints nothing while loading.
-  // A fresh read re-checks every session.
+  // A fresh read re-checks every session. The same call runs again after
+  // the UNDO lands (d25, `basisReadKey`), so the section returns.
   useEffect(() => {
     if (!open || setupKeyId === null || !online || setup?.basis !== 'per-side') return;
     let cancelled = false;
@@ -750,7 +766,7 @@ export function SetupRelabelSheet({
     return () => {
       cancelled = true;
     };
-  }, [open, exerciseName, setupKeyId, setupLabel, setup?.basis, online]);
+  }, [open, exerciseName, setupKeyId, setupLabel, setup?.basis, online, basisReadKey]);
 
   // The Floor's way in lands on the LOAD BASIS section.
   useEffect(() => {
@@ -1002,7 +1018,13 @@ export function SetupRelabelSheet({
       }
       await onLoadBasisRestored?.(report.outcome);
       setBasisReport(null);
+      setBasisError(null);
+      setBasisChoice(null);
       setBasisRestored(true);
+      // d25 — "Restored." prints, and the read runs again: the explain
+      // line, the fact line and both options come back under it as soon
+      // as it answers, every session checked afresh.
+      setBasisReadKey((key) => key + 1);
     } catch (e) {
       logger.warn('mutations', 'restore setup load basis failed:', e);
       setBasisError('Could not undo. Please try again.');
@@ -1248,7 +1270,7 @@ export function SetupRelabelSheet({
                         </Pressable>
                       ) : null}
                     </View>
-                    {basisError ? (
+                    {basisReport && basisError ? (
                       <Text
                         style={[styles.fieldError, { color: colors.brandText }]}
                         testID={`${testID}-basis-error`}
@@ -1257,7 +1279,12 @@ export function SetupRelabelSheet({
                       </Text>
                     ) : null}
                   </View>
-                ) : (
+                ) : null}
+                {/* d25 — the section body (explain, fact, SESSIONS, both
+                    options, the plate) renders whenever no write result
+                    stands: before a write, and again under "Restored."
+                    once the post-undo read answers. */}
+                {basisReport ? null : basisSectionVisible ? (
                   <>
                     <Text
                       style={[styles.meta, { color: colors.textMuted }]}
@@ -1368,7 +1395,7 @@ export function SetupRelabelSheet({
                       </>
                     ) : null}
                   </>
-                )}
+                ) : null}
               </View>
             ) : null}
           </ScrollView>

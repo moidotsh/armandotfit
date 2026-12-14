@@ -42,9 +42,9 @@ import {
   type SetupRelabelRow,
   type SetupSentencePart,
 } from '../../components/composed';
-import { WorkoutService } from '../../services';
+import { WorkoutService, fromTotalLoadKg } from '../../services';
 import { useNetworkStore } from '../../stores';
-import { fromDisplayWeight, joinFacts } from '../../utils';
+import { fromDisplayWeight, formatWeight, joinFacts } from '../../utils';
 import type {
   RelabelCounts,
   RepositoryResult,
@@ -996,41 +996,41 @@ async function renderBasisSheet(
 
 describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and never writes on one tap', () => {
   it('pure copy: the figures in the display unit, whole; the fact line; both options\' two consequence lines; the plate; the result', () => {
-    expect(basisFigures(fromDisplayWeight(60, 'lb'), 'lb')).toEqual({ weight: '60', half: '30', total: '120' });
+    expect(basisFigures(fromDisplayWeight(60, 'lb'), 'lb')).toEqual({ weight: '60 lb', half: '30 lb', total: '120 lb' });
     expect(basisFigures(null, 'lb')).toBeNull();
     expect(basisFigures(0, 'lb')).toBeNull();
-    expect(basisFigures(27.2155, 'kg')).toEqual({ weight: '27', half: '14', total: '54' });
+    expect(basisFigures(27.2155, 'kg')).toEqual({ weight: '27.2 kg', half: '13.6 kg', total: '54.4 kg' });
     expect(formatBasisFactLine(BSS_SUMMARY, basisFigures(fromDisplayWeight(60, 'lb'), 'lb')!)).toBe(
-      'Per hand. 12 sets in 4 sessions, the latest 60 per hand (120 total).',
+      'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
     );
-    expect(formatBasisFactLine({ sets: 1, sessions: 1 }, { weight: '60', total: '120' })).toBe(
-      'Per hand. 1 set in 1 session, the latest 60 per hand (120 total).',
+    expect(formatBasisFactLine({ sets: 1, sessions: 1 }, { weight: '60 lb', total: '120 lb' })).toBe(
+      'Per hand. 1 set in 1 session, the latest 60 lb per hand (120 lb total).',
     );
-    expect(formatBasisTotalOption(12, { weight: '60' })).toEqual({
-      first: '60 stays 60 and now reads as 60 total. Same for all 12 sets.',
+    expect(formatBasisTotalOption(12, { weight: '60 lb' })).toEqual({
+      first: '60 lb stays 60 lb and now reads as 60 lb total. Same for all 12 sets.',
       second: 'Next sessions open on total: type the weight you carry.',
     });
-    expect(formatBasisHalfOption(12, { weight: '60', half: '30' })).toEqual({
-      first: '60 becomes 30 per hand (60 total). Same for all 12 sets.',
+    expect(formatBasisHalfOption(12, { weight: '60 lb', half: '30 lb' })).toEqual({
+      first: '60 lb becomes 30 lb per hand (60 lb total). Same for all 12 sets.',
       second: "Next sessions open per hand: type one hand's weight.",
     });
     expect(formatBasisPlateLabel(12, false)).toBe('Change 12 sets');
     expect(formatBasisPlateLabel(12, true)).toBe('Tap again to change 12 sets');
     expect(formatBasisPlateLabel(1, true)).toBe('Tap again to change 1 set');
-    expect(formatBasisResultText('read-as-total', 12, { weight: '60', half: '30' })).toBe(
-      'Read 12 sets as totals. 60 is now 60 total.',
+    expect(formatBasisResultText('read-as-total', 12, { weight: '60 lb', half: '30 lb' })).toBe(
+      'Read 12 sets as totals. 60 lb is now 60 lb total.',
     );
-    expect(formatBasisResultText('halve-numbers', 12, { weight: '60', half: '30' })).toBe(
-      'Halved 12 sets. 60 is now 30 per hand.',
+    expect(formatBasisResultText('halve-numbers', 12, { weight: '60 lb', half: '30 lb' })).toBe(
+      'Halved 12 sets. 60 lb is now 30 lb per hand.',
     );
     // Plain words, no em dashes anywhere the section speaks.
     for (const text of [
       LOAD_BASIS_EXPLAIN,
-      formatBasisFactLine(BSS_SUMMARY, { weight: '60', total: '120' }),
-      formatBasisTotalOption(12, { weight: '60' }).first,
-      formatBasisTotalOption(12, { weight: '60' }).second,
-      formatBasisHalfOption(12, { weight: '60', half: '30' }).first,
-      formatBasisHalfOption(12, { weight: '60', half: '30' }).second,
+      formatBasisFactLine(BSS_SUMMARY, { weight: '60 lb', total: '120 lb' }),
+      formatBasisTotalOption(12, { weight: '60 lb' }).first,
+      formatBasisTotalOption(12, { weight: '60 lb' }).second,
+      formatBasisHalfOption(12, { weight: '60 lb', half: '30 lb' }).first,
+      formatBasisHalfOption(12, { weight: '60 lb', half: '30 lb' }).second,
     ]) {
       expect(text).not.toContain('—');
       expect(text).not.toContain('per side');
@@ -1131,7 +1131,7 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
       'These sets were entered per hand: the number you typed was read as one of two equal weights and doubled.',
     );
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 4 sessions, the latest 60 per hand (120 total).',
+      'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
     );
     const options = Array.from(section.querySelectorAll('[testid^="relabel-basis-option-"]')).filter(
       (o) => !o.getAttribute('testid')?.endsWith('-title'),
@@ -1144,13 +1144,13 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
       'Read as totals',
     );
     expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
-      'Read as totals60 stays 60 and now reads as 60 total. Same for all 12 sets.Next sessions open on total: type the weight you carry.',
+      'Read as totals60 lb stays 60 lb and now reads as 60 lb total. Same for all 12 sets.Next sessions open on total: type the weight you carry.',
     );
     expect(container.querySelector('[testid="relabel-basis-option-half-title"]')?.textContent).toBe(
       'Keep per hand, halve the numbers',
     );
     expect(container.querySelector('[testid="relabel-basis-option-half"]')?.textContent).toBe(
-      "Keep per hand, halve the numbers60 becomes 30 per hand (60 total). Same for all 12 sets.Next sessions open per hand: type one hand's weight.",
+      "Keep per hand, halve the numbers60 lb becomes 30 lb per hand (60 lb total). Same for all 12 sets.Next sessions open per hand: type one hand's weight.",
     );
     // Each option's consequence lines sit under its title in the meta style.
     for (const slug of ['total', 'half']) {
@@ -1307,7 +1307,7 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
     const resultLine = container.querySelector('[testid="relabel-basis-result"]')!;
     expect(resultLine).not.toBeNull();
     expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
-      'Halved 12 sets. 60 is now 30 per hand.',
+      'Halved 12 sets. 60 lb is now 30 lb per hand.',
     );
     // The options and plate are gone; the section stays for the result.
     expect(container.querySelector('[testid="relabel-basis-option-total"]')).toBeNull();
@@ -1340,7 +1340,7 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
       fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
     });
     expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
-      'Read 12 sets as totals. 60 is now 60 total.',
+      'Read 12 sets as totals. 60 lb is now 60 lb total.',
     );
 
     // The host's invalidation re-reads the setup on total: the section's
@@ -1361,7 +1361,7 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
     );
     expect(container.querySelector('[testid="relabel-basis-explain"]')).toBeNull();
     expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
-      'Read 12 sets as totals. 60 is now 60 total.',
+      'Read 12 sets as totals. 60 lb is now 60 lb total.',
     );
     await act(async () => {
       fireEvent.click(container.querySelector('[testid="relabel-undo"]')!);
@@ -1510,7 +1510,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     const { container, changeSpy } = await renderScopedSheet();
     changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 3 sessions, the latest 60 per hand (120 total).',
+      'Per hand. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb total).',
     );
     expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toContain('Same for all 12 sets.');
     fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
@@ -1532,13 +1532,13 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     fireEvent.click(newest);
     expect(newest.querySelector('check')).toBeNull();
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 8 sets in 2 sessions, the latest 55 per hand (110 total).',
+      'Per hand. 8 sets in 2 sessions, the latest 55 lb per hand (110 lb total).',
     );
     expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
-      'Read as totals55 stays 55 and now reads as 55 total. Same for all 8 sets.Next sessions open on total: type the weight you carry.',
+      'Read as totals55 lb stays 55 lb and now reads as 55 lb total. Same for all 8 sets.Next sessions open on total: type the weight you carry.',
     );
     expect(container.querySelector('[testid="relabel-basis-option-half"]')?.textContent).toBe(
-      "Keep per hand, halve the numbers55 becomes 28 per hand (55 total). Same for all 8 sets.Next sessions open per hand: type one hand's weight.",
+      "Keep per hand, halve the numbers55 lb becomes 27.5 lb per hand (55 lb total). Same for all 8 sets.Next sessions open per hand: type one hand's weight.",
     );
     expect(plate.textContent).toBe('Change 8 sets');
     // The other two stay checked.
@@ -1546,7 +1546,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
 
     fireEvent.click(newest);
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 3 sessions, the latest 60 per hand (120 total).',
+      'Per hand. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb total).',
     );
     expect(plate.textContent).toBe('Change 12 sets');
   });
@@ -1578,7 +1578,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     // Re-check one: the figures come back over that session alone.
     fireEvent.click(container.querySelector('[testid="relabel-basis-session-s-dec13-toggle"]')!);
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 4 sets in 1 session, the latest 60 per hand (120 total).',
+      'Per hand. 4 sets in 1 session, the latest 60 lb per hand (120 lb total).',
     );
     expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe('Change 4 sets');
     expect(changeSpy).not.toHaveBeenCalled();
@@ -1595,7 +1595,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
     await waitFor(() => {
       expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
-        'Halved 9 sets. 60 is now 30 per hand.',
+        'Halved 9 sets. 60 lb is now 30 lb per hand.',
       );
     });
     expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'halve-numbers', {
@@ -1609,7 +1609,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     const { container, changeSpy } = await renderScopedSheet(summary);
     expect(container.querySelector('[testid="relabel-basis-sessions"]')).toBeNull();
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 3 sessions, the latest 60 per hand (120 total).',
+      'Per hand. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb total).',
     );
     changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
     fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
@@ -1643,5 +1643,192 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+// ── d25: every figure through the app's formatter, with its unit ───────
+// The coordinator's read of d22: a 37.5 kg per-hand set printed as "38",
+// with no unit, in the fact line, both options and both result lines.
+// Now every load comes from formatWeight followed by the unit word, as
+// the sheet's meta line prints — in kg and in lb alike. (The half of
+// 37.5 kg is 18.75; the app's formatter carries one decimal, so it
+// prints "18.8 kg" — never a hand-rolled round, whole or otherwise.)
+
+describe('d25 — SetupRelabelSheet: every LOAD BASIS figure through the app\'s formatter with its unit', () => {
+  const FIXTURE_KG = 37.5;
+
+  it('pure copy: the figures in kg and in lb are formatWeight plus the unit word; the five strings as built', () => {
+    const kg = basisFigures(FIXTURE_KG, 'kg')!;
+    const lb = basisFigures(FIXTURE_KG, 'lb')!;
+    expect(kg).toEqual({ weight: '37.5 kg', half: '18.8 kg', total: '75 kg' });
+    expect(lb).toEqual({ weight: '82.7 lb', half: '41.3 lb', total: '165.3 lb' });
+    // Each figure IS the app's formatter followed by the unit word.
+    expect(kg).toEqual({
+      weight: `${formatWeight(FIXTURE_KG, 'kg')} kg`,
+      half: `${formatWeight(FIXTURE_KG / 2, 'kg')} kg`,
+      total: `${formatWeight(FIXTURE_KG * 2, 'kg')} kg`,
+    });
+    expect(lb).toEqual({
+      weight: `${formatWeight(FIXTURE_KG, 'lb')} lb`,
+      half: `${formatWeight(FIXTURE_KG / 2, 'lb')} lb`,
+      total: `${formatWeight(FIXTURE_KG * 2, 'lb')} lb`,
+    });
+    for (const figure of [...Object.values(kg), ...Object.values(lb)]) {
+      expect(figure).toMatch(/^\d+(\.\d)? (kg|lb)$/);
+      expect(figure).not.toContain('38');
+    }
+    // The half is the write's own halving (fromTotalLoadKg in 'per-side').
+    expect(basisFigures(27.2155, 'kg')).toEqual({
+      weight: '27.2 kg',
+      half: `${formatWeight(fromTotalLoadKg(27.2155, 'per-side'), 'kg')} kg`,
+      total: '54.4 kg',
+    });
+
+    // kg.
+    expect(formatBasisFactLine({ sets: 6, sessions: 1 }, kg)).toBe(
+      'Per hand. 6 sets in 1 session, the latest 37.5 kg per hand (75 kg total).',
+    );
+    expect(formatBasisTotalOption(6, kg).first).toBe(
+      '37.5 kg stays 37.5 kg and now reads as 37.5 kg total. Same for all 6 sets.',
+    );
+    expect(formatBasisHalfOption(6, kg).first).toBe(
+      '37.5 kg becomes 18.8 kg per hand (37.5 kg total). Same for all 6 sets.',
+    );
+    expect(formatBasisResultText('read-as-total', 6, kg)).toBe(
+      'Read 6 sets as totals. 37.5 kg is now 37.5 kg total.',
+    );
+    expect(formatBasisResultText('halve-numbers', 6, kg)).toBe(
+      'Halved 6 sets. 37.5 kg is now 18.8 kg per hand.',
+    );
+    // lb.
+    expect(formatBasisFactLine({ sets: 6, sessions: 1 }, lb)).toBe(
+      'Per hand. 6 sets in 1 session, the latest 82.7 lb per hand (165.3 lb total).',
+    );
+    expect(formatBasisTotalOption(6, lb).first).toBe(
+      '82.7 lb stays 82.7 lb and now reads as 82.7 lb total. Same for all 6 sets.',
+    );
+    expect(formatBasisHalfOption(6, lb).first).toBe(
+      '82.7 lb becomes 41.3 lb per hand (82.7 lb total). Same for all 6 sets.',
+    );
+    expect(formatBasisResultText('read-as-total', 6, lb)).toBe(
+      'Read 6 sets as totals. 82.7 lb is now 82.7 lb total.',
+    );
+    expect(formatBasisResultText('halve-numbers', 6, lb)).toBe(
+      'Halved 6 sets. 82.7 lb is now 41.3 lb per hand.',
+    );
+  });
+
+  it('rendered in kg with a 37.5 kg fixture: the fact line, both options and their accessibility labels, and both result lines carry the unit', async () => {
+    const summary: SetupLoadBasisSummary = { rows: 1, sessions: 1, sets: 6, bodyweightSets: 0 };
+    const { container, changeSpy, restoreSpy } = await renderScopedSheet(summary, {
+      setup: { ...BSS_PER_HAND, lastWeightKg: FIXTURE_KG },
+      unit: 'kg',
+    });
+    const fact = () => container.querySelector('[testid="relabel-basis-fact"]')?.textContent;
+    const option = (slug: 'total' | 'half') =>
+      container.querySelector(`[testid="relabel-basis-option-${slug}"]`)!;
+    expect(fact()).toBe('Per hand. 6 sets in 1 session, the latest 37.5 kg per hand (75 kg total).');
+    expect(option('total').textContent).toBe(
+      'Read as totals37.5 kg stays 37.5 kg and now reads as 37.5 kg total. Same for all 6 sets.Next sessions open on total: type the weight you carry.',
+    );
+    expect(option('total').getAttribute('aria-label')).toBe(
+      'Read as totals. 37.5 kg stays 37.5 kg and now reads as 37.5 kg total. Same for all 6 sets. Next sessions open on total: type the weight you carry.',
+    );
+    expect(option('half').getAttribute('aria-label')).toBe(
+      "Keep per hand, halve the numbers. 37.5 kg becomes 18.8 kg per hand (37.5 kg total). Same for all 6 sets. Next sessions open per hand: type one hand's weight.",
+    );
+    // The plate speaks in sets only; its words are unchanged.
+    fireEvent.click(option('half'));
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe('Change 6 sets');
+
+    // The halve write: its result line carries the unit.
+    changeSpy.mockResolvedValue(
+      ok(trackedBasisResult('halve-numbers', { ...summary })),
+    );
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+      'Halved 6 sets. 37.5 kg is now 18.8 kg per hand.',
+    );
+
+    // UNDO, then the read-as-total write from the returned section.
+    restoreSpy.mockResolvedValue(ok(16));
+    changeSpy.mockResolvedValue(
+      ok(trackedBasisResult('read-as-total', { ...summary })),
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-undo"]')!);
+    });
+    await waitFor(() => {
+      expect(container.querySelector('[testid="relabel-basis-option-total"]')).not.toBeNull();
+    });
+    fireEvent.click(option('total'));
+    fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+      'Read 6 sets as totals. 37.5 kg is now 37.5 kg total.',
+    );
+  });
+
+  it('d25 — after UNDO the section returns under "Restored.": the read runs again and the explain line, the fact line and both options come back as soon as it answers', async () => {
+    const { container, changeSpy, restoreSpy, readSpy } = await renderBasisSheet();
+    const result = trackedBasisResult('halve-numbers');
+    changeSpy.mockResolvedValue(ok(result));
+    restoreSpy.mockResolvedValue(ok(16));
+    fireEvent.click(container.querySelector('[testid="relabel-basis-option-half"]')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-basis-confirm"]')!);
+    });
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe(
+      'Halved 12 sets. 60 lb is now 30 lb per hand.',
+    );
+    expect(readSpy).toHaveBeenCalledTimes(1);
+
+    // The post-undo read is held back: "Restored." prints alone and
+    // nothing of the old read stays on screen.
+    const deferred = makeDeferred<RepositoryResult<SetupLoadBasisSummary>>();
+    readSpy.mockReturnValue(deferred.promise);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[testid="relabel-undo"]')!);
+    });
+    expect(readSpy).toHaveBeenCalledTimes(2);
+    expect(readSpy).toHaveBeenLastCalledWith('Bulgarian Split Squat', null);
+    expect(container.querySelector('[testid="relabel-basis-result-text"]')?.textContent).toBe('Restored.');
+    expect(container.querySelector('[testid="relabel-basis-explain"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-fact"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')).toBeNull();
+    expect(container.querySelector('[testid="relabel-basis-option-half"]')).toBeNull();
+
+    // The read answers: the section is whole again under "Restored.".
+    await act(async () => {
+      deferred.resolve(ok(BSS_SUMMARY));
+      await deferred.promise;
+    });
+    const section = container.querySelector('[testid="relabel-basis-section"]')!;
+    const restored = container.querySelector('[testid="relabel-basis-result"]')!;
+    const explain = container.querySelector('[testid="relabel-basis-explain"]')!;
+    expect(restored.textContent).toBe('Restored.');
+    expect(explain.textContent).toBe(LOAD_BASIS_EXPLAIN);
+    expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
+      'Read as totals60 lb stays 60 lb and now reads as 60 lb total. Same for all 12 sets.Next sessions open on total: type the weight you carry.',
+    );
+    expect(container.querySelector('[testid="relabel-basis-option-half"]')?.textContent).toBe(
+      "Keep per hand, halve the numbers60 lb becomes 30 lb per hand (60 lb total). Same for all 12 sets.Next sessions open per hand: type one hand's weight.",
+    );
+    // "Restored." sits above the returned body, inside the one section.
+    expect(section.contains(restored)).toBe(true);
+    expect(restored.compareDocumentPosition(explain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The restore picks nothing and arms nothing.
+    expect(container.querySelector('[testid="relabel-basis-confirm"]')).toBeNull();
   });
 });

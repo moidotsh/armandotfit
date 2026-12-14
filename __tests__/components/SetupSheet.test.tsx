@@ -1736,10 +1736,10 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     expect(container.querySelector('[testid="stage-setup-sheet-new-input"]')).toBeNull();
     expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-explain"]')).not.toBeNull();
     expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-fact"]')?.textContent).toBe(
-      'Per hand. 4 sets in 4 sessions, the latest 60 per hand (120 total).',
+      'Per hand. 4 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
     );
     expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-total"]')?.textContent).toContain(
-      '60 stays 60 and now reads as 60 total. Same for all 4 sets.',
+      '60 lb stays 60 lb and now reads as 60 lb total. Same for all 4 sets.',
     );
   });
 
@@ -1817,7 +1817,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
 
     await waitFor(() => {
       expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-result-text"]')?.textContent).toBe(
-        'Halved 4 sets. 60 is now 30 per hand.',
+        'Halved 4 sets. 60 lb is now 30 lb per hand.',
       );
     });
     expect(changeSpy).toHaveBeenCalledWith('Bulgarian Split Squat', null, 'halve-numbers');
@@ -1887,7 +1887,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     fireEvent.click(container.querySelector('[testid="stage-setup-sheet-basis-basis-confirm"]')!);
     await waitFor(() => {
       expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-result-text"]')?.textContent).toBe(
-        'Read 4 sets as totals. 60 is now 60 total.',
+        'Read 4 sets as totals. 60 lb is now 60 lb total.',
       );
     });
     expect(useWorkoutStore.getState().draft!.exercises[0].loadBasis).toBe('total');

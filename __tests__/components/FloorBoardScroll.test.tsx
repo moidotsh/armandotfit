@@ -15,6 +15,10 @@
 //   section goes when none remain, Save never blocked), the no-sets line,
 //   the station's done tag and body-type question, and the list cap that
 //   keeps the Save plate in the first view at 375×667.
+// - d25: the question on screen when it is asked — on completion with no
+//   verdict the scroller moves once, without animation, by exactly the
+//   amount the rating row hides under the dock; never when the row is
+//   visible, never on any other state change.
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, act } from '@testing-library/react';
@@ -773,5 +777,151 @@ describe('d24 — the finish sheet says what was not rated, and rates it there',
     // in the first view; the list scrolls (430 of content in a 258 cap)
     // with five rows and the plate does not move.
     expect(605.5 + 54).toBeLessThanOrEqual(667);
+  });
+});
+
+// ── d25 ─────────────────────────────────────────────────────────────────
+// The question on screen when it is asked. The row's frame and the dock's
+// top edge are measured in window coordinates (measureInWindow on the two
+// wrapper Views: the rating row's parent and the dock zone, the parent of
+// the logger's root); the tests hand those measurements in and read the
+// one scrollTo.
+
+describe('d25 — the rating row is brought above the dock once, without animation, when the station completes unrated', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  /** Window-coordinate geometry: the scroller shows 100–400, the dock starts at 400. */
+  function armGeometry(container: HTMLElement, row: { y: number; h: number }, dockTop = 400) {
+    const scroller = container.querySelector('[testid="floor-scroll"]')!;
+    const scrollTo = vi.fn();
+    (scroller as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    act(() => {
+      (propsOf(scroller).onLayout as (e: unknown) => void)({
+        nativeEvent: { layout: { height: 300 } },
+      });
+    });
+    type Measurable = HTMLElement & { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+    const rowEl = container.querySelector('[testid="stage-rating-ex-1"]')!.parentElement as Measurable;
+    const dockEl = container.querySelector('[testid="armed-set"]')!.parentElement as Measurable;
+    expect(rowEl).not.toBeNull();
+    expect(dockEl).not.toBeNull();
+    rowEl.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) =>
+      cb(0, row.y, 335, row.h);
+    dockEl.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) =>
+      cb(0, dockTop, 375, 396);
+    return { scrollTo, rowEl, dockEl };
+  }
+
+  function logSecondSet(rating: 'right' | null = null) {
+    act(() => {
+      useWorkoutStore.setState({
+        draft: {
+          ...useWorkoutStore.getState().draft!,
+          exercises: [
+            d24Station({
+              localId: 'ex-1',
+              exerciseName: 'Lat Pulldown',
+              position: 1,
+              sets: doneSets(2, 'a'),
+              rating,
+            }),
+          ],
+        },
+      });
+    });
+  }
+
+  it('scrolls exactly once, without animation, by the amount the row hides under the dock', () => {
+    const qc = makeFloorQueryClient('lb');
+    seedDraft([d24Station({ localId: 'ex-1', exerciseName: 'Lat Pulldown', position: 1, sets: doneSets(1, 'a') })]);
+    const { container } = renderFloor(qc);
+    // The row sits 380–460: its bottom 60 under the dock's top edge at 400.
+    const { scrollTo } = armGeometry(container, { y: 380, h: 80 });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    logSecondSet();
+    expect(container.querySelector('[testid="stage-count-done-tag"]')).not.toBeNull();
+    expect(container.querySelector('[testid="armed-set-kicker"]')?.textContent).toBe(
+      joinFacts(['All sets done', 'rate the weight']),
+    );
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 60, animated: false });
+
+    // Later state changes never scroll again: the verdict is given.
+    act(() => {
+      useWorkoutStore.setState({
+        draft: {
+          ...useWorkoutStore.getState().draft!,
+          exercises: [
+            d24Station({ localId: 'ex-1', exerciseName: 'Lat Pulldown', position: 1, sets: doneSets(2, 'a'), rating: 'right' }),
+          ],
+        },
+      });
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('never scrolls when the row is already fully visible above the dock', () => {
+    const qc = makeFloorQueryClient('lb');
+    seedDraft([d24Station({ localId: 'ex-1', exerciseName: 'Lat Pulldown', position: 1, sets: doneSets(1, 'a') })]);
+    const { container } = renderFloor(qc);
+    // The row sits 300–380: whole, above the dock at 400.
+    const { scrollTo } = armGeometry(container, { y: 300, h: 80 });
+    logSecondSet();
+    expect(container.querySelector('[testid="stage-count-done-tag"]')).not.toBeNull();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('never scrolls when the completing station already carries a verdict, nor for a station already complete when the Floor opens', () => {
+    const qc = makeFloorQueryClient('lb');
+    seedDraft([d24Station({ localId: 'ex-1', exerciseName: 'Lat Pulldown', position: 1, sets: doneSets(1, 'a') })]);
+    const { container, unmount } = renderFloor(qc);
+    const { scrollTo } = armGeometry(container, { y: 380, h: 80 });
+    logSecondSet('right');
+    expect(scrollTo).not.toHaveBeenCalled();
+    unmount();
+
+    // Opening on a complete, unrated station: the opening state is recorded, nothing moves.
+    seedDraft([d24Station({ localId: 'ex-1', exerciseName: 'Lat Pulldown', position: 1, sets: doneSets(2, 'a') })]);
+    const reopened = renderFloor(qc);
+    const scroller = reopened.container.querySelector('[testid="floor-scroll"]')!;
+    const reopenScroll = vi.fn();
+    (scroller as unknown as { scrollTo: unknown }).scrollTo = reopenScroll;
+    type Measurable = HTMLElement & { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+    const rowEl = reopened.container.querySelector('[testid="stage-rating-ex-1"]')!.parentElement as Measurable;
+    const dockEl = reopened.container.querySelector('[testid="armed-set"]')!.parentElement as Measurable;
+    rowEl.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 380, 335, 80);
+    dockEl.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 400, 375, 396);
+    act(() => {
+      (propsOf(scroller).onLayout as (e: unknown) => void)({ nativeEvent: { layout: { height: 300 } } });
+    });
+    expect(reopenScroll).not.toHaveBeenCalled();
+  });
+
+  it('adds exactly the hidden amount to the current offset: a scroller already down 120 scrolls to 180', () => {
+    const qc = makeFloorQueryClient('lb');
+    seedDraft([d24Station({ localId: 'ex-1', exerciseName: 'Lat Pulldown', position: 1, sets: doneSets(1, 'a') })]);
+    const { container } = renderFloor(qc);
+    const { scrollTo } = armGeometry(container, { y: 380, h: 80 });
+    act(() => {
+      (propsOf(container.querySelector('[testid="floor-scroll"]')!).onScrollBeginDrag as () => void)();
+      (propsOf(container.querySelector('[testid="floor-scroll"]')!).onScroll as (e: unknown) => void)({
+        nativeEvent: { contentOffset: { y: 120 } },
+      });
+    });
+    logSecondSet();
+    expect(scrollTo).toHaveBeenCalledWith({ y: 180, animated: false });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 });

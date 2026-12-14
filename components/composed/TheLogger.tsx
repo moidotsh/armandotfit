@@ -11,7 +11,9 @@
 //           load-basis caption below; unarmed field beside it at 40/500
 //           muted with `×` between — tapping the small field swaps sizes
 //           by repaint), one helper line on per-hand stations under the
-//           slot ("You type one hand's weight. Two are carried." — d22),
+//           slot ("You type one hand's weight. Two are carried." — d22,
+//           ending in a "Fix past sets" link when the setup has logged
+//           per-hand rows in history, the setup sheet's own rule — d25),
 //           one square ruled stepper below adjusting the armed field, and
 //           the full-width ink Log set plate.
 //   REST  — full-bleed red band (`Rest` / `Skip`, 112 countdown clock as
@@ -99,6 +101,13 @@ export interface TheLoggerProps {
   unit?: WeightUnit;
   /** Load basis for the weight figure ('total' | 'per-side'). */
   loadBasis?: LoadBasis;
+  /** d25 — the way in from the gym floor. `canFixPastSets` is true when
+   *  the setup sheet's "Fix past sets" button would show (the setup is
+   *  per hand and has logged rows in history); then the helper line ends
+   *  in a "Fix past sets" link, and `onFixPastSets` opens the shared
+   *  relabel sheet on its LOAD BASIS section. */
+  canFixPastSets?: boolean;
+  onFixPastSets?: () => void;
   onLog: () => void;
   onChangeWeight: (weight: number | null) => void;
   onChangeReps: (reps: number | null) => void;
@@ -304,6 +313,9 @@ export function loggerBasisCaption(
 /** The helper line on per-hand stations (d22) — the prevention the
  * owner asked for: the entry says which number it wants, in words. */
 export const BASIS_HINT_TEXT = "You type one hand's weight. Two are carried.";
+/** The link at the helper line's end (d25) — the way in from the gym
+ * floor to re-read the setup's past sets, where the problem is noticed. */
+export const BASIS_HINT_FIX_TEXT = 'Fix past sets';
 
 export function TheLogger({
   setNumber,
@@ -317,6 +329,8 @@ export function TheLogger({
   suggestArm,
   unit = 'kg',
   loadBasis = 'total',
+  canFixPastSets = false,
+  onFixPastSets,
   onLog,
   onChangeWeight,
   onChangeReps,
@@ -408,6 +422,9 @@ export function TheLogger({
 
   const restRunning = rest != null && !rest.settled;
   const restSettled = rest != null && rest.settled;
+  // d25 — the helper line's way in shows only when the host says the
+  // setup has logged per-hand rows and offers the handler.
+  const showFixLink = loadBasis === 'per-side' && canFixPastSets && typeof onFixPastSets === 'function';
 
   const handlePressWeight = () => {
     if (field === 'weight') openKeyboard('weight');
@@ -686,15 +703,44 @@ export function TheLogger({
 
       {/* THE HELPER LINE (d22) — per-hand stations only, in every state:
           the entry says which number it wants. One line of meta under
-          the figure's caption; it never truncates. */}
+          the figure's caption; it never truncates. d25: with a way in
+          (the setup has logged per-hand rows) the line ends in a
+          "Fix past sets" link — the kit's link grammar (a text button
+          in sentence case, underlined, ink, the same type size), the
+          whole line its 44px target, as the register row's link is. */}
       {loadBasis === 'per-side' ? (
         <View style={styles.basisHintSlot} testID={`${tid}-basis-hint-slot`}>
-          <Text
-            style={[styles.basisHint, { color: colors.textMuted }]}
-            testID="stage-basis-hint"
-          >
-            {BASIS_HINT_TEXT}
-          </Text>
+          {showFixLink ? (
+            <Pressable
+              onPress={onFixPastSets}
+              accessibilityRole="link"
+              style={({ pressed }) => [
+                styles.basisHintLinkBox,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
+              testID="stage-basis-hint-fix"
+            >
+              <Text
+                style={[styles.basisHint, { color: colors.textMuted }]}
+                testID="stage-basis-hint"
+              >
+                {BASIS_HINT_TEXT}{' '}
+                <Text
+                  style={[styles.basisHintLinkWord, { color: colors.text }]}
+                  testID="stage-basis-hint-fix-word"
+                >
+                  {BASIS_HINT_FIX_TEXT}
+                </Text>
+              </Text>
+            </Pressable>
+          ) : (
+            <Text
+              style={[styles.basisHint, { color: colors.textMuted }]}
+              testID="stage-basis-hint"
+            >
+              {BASIS_HINT_TEXT}
+            </Text>
+          )}
         </View>
       ) : null}
 
@@ -787,6 +833,10 @@ const EXCHANGE_SLOT_HEIGHT = 235;
 const EXCHANGE_SLOT_HEIGHT_COMPACT = 213;
 /** The helper line's height on per-hand stations (one meta line, 19). */
 export const BASIS_HINT_HEIGHT = 19;
+/** The helper line's height when it ends in the "Fix past sets" link
+ *  (d25): the kit's 44px link target around the same meta line, whether
+ *  that line runs one line or wraps to two. */
+export const BASIS_HINT_FIX_LINK_HEIGHT = 44;
 /** The dock's fixed chrome around the slot: the 2px top rule, the
  * stepper's 8 + 56, the plate's 8 + 48, and the 20 bottom padding. */
 export const DOCK_CHROME_HEIGHT = 2 + 8 + 56 + 8 + 48 + 20;
@@ -794,17 +844,20 @@ export const DOCK_CHROME_HEIGHT_COMPACT = 2 + 8 + 48 + 8 + 48 + 20;
 
 /** The dock's whole height at a window height (what the measurement in
  * the d22 report prints): the slot plus the chrome, plus the helper
- * line on a per-hand station. Nothing in the dock scrolls, so the Log
- * set plate sits at `height` from the top whatever the screen. */
+ * line on a per-hand station (44 instead of 19 with the d25 link).
+ * Nothing in the dock scrolls, so the Log set plate sits at `height`
+ * from the top whatever the screen. */
 export function loggerDockHeight(
   windowHeight: number,
   loadBasis: LoadBasis,
+  fixLink = false,
 ): { compact: boolean; dock: number } {
   const compact = windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
+  const hint = loadBasis !== 'per-side' ? 0 : fixLink ? BASIS_HINT_FIX_LINK_HEIGHT : BASIS_HINT_HEIGHT;
   const dock =
     (compact ? EXCHANGE_SLOT_HEIGHT_COMPACT : EXCHANGE_SLOT_HEIGHT) +
     (compact ? DOCK_CHROME_HEIGHT_COMPACT : DOCK_CHROME_HEIGHT) +
-    (loadBasis === 'per-side' ? BASIS_HINT_HEIGHT : 0);
+    hint;
   return { compact, dock };
 }
 
@@ -935,6 +988,16 @@ const styles = StyleSheet.create({
   },
   basisHint: {
     ...theme.typography.mobileMeta,
+  },
+  // d25 — the "Fix past sets" link at the line's end: the kit's link
+  // grammar (register's row): the whole line is the 44px target, the
+  // link words are ink and underlined in the same meta type size.
+  basisHintLinkBox: {
+    minHeight: BASIS_HINT_FIX_LINK_HEIGHT,
+    justifyContent: 'center',
+  },
+  basisHintLinkWord: {
+    textDecorationLine: 'underline',
   },
   // ── THE REST BAND ───────────────────────────────────────────────────────
   restBand: {

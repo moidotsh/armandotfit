@@ -720,7 +720,7 @@ describe('d22 — Settings: the LOAD BASIS section writes, mirrors the holders, 
       expect(container.querySelector('[testid="settings-setup-sheet-basis-fact"]')).not.toBeNull();
     });
     expect(container.querySelector('[testid="settings-setup-sheet-basis-fact"]')?.textContent).toBe(
-      'Per hand. 1 set in 1 session, the latest 60 per hand (120 total).',
+      'Per hand. 1 set in 1 session, the latest 60 lb per hand (120 lb total).',
     );
 
     // Read as totals: arm, then write.
@@ -738,7 +738,7 @@ describe('d22 — Settings: the LOAD BASIS section writes, mirrors the holders, 
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
     await waitFor(() => {
       expect(container.querySelector('[testid="settings-setup-sheet-basis-result-text"]')?.textContent).toBe(
-        'Read 1 set as totals. 60 is now 60 total.',
+        'Read 1 set as totals. 60 lb is now 60 lb total.',
       );
     });
 
