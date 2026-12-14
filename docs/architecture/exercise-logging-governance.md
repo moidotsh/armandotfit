@@ -106,13 +106,16 @@ the rack and picked from the lifter's own list (`deriveSetupList` in
   3. the slot's authored label (`SplitSlot.setupLabel`), else
   4. plain (`null`).
 
-  Load basis follows the chosen setup's most recent row before any
-  catalog default (`defaultLoadBasis` in `services/loadBasis.ts`:
-  barbells are locked to `total` via `isLoadBasisLocked`; single-implement
-  dumbbell lifts — `SINGLE_IMPLEMENT_DUMBBELL_SLUGS` and
-  `SINGLE_IMPLEMENT_NAME_RE` — and non-dumbbell modalities including
-  kettlebell, cable, machine, and bodyweight default to `total`; paired
-  dumbbell lifts default to `per-side`). A station hydrates at once
+  Load basis follows the chosen setup's most recent row before the
+  default (`defaultLoadBasis` in `services/loadBasis.ts`: `total` for
+  every lift — barbell, dumbbell, single-implement, any modality — by
+  the owner's decision of 2026-12-14 (d23), because an automatic
+  `per-side` default on dumbbell lifts let a lifter type the carried
+  weight and read it doubled; barbells are locked to `total` via
+  `isLoadBasisLocked`). The other basis — stored `'per-side'`, read
+  **per hand** on screen — is chosen per setup in the Floor's setup
+  sheet and kept by that setup's rows from then on; stored rows do not
+  change. A station hydrates at once
   (`hydrateFromSplit`) and is corrected when late history arrives if the
   lifter has not touched it (`reconcileUntouchedSetups` in
   `stores/workoutStore.ts`).
@@ -122,7 +125,7 @@ the rack and picked from the lifter's own list (`deriveSetupList` in
   directly below, and the first block keeps its sets.
 - **Figures and rows:** the logger figure (`TheLogger.tsx`) prints
   digits only with the load basis as a small caption below (`lb`,
-  `lb per side`, `kg`, `kg per side`). A figure never truncates and
+  `lb per hand`, `kg`, `kg per hand`). A figure never truncates and
   never yields space. A setup name prints on a second, wrapping line
   under the movement name (`RegisterLine` `sublabel`), never inline
   before it.

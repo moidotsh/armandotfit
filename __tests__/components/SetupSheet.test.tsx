@@ -282,6 +282,99 @@ describe('SetupSheet', () => {
     expect(container.textContent).toContain('Barbell exercises always log total weight.');
   });
 
+  // ── d23: total is the default for every lift; per hand is chosen here.
+  // The segment's option reads "Per hand" (the stored value stays
+  // 'per-side') and one meta line under the segment says what each basis
+  // means, whenever the segment shows.
+
+  const HINT_SENTENCE =
+    'Total: the weight you carry. Per hand: one of two equal weights, doubled on read.';
+
+  function renderBasisSheet(modality: string, currentLoadBasis: 'total' | 'per-side') {
+    return render(
+      <Wrap>
+        <SetupSheet
+          open
+          onOpenChange={() => {}}
+          exerciseName={modality === 'barbell' ? 'Incline Barbell Press' : 'Bulgarian Split Squat'}
+          modality={modality}
+          currentSetupLabel={null}
+          currentLoadBasis={currentLoadBasis}
+          note={null}
+          setups={[]}
+          unit="lb"
+          nowMs={NOW_MS}
+          onSelectSetup={() => {}}
+          onChangeLoadBasis={() => {}}
+          onChangeNote={() => {}}
+          testID="sheet"
+        />
+      </Wrap>,
+    );
+  }
+
+  function reactProps(el: Element): Record<string, unknown> {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+    return key ? ((el as unknown as Record<string, Record<string, unknown>>)[key] ?? {}) : {};
+  }
+
+  it('d23 — the LOAD BASIS option reads "Per hand" and one meta line under the segment says what each basis means, whenever the segment shows', () => {
+    const editable = renderBasisSheet('dumbbell', 'total');
+    expect(editable.container.querySelector('[testid="sheet-basis-total"]')?.textContent).toBe('Total');
+    expect(editable.container.querySelector('[testid="sheet-basis-per-side"]')?.textContent).toBe('Per hand');
+
+    const hint = editable.container.querySelector('[testid="stage-setup-sheet-basis-hint"]')!;
+    expect(hint.textContent).toBe(HINT_SENTENCE);
+    // The kit's meta style in muted ink, allowed to wrap (no numberOfLines clamp).
+    const hintStyle = flattenedStyle(hint);
+    expect(hintStyle.fontSize).toBe(theme.typography.mobileMeta.fontSize);
+    expect(hintStyle.lineHeight).toBe(theme.typography.mobileMeta.lineHeight);
+    expect(hintStyle.letterSpacing).toBe(theme.typography.mobileMeta.letterSpacing);
+    expect(hintStyle.color).toBe(theme.colors.light.textMuted);
+    expect(reactProps(hint).numberOfLines).toBeUndefined();
+
+    // On a barbell the segment shows locked, so the hint shows too, beside the lock note.
+    const locked = renderBasisSheet('barbell', 'total');
+    expect(locked.container.querySelector('[testid="stage-setup-sheet-basis-hint"]')?.textContent).toBe(HINT_SENTENCE);
+    expect(locked.container.textContent).toContain('Barbell exercises always log total weight.');
+  });
+
+  it('d23 — at 375×667 the hint adds one meta line inside the sheet\'s scroller (446): the segment, the hint and the station note all scroll together', () => {
+    const dims = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const { container } = renderBasisSheet('dumbbell', 'total');
+      const scroll = container.querySelector('[testid="sheet-scroll"]')!;
+      const scrollStyle = flattenedStyle(scroll);
+      // floor(667 × 0.85) − 120 = 446: the sheet's own scroll carries the body.
+      expect(scrollStyle.maxHeight).toBe(446);
+
+      // The hint is inside the scroller, after the segment track and before the
+      // station note — the last option — so nothing is pushed out of reach.
+      const order = ['sheet-basis-switch', 'stage-setup-sheet-basis-hint', 'sheet-note-input'].map((tid) => {
+        const el = container.querySelector(`[testid="${tid}"]`)!;
+        expect(scroll.contains(el)).toBe(true);
+        return Array.from(scroll.querySelectorAll('*')).indexOf(el);
+      });
+      expect(order[0]).toBeLessThan(order[1]);
+      expect(order[1]).toBeLessThan(order[2]);
+
+      // What the line costs at 375: one mobileMeta line is 19px; the 81-glyph
+      // sentence (≈624px at ≈7.7px/glyph) wraps to two lines in the 335px
+      // content width, so the hint adds 2 × 19 + the section's 8px gap = 46px
+      // of scroll content — carried by the 446 scroller, never by the plate.
+      const hintStyle = flattenedStyle(container.querySelector('[testid="stage-setup-sheet-basis-hint"]'));
+      expect(Number(hintStyle.lineHeight)).toBe(19);
+      expect(HINT_SENTENCE.length).toBeGreaterThan(60);
+    } finally {
+      dims.mockRestore();
+    }
+  });
+
   it('edits the station free note inside the sheet (D10)', () => {
     const onChangeNote = vi.fn();
     const { container } = render(
@@ -970,7 +1063,7 @@ describe('SetupSheet first-setup transition step (Run D)', () => {
     expect(formatEarlierLiftsPrompt(1)).toBe('1 earlier lift has no setup.');
     expect(formatEarlierLiftsPrompt(14)).toBe('14 earlier lifts have no setup.');
     const perSidePlain = deriveSetupList(makePlainOnlyHistory(1, 45, 10, 'per-side'), 'Lat Pulldown')[0];
-    expect(formatLastPlainFact(perSidePlain, 'lb')).toBe(`Last plain: 45${COPY_MULTIPLY}10 lb per side`);
+    expect(formatLastPlainFact(perSidePlain, 'lb')).toBe(`Last plain: 45${COPY_MULTIPLY}10 lb per hand`);
     expect(
       joinSetupSentenceParts(
         formatFirstSetupFloorNote({

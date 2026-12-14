@@ -832,7 +832,7 @@ function formatProgressionReason(
 export function buildStationCopy(input: StationCopyInput): StationCopy {
   const setupLine = normalizeSetupLabel(input.setupLabel);
   const basisCaption =
-    input.loadBasis === 'per-side' ? `${input.unit} per side` : `${input.unit} total`;
+    input.loadBasis === 'per-side' ? `${input.unit} per hand` : `${input.unit} total`;
   const tone = toneForReason(input.today.reason);
 
   const lastLine = input.last
@@ -936,8 +936,9 @@ function resolveCatalogEntry(exerciseSlug: string, exerciseName: string) {
  * Pure per-setup prescription for one program slot (D1–D6).
  * Uses the exact same setup/basis precedence and plan replay as the Floor:
  * pinned override -> movement's most recent setup -> authored label -> plain,
- * with basis inherited from the setup's most recent row before catalog default
- * (barbell locked to total; single-implement dumbbells default to total).
+ * with basis inherited from the setup's most recent row before the default
+ * (`defaultLoadBasis`: total for every lift since d23, owner 2026-12-14;
+ * barbell locked to total).
  */
 export function prescribeSlot(args: PrescribeSlotArgs): SlotPrescription {
   const { slot, sessions, overrides, unit, deload = false, nowMs = Date.now() } = args;

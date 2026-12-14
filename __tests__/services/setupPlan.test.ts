@@ -978,7 +978,7 @@ describe('setupPlan - copy builder and character scan', () => {
         lastLine: `LAST 30${X}12 (10${R}12), ${RATING_GLYPH.light} LIGHT, TODAY`,
         planLine: `PLAN 35${X}6${R}8, WEIGHT UP (+5 LB)`,
         kickerTarget: `target 6${R}8, weight up 5 lb`,
-        basisCaption: 'lb per side',
+        basisCaption: 'lb per hand',
         tone: 'ink',
         lastFigure: `30 ${X} 12`,
         lastNote: `Too light${J}today`,
@@ -1015,7 +1015,7 @@ describe('setupPlan - copy builder and character scan', () => {
         lastLine: `LAST 15${X}7 (8${R}10), ${RATING_GLYPH.heavy} HEAVY, 1D AGO`,
         planLine: `PLAN 15${X}6${R}8, REPS DOWN (WAS 8${R}10)`,
         kickerTarget: `target 6${R}8, reps drop`,
-        basisCaption: 'kg per side',
+        basisCaption: 'kg per hand',
         tone: 'secondary',
         lastFigure: `15 ${X} 7`,
         lastNote: `Too heavy${J}1d ago`,
@@ -1157,7 +1157,7 @@ describe('setupPlan - copy builder and character scan', () => {
         lastLine: null,
         planLine: `PLAN 3${X}8${R}10, FIRST TIME`,
         kickerTarget: `target 8${R}10`,
-        basisCaption: 'lb per side',
+        basisCaption: 'lb per hand',
         tone: 'muted',
         lastFigure: null,
         lastNote: null,
@@ -2179,11 +2179,12 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
     expect(cablePerArm.weightDisplay).toBe(20);
     expect(cablePerArm.figure).toBe(`20 ${X} 10${R}12`);
     expect(cablePerArm.figure.includes('s')).toBe(false);
-    expect(cablePerArm.copy.basisCaption).toBe('lb per side');
-    expect(cablePerArm.homeMeta).toBe(`single pulley${FACT_JOIN}lb per side`);
+    expect(cablePerArm.copy.basisCaption).toBe('lb per hand');
+    expect(cablePerArm.homeMeta).toBe(`single pulley${FACT_JOIN}lb per hand`);
     expect(cablePerArm.pickerMeta).toBe('single pulley');
 
-    // Catalog basis defaults on first use: barbell = total, single-implement dumbbell = total, pair dumbbell = per-side.
+    // Catalog basis defaults on first use (d23): total for every lift —
+    // barbell, single-implement dumbbell and pair dumbbell alike.
     const barbellRx = prescribeSlot({
       slot: {
         exerciseSlug: 'incline-barbell-press',
@@ -2226,9 +2227,9 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
       unit: 'lb',
       nowMs: NOW_MS,
     });
-    expect(dbCurlRx.loadBasis).toBe('per-side');
-    expect(dbCurlRx.copy.basisCaption).toBe('lb per side');
-    expect(dbCurlRx.homeMeta).toBe('lb per side');
+    expect(dbCurlRx.loadBasis).toBe('total');
+    expect(dbCurlRx.copy.basisCaption).toBe('lb total');
+    expect(dbCurlRx.homeMeta).toBeNull();
   });
 
   it('(e) shows the origin range low end during a deload week (loaded and unset)', () => {
@@ -2394,6 +2395,98 @@ describe('prescribeSlot - Home and split picker per-setup prescriptions', () => 
       expect(s.endsWith('(UP)'), `Bare (UP) in "${s}"`).toBe(false);
       expect(s.endsWith('(DOWN)'), `Bare (DOWN) in "${s}"`).toBe(false);
     }
+  });
+});
+
+// ── d23: total is the default load basis for every lift (owner's decision,
+// 2026-12-14). An automatic per-side default on dumbbell lifts let a lifter
+// type the carried weight and read it doubled for weeks. Per hand is chosen
+// explicitly per setup; a setup's stored basis never moves.
+
+describe('d23 — total is the default for every lift; an existing setup keeps its stored basis', () => {
+  const NOW_MS = Date.parse('2026-12-14T12:00:00Z');
+  const slotFor = (exerciseSlug: string, exerciseName: string) => ({
+    exerciseSlug,
+    exerciseName,
+    sets: [3, 3] as const,
+    reps: [8, 10] as const,
+    authoredLabel: null,
+  });
+  const bssSlot = slotFor('bulgarian-split-squat', 'Bulgarian Split Squat');
+
+  it('a station with no history opens on total: a barbell lift, a two-dumbbell lift, a single-implement lift, and a name on the single-implement pattern', () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ['incline-barbell-press', 'Incline Barbell Press'],
+      ['dumbbell-curl', 'Dumbbell Curl'],
+      ['bulgarian-split-squat', 'Bulgarian Split Squat'],
+      ['dumbbell-goblet-squat', 'Dumbbell Goblet Squat'],
+      ['kettlebell-halo', 'Kettlebell Halo'],
+    ];
+
+    for (const [exerciseSlug, exerciseName] of cases) {
+      const rx = prescribeSlot({
+        slot: slotFor(exerciseSlug, exerciseName),
+        sessions: [],
+        unit: 'lb',
+        nowMs: NOW_MS,
+      });
+      expect(rx.setupSource, exerciseName).toBe('plain');
+      expect(rx.loadBasis, exerciseName).toBe('total');
+      expect(rx.copy.basisCaption, exerciseName).toBe('lb total');
+      expect(rx.homeMeta, exerciseName).toBeNull();
+    }
+  });
+
+  it('an existing setup keeps its stored basis: a per-hand row still opens per hand, a total row still opens total', () => {
+    const bss = (loadBasis: LoadBasis): PlanExerciseRow => ({
+      exerciseName: 'Bulgarian Split Squat',
+      setupLabel: null,
+      loadBasis,
+      sets: [{ weight: fromDisplayWeight(60, 'lb'), reps: 10 }],
+    });
+    const perHand: PlanSession[] = [makeSession('2026-12-10T10:00:00Z', [bss('per-side')])];
+    const total: PlanSession[] = [makeSession('2026-12-10T10:00:00Z', [bss('total')])];
+    const args = (
+      sessions: ReadonlyArray<PlanSession>,
+    ): Parameters<typeof resolveDefaultSetup>[0] => ({
+      sessions,
+      exerciseName: 'Bulgarian Split Squat',
+      // The d23 default, which the setup's most recent row must beat.
+      catalogBasis: 'total',
+    });
+
+    expect(resolveDefaultSetup(args(perHand))).toEqual({
+      label: null,
+      loadBasis: 'per-side',
+      source: 'recent',
+    });
+    expect(resolveDefaultSetup(args(total))).toEqual({
+      label: null,
+      loadBasis: 'total',
+      source: 'recent',
+    });
+
+    const perHandRx = prescribeSlot({
+      slot: bssSlot,
+      sessions: perHand,
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(perHandRx.loadBasis).toBe('per-side');
+    expect(perHandRx.copy.basisCaption).toBe('lb per hand');
+    expect(perHandRx.homeMeta).toBe('lb per hand');
+    expect(perHandRx.weightDisplay).toBe(60);
+
+    const totalRx = prescribeSlot({
+      slot: bssSlot,
+      sessions: total,
+      unit: 'lb',
+      nowMs: NOW_MS,
+    });
+    expect(totalRx.loadBasis).toBe('total');
+    expect(totalRx.copy.basisCaption).toBe('lb total');
+    expect(totalRx.homeMeta).toBeNull();
+    expect(totalRx.weightDisplay).toBe(60);
   });
 });
 

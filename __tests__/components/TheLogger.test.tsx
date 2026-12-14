@@ -105,8 +105,8 @@ describe('TheLogger — one live figure, one stepper, and the red rest band', ()
     // d22: a per-hand station says its total out loud once a weight is
     // set (60 here: 30 per hand × 2), in the display unit, whole.
     const cases = [
-      { unit: 'lb' as const, loadBasis: 'per-side' as const, caption: 'lb per hand, 60 lb total', a11y: 'pounds per side' },
-      { unit: 'kg' as const, loadBasis: 'per-side' as const, caption: 'kg per hand, 60 kg total', a11y: 'kilograms per side' },
+      { unit: 'lb' as const, loadBasis: 'per-side' as const, caption: 'lb per hand, 60 lb total', a11y: 'pounds per hand' },
+      { unit: 'kg' as const, loadBasis: 'per-side' as const, caption: 'kg per hand, 60 kg total', a11y: 'kilograms per hand' },
       { unit: 'lb' as const, loadBasis: 'total' as const, caption: 'lb total', a11y: 'pounds' },
       { unit: 'kg' as const, loadBasis: 'total' as const, caption: 'kg total', a11y: 'kilograms' },
     ];

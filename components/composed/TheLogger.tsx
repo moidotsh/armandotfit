@@ -382,7 +382,7 @@ export function TheLogger({
 
   const resolvedBasisCaption = loggerBasisCaption(unit, loadBasis, weight);
   const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
-  const basisWords = loadBasis === 'per-side' ? `${unitWords} per side` : unitWords;
+  const basisWords = loadBasis === 'per-side' ? `${unitWords} per hand` : unitWords;
 
   // d24 — once the plan is reached the kicker names the state before the
   // set: "All sets done · rate the weight" while the verdict is owed, then

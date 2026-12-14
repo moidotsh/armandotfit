@@ -166,7 +166,7 @@ describe('workoutStore', () => {
       { exercise: 'lat-pulldown' as const, setupLabel: 'underhand, lat bar', sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 1 },
       // Slot 2: no override -> history has 'rope kneel' (wins over authored 'eccentric')
       { exercise: 'machine-ab-crunch' as const, setupLabel: 'eccentric', sets: [3, 3] as [number, number], reps: [10, 12] as [number, number], position: 2 },
-      // Slot 3: no override, no history, no authored -> plain + catalog per-side for Dumbbell Curl
+      // Slot 3: no override, no history, no authored -> plain + the d23 default (total) for Dumbbell Curl
       { exercise: 'dumbbell-curl' as const, sets: [3, 3] as [number, number], reps: [8, 10] as [number, number], position: 3 },
       // Slot 4: no override, no history -> authored 'rope' + catalog total
       { exercise: 'face-pull' as const, setupLabel: 'rope', sets: [3, 3] as [number, number], reps: [12, 15] as [number, number], position: 4 },
@@ -200,7 +200,7 @@ describe('workoutStore', () => {
     expect(exercises[0].loadBasis).toBe('total');
     expect(exercises[1].setupLabel).toBe('rope kneel');
     expect(exercises[2].setupLabel).toBeNull();
-    expect(exercises[2].loadBasis).toBe('per-side');
+    expect(exercises[2].loadBasis).toBe('total');
     expect(exercises[3].setupLabel).toBe('rope');
     expect(exercises[3].loadBasis).toBe('total');
   });

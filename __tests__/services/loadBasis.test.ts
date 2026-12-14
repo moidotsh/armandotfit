@@ -43,7 +43,7 @@ function formatTable(
   ].join('\n');
 }
 
-describe('loadBasis - defaults and barbell lock', () => {
+describe('loadBasis - defaults and barbell lock (the default is total for every lift: an automatic per-side default let a typed carried weight read doubled, owner 2026-12-14)', () => {
   const cases: ReadonlyArray<{
     slug: string;
     name: string;
@@ -55,21 +55,21 @@ describe('loadBasis - defaults and barbell lock', () => {
       slug: 'dumbbell-curl',
       name: 'Dumbbell Curl',
       modality: 'dumbbell',
-      expectedBasis: 'per-side',
+      expectedBasis: 'total',
       expectedLocked: false,
     },
     {
       slug: 'bulgarian-split-squat',
       name: 'Bulgarian Split Squat',
       modality: 'dumbbell',
-      expectedBasis: 'per-side',
+      expectedBasis: 'total',
       expectedLocked: false,
     },
     {
       slug: 'double-kettlebell-clean',
       name: 'Double Kettlebell Clean',
       modality: 'dumbbell',
-      expectedBasis: 'per-side',
+      expectedBasis: 'total',
       expectedLocked: false,
     },
     {

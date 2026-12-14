@@ -266,7 +266,7 @@ export default function ExerciseDetailScreen() {
       const loadText =
         weightReps != null
           ? g.loadBasis === 'per-side'
-            ? `${weightReps} per side`
+            ? `${weightReps} per hand`
             : weightReps
           : null;
       const whenText = latest
@@ -455,7 +455,7 @@ export default function ExerciseDetailScreen() {
                   <Text style={[styles.typeLine, { color: colors.textMuted }]} testID="entry-last-caption">
                     {joinFacts([
                       lastTime.setupLabel,
-                      lastTime.loadBasis === 'per-side' ? `${unit} per side` : null,
+                      lastTime.loadBasis === 'per-side' ? `${unit} per hand` : null,
                       `${lastTime.sets} set${lastTime.sets === 1 ? '' : 's'} last time`,
                       typeLabel || null,
                     ])}

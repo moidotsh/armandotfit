@@ -8,7 +8,9 @@
 // under THE TIMETABLE:
 // current setup wears a 2px brand outline on all four sides (no side
 // stripe), option rows print plain-word meta lines, load basis uses the
-// square ruled segment treatment, and inputs use the rule fields.
+// square ruled segment treatment with one meta line under it saying what
+// each basis means (d23: total is the default for every lift; per hand is
+// chosen here, per setup), and inputs use the rule fields.
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -135,7 +137,7 @@ export function formatLastPlainFact(
     return null;
   }
   const weight = roundDisplayWeight(toDisplayWeight(plainSummary.lastWeightKg, unit));
-  const unitSuffix = plainSummary.basis === 'per-side' ? `${unit} per side` : unit;
+  const unitSuffix = plainSummary.basis === 'per-side' ? `${unit} per hand` : unit;
   return `Last plain: ${weight}${COPY_MULTIPLY}${plainSummary.lastReps} ${unitSuffix}`;
 }
 
@@ -855,7 +857,7 @@ export function SetupSheet({
               >
                 {([
                   { value: 'total' as const, label: 'Total' },
-                  { value: 'per-side' as const, label: 'Per side' },
+                  { value: 'per-side' as const, label: 'Per hand' },
                 ]).map((opt, idx) => {
                   const selected = currentLoadBasis === opt.value;
                   const disabled = basisLocked;
@@ -898,6 +900,14 @@ export function SetupSheet({
                   );
                 })}
               </View>
+              {/* d23 — one meta line under the segment, whenever the segment
+                  shows: what each basis means in the lifter's own words. */}
+              <Text
+                style={[styles.basisHint, { color: colors.textMuted }]}
+                testID="stage-setup-sheet-basis-hint"
+              >
+                Total: the weight you carry. Per hand: one of two equal weights, doubled on read.
+              </Text>
               {basisLocked ? (
                 <Text style={[styles.basisLockNote, { color: colors.textMuted }]}>
                   Barbell exercises always log total weight.
@@ -1035,6 +1045,10 @@ const styles = StyleSheet.create({
   },
   basisLockNote: {
     ...theme.typography.mobileLedger,
+  },
+  // d23 — the segment's meta line: one wrapping mobileMeta line, muted ink.
+  basisHint: {
+    ...theme.typography.mobileMeta,
   },
   transitionBody: {
     gap: 16,

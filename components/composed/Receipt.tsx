@@ -137,7 +137,7 @@ function formatReceiptEra(era: string): string | null {
 /** Caption printed under a receipt block's set figures. */
 export function formatBasisCaption(basis: LoadBasis, unit: WeightUnit): string {
   const u = weightUnitLabel(unit);
-  return basis === 'per-side' ? `${u} per side` : u;
+  return basis === 'per-side' ? `${u} per hand` : u;
 }
 
 /**

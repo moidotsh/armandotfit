@@ -144,7 +144,7 @@ export function formatSettingsSetupRow(
   nowMs: number,
 ): SettingsSetupRow {
   const displayLabel = formatSettingsSetupLabel(summary.label);
-  const basisCaption = summary.basis === 'per-side' ? `${unit} per side` : null;
+  const basisCaption = summary.basis === 'per-side' ? `${unit} per hand` : null;
   const weightReps =
     summary.lastWeightKg != null && summary.lastReps > 0
       ? `${roundDisplayWeight(toDisplayWeight(summary.lastWeightKg, unit))}${COPY_MULTIPLY}${summary.lastReps} ${unit}`
@@ -152,7 +152,7 @@ export function formatSettingsSetupRow(
   const loadText =
     weightReps != null
       ? summary.basis === 'per-side'
-        ? `${weightReps} per side`
+        ? `${weightReps} per hand`
         : weightReps
       : null;
   const recency = formatSettingsRecency(summary.lastAt, nowMs);

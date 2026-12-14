@@ -96,7 +96,7 @@ export function BestsRow({
     <Pressable
       onPress={onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${pb.exerciseName}${pb.setupLabel ? `, ${pb.setupLabel}` : ''} — e1RM ${formatWeight(adjustedE1rm, unit)} ${weightUnitLabel(unit)}, best ${displayWeight}${pb.loadBasis === 'per-side' ? ` ${weightUnitLabel(unit)} per side` : ''} for ${pb.bestReps}`}
+      accessibilityLabel={`${pb.exerciseName}${pb.setupLabel ? `, ${pb.setupLabel}` : ''} — e1RM ${formatWeight(adjustedE1rm, unit)} ${weightUnitLabel(unit)}, best ${displayWeight}${pb.loadBasis === 'per-side' ? ` ${weightUnitLabel(unit)} per hand` : ''} for ${pb.bestReps}`}
       style={({ pressed }) => [
         styles.bestsRow,
         { borderBottomColor: colors.border },
@@ -173,7 +173,7 @@ export function PrTimelineRow({ pr, unit, index }: PrTimelineRowProps) {
   return (
     <View
       testID={`pr-timeline-line-${index}`}
-      accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per side' : ''} for ${pr.reps}`}
+      accessibilityLabel={`${new Date(pr.at).toLocaleDateString()}: ${pr.exerciseName}${pr.setupLabel ? ` (${pr.setupLabel})` : ''} new best, ${formatWeight(pr.weight, unit)} ${weightUnitLabel(unit)}${pr.loadBasis === 'per-side' ? ' per hand' : ''} for ${pr.reps}`}
       style={[styles.prRow, { borderBottomColor: colors.border }]}
     >
       <Text style={[styles.prDate, { color: colors.textMuted }]} numberOfLines={1}>

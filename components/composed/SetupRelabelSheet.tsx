@@ -252,7 +252,7 @@ function formatSingleWeightForGap(
   unit: WeightUnit,
 ): string {
   const base = `${formatWeight(weightKg, unit)} ${unit}`;
-  return basis === 'per-side' ? `${base} per side` : base;
+  return basis === 'per-side' ? `${base} per hand` : base;
 }
 
 /** Quiet honesty line when two setups' last weights differ by a quarter or more. */
@@ -660,7 +660,7 @@ export function SetupRelabelSheet({
   }, [open, setupKeyId, setupLabel, disarmBasisPlate]);
 
   // The LOAD BASIS pre-write read: the setup's per-side rows all time,
-  // only when the setup is per side today. Prints nothing while loading.
+  // only when the setup is per hand today. Prints nothing while loading.
   useEffect(() => {
     if (!open || setupKeyId === null || !online || setup?.basis !== 'per-side') return;
     let cancelled = false;

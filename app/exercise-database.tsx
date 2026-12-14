@@ -378,9 +378,9 @@ export default function ExerciseDatabaseScreen() {
               const figure = hasWeight
                 ? String(roundDisplayWeight(toDisplayWeight(recent.weightKg, unit)))
                 : null;
-              // The unit rides the figure; a per-side load says so.
+              // The unit rides the figure; a per-hand load says so.
               const unitCaption =
-                recent?.loadBasis === 'per-side' ? `${unit} per side` : unit;
+                recent?.loadBasis === 'per-side' ? `${unit} per hand` : unit;
               const muscles = item.primaryMuscles
                 .map((m) => MUSCLE_DISPLAY_NAMES[m as MuscleSlug])
                 .filter(Boolean)

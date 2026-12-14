@@ -920,7 +920,7 @@ const BSS_PER_HAND: SetupRelabelRow = {
   displayLabel: 'Plain setup',
   basis: 'per-side',
   lastWeightKg: fromDisplayWeight(60, 'lb'),
-  metaLine: joinFacts(['60×10 lb per side', '2D AGO']),
+  metaLine: joinFacts(['60×10 lb per hand', '2D AGO']),
 };
 
 const BSS_SUMMARY: SetupLoadBasisSummary = { rows: 4, sessions: 4, sets: 12, bodyweightSets: 0 };

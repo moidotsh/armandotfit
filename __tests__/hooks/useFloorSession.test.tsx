@@ -238,7 +238,7 @@ describe('useFloorSession — history-aware default setup hydration', () => {
     const exercises = result.current.draft!.exercises;
     expect(exercises).toHaveLength(4);
     expect(exercises[0].setupLabel).toBe('underhand, lat bar');
-    expect(exercises[2].loadBasis).toBe('per-side');
+    expect(exercises[2].loadBasis).toBe('total');
     expect(exercises[3].setupLabel).toBe('neutral, rope');
 
     // Wait for the failing query to settle — setups stay intact with no blank.

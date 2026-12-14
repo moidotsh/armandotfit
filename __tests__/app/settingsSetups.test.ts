@@ -104,13 +104,13 @@ describe('deriveSettingsSetupGroups — grouping, row text, captions, omitted mo
       SETTINGS_PLAIN_SETUP_LABEL,
     ]);
     expect(curlSetups[0].basis).toBe('per-side');
-    expect(curlSetups[0].basisCaption).toBe('lb per side');
-    expect(curlSetups[0].metaLine).toBe(joinFacts(['30×10 lb per side', '1D AGO']));
+    expect(curlSetups[0].basisCaption).toBe('lb per hand');
+    expect(curlSetups[0].metaLine).toBe(joinFacts(['30×10 lb per hand', '1D AGO']));
 
     expect(curlSetups[1].label).toBeNull();
     expect(curlSetups[1].displayLabel).toBe('Plain setup');
-    expect(curlSetups[1].basisCaption).toBe('lb per side');
-    expect(curlSetups[1].metaLine).toBe(joinFacts(['25×10 lb per side', '5D AGO']));
+    expect(curlSetups[1].basisCaption).toBe('lb per hand');
+    expect(curlSetups[1].metaLine).toBe(joinFacts(['25×10 lb per hand', '5D AGO']));
 
     const latSetups = groups[1].setups;
     expect(latSetups.map((s) => s.displayLabel)).toEqual(['dual pulley', 'single pulley']);
@@ -135,8 +135,8 @@ describe('deriveSettingsSetupGroups — grouping, row text, captions, omitted mo
     ];
 
     const groups = deriveSettingsSetupGroups(sessions, 'kg', NOW_MS);
-    expect(groups[0].setups[0].basisCaption).toBe('kg per side');
-    expect(groups[0].setups[0].metaLine).toBe(joinFacts(['15×10 kg per side', '2D AGO']));
+    expect(groups[0].setups[0].basisCaption).toBe('kg per hand');
+    expect(groups[0].setups[0].metaLine).toBe(joinFacts(['15×10 kg per hand', '2D AGO']));
   });
 
   it('leaves out movements with only one plain setup and movements with no logged sets', () => {

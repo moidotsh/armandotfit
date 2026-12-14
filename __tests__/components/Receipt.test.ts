@@ -15,8 +15,8 @@ import { fromDisplayWeight } from '../../utils/weight';
 
 describe('formatBasisCaption — the four load-basis captions', () => {
   it('prints lb per side, kg per side, lb, and kg', () => {
-    expect(formatBasisCaption('per-side', 'lb')).toBe('lb per side');
-    expect(formatBasisCaption('per-side', 'kg')).toBe('kg per side');
+    expect(formatBasisCaption('per-side', 'lb')).toBe('lb per hand');
+    expect(formatBasisCaption('per-side', 'kg')).toBe('kg per hand');
     expect(formatBasisCaption('total', 'lb')).toBe('lb');
     expect(formatBasisCaption('total', 'kg')).toBe('kg');
   });
@@ -36,7 +36,7 @@ describe('deriveReceiptBlock — label, digits-only figure, caption, per-setup r
     });
 
     expect(block.setupLabel).toBe('dual pulley');
-    expect(block.basisCaption).toBe('lb per side');
+    expect(block.basisCaption).toBe('lb per hand');
     expect(block.sets[0].figure).toBe('30 × 8');
     expect(block.sets[0].primary).toBe('30');
     expect(block.sets[0].secondary).toBe('× 8');
@@ -108,7 +108,7 @@ describe('deriveReceiptBlock — label, digits-only figure, caption, per-setup r
       unit: 'kg',
       priorRecordKg: new Map(),
     });
-    expect(perSide.basisCaption).toBe('kg per side');
+    expect(perSide.basisCaption).toBe('kg per hand');
     expect(perSide.sets[0].figure).toBe('15 × 10');
 
     const total = deriveReceiptBlock({
@@ -224,7 +224,7 @@ describe('deriveReceiptBlock — label, digits-only figure, caption, per-setup r
 
     expect(legacy.setupLabel).toBe('seated');
     expect(legacy.loadBasis).toBe('per-side');
-    expect(legacy.basisCaption).toBe('kg per side');
+    expect(legacy.basisCaption).toBe('kg per hand');
     expect(legacy.sets[0].figure).toBe('15 × 10');
     expect(legacy.sets[0].totalLoadKg).toBe(30);
     expect(legacy.hasRecord).toBe(true);

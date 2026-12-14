@@ -31,9 +31,6 @@ const FREE_WORD_AXIS_INDEX = STATION_AXIS_INDEX + 1; // 6
 
 const STATION_TAG_RE = /^station-(\d+)$/;
 
-const SINGLE_IMPLEMENT_NAME_RE =
-  /\b(goblet|pullover|pli[eé]|halo|swing|windmill|turkish\s+get[- ]?up|get[- ]?up)\b/i;
-
 function isSidesTag(tag: string): boolean {
   return SIDES_TAGS.includes(tag.trim().toLowerCase());
 }
@@ -115,23 +112,25 @@ export function legacyBasisFromTags(
   return 'total';
 }
 
-export function defaultLoadBasis(entry: {
+/**
+ * The default load basis for a NEW station: `'total'` for every input —
+ * barbell, dumbbell, single-implement, any modality (owner's decision,
+ * 2026-12-14, run d23). The default is total because an automatic
+ * per-side default on dumbbell lifts let a lifter type the carried weight
+ * (60 for two 30s, or 30 for the one dumbbell a split squat is held with)
+ * and read it doubled for weeks. Per hand — one of two equal loads carried
+ * at once, doubled on read, stored as `'per-side'` — is chosen explicitly
+ * per setup in the Floor's setup sheet, and from then on the setup's most
+ * recent row keeps it. The signature and the argument shape are unchanged
+ * (callers pass the catalog entry). `SIDES_TAGS` and
+ * `SINGLE_IMPLEMENT_DUMBBELL_SLUGS` stay exported for other code and
+ * tests, but they no longer decide the default.
+ */
+export function defaultLoadBasis(_entry: {
   slug: string;
   name: string;
   modality: string;
 }): LoadBasis {
-  const modality = entry.modality.trim().toLowerCase();
-  if (modality === 'barbell') return 'total';
-  if (modality === 'dumbbell') {
-    const slug = entry.slug.trim().toLowerCase();
-    if (SINGLE_IMPLEMENT_DUMBBELL_SLUGS.includes(slug)) {
-      return 'total';
-    }
-    if (SINGLE_IMPLEMENT_NAME_RE.test(entry.name)) {
-      return 'total';
-    }
-    return 'per-side';
-  }
   return 'total';
 }
 

@@ -2,8 +2,9 @@
 // Pins Home's station rows (app/index.tsx) for setup visibility and per-side
 // load-basis captions:
 //   1. A row of a lift with a named setup prints that name visibly.
-//   2. A row of a per-side lift prints its load-basis caption (`lb per side`
-//      or `kg per side`) under the figure, keeping the figure digits-only.
+//   2. A row of a per-side lift prints its load-basis caption (`lb per hand`
+//      or `kg per hand` — never "per side", d23) under the figure, keeping
+//      the figure digits-only.
 //   3. A row of a lift with no setup prints no setup line.
 //   4. A long setup name wraps freely while the figure stays whole.
 
@@ -218,7 +219,7 @@ describe('HomeScreen station rows: setup name and per-side basis caption', () =>
     vi.setSystemTime(new Date(2026, 11, 12, 18, 0, 0));
     const light = theme.colors.light;
 
-    // lb per side
+    // lb per hand
     const qcLb = makeQueryClient({
       weightUnit: 'lb',
       history: makeDay2History({
@@ -238,16 +239,16 @@ describe('HomeScreen station rows: setup name and per-side basis caption', () =>
 
     expect(row2Lb?.textContent).toContain('Dumbbell Curl');
     expect(figure2Lb?.textContent).toBe('28 × 10–12');
-    expect(basis2Lb?.textContent).toBe('lb per side');
+    expect(basis2Lb?.textContent).toBe('lb per hand');
     expect(flattenedStyle(basis2Lb).color).toBe(light.textMuted);
     expect(flattenedStyle(basis2Lb).fontSize).toBe(theme.typography.mobileMeta.fontSize);
     expect(meta2Lb?.textContent).toBe('Reps climb');
     expect(row2Lb?.getAttribute('aria-label')).toBe(
-      'Dumbbell Curl, 28 × 10–12, lb per side, Reps climb',
+      'Dumbbell Curl, 28 × 10–12, lb per hand, Reps climb',
     );
     unmountLb();
 
-    // kg per side
+    // kg per hand
     const qcKg = makeQueryClient({
       weightUnit: 'kg',
       history: makeDay2History({
@@ -263,7 +264,7 @@ describe('HomeScreen station rows: setup name and per-side basis caption', () =>
     const figure2Kg = kgContainer.querySelector('[testid="home-board-figure-2"]');
     const basis2Kg = kgContainer.querySelector('[testid="home-board-basis-2"]');
     expect(figure2Kg?.textContent).toBe('14 × 10–12');
-    expect(basis2Kg?.textContent).toBe('kg per side');
+    expect(basis2Kg?.textContent).toBe('kg per hand');
   });
 
   it('prints no setup line on a row of a lift with no setup', () => {
