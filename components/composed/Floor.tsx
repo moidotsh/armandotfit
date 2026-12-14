@@ -7,7 +7,9 @@
 // order, the figure is the progress; status words and tiles are
 // gone, and so is the board's title-row toggle: MAP is the board's
 // ONE toggle), the station follows (name statement, TARGET whisper
-// + THE COUNT figure, SWAP / REMOVE furniture), the ledger audits
+// + THE COUNT figure, SWAP / REMOVE furniture — removing a station
+// or a logged set confirms in a MobileDialog with a 400 ms double-
+// tap guard on the confirm action), the ledger audits
 // in ruled rows (ordinal left · air · weight × reps right), and THE
 // LOGGER — THE ONE-FIELD INSTRUMENT — docks below it all under the
 // screen's one 2px rule. THE LIVE FIGURE alternates by the current
@@ -132,6 +134,27 @@ interface Armed {
   reps: number | null;
 }
 
+type PendingStationRemove =
+  | {
+      kind: 'exercise';
+      localId: string;
+      name: string;
+      count: number;
+    }
+  | {
+      kind: 'cardio';
+      localId: string;
+      name: string;
+      count: number;
+    };
+
+interface PendingSetRemove {
+  exerciseLocalId: string;
+  setLocalId: string;
+  position: number;
+  summary: string;
+}
+
 type FloorContinuityNote =
   | {
       kind: 'relabeled';
@@ -193,6 +216,7 @@ function injectPlateKeyframes() {
 const COMPACT_HEIGHT_BREAKPOINT = 667;
 const COMPACT_TITLE_SIZE = 26;
 const COMPACT_TITLE_LINE_HEIGHT = 28;
+const REMOVE_CONFIRM_GUARD_MS = 400;
 
 export function Floor() {
   const { colors, colorScheme } = useAppTheme();
@@ -338,6 +362,12 @@ export function Floor() {
   const [confirmAddWindow, setConfirmAddWindow] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
+  const [pendingStationRemove, setPendingStationRemove] =
+    useState<PendingStationRemove | null>(null);
+  const stationRemoveOpenedAtRef = useRef(0);
+  const [pendingSetRemove, setPendingSetRemove] =
+    useState<PendingSetRemove | null>(null);
+  const setRemoveOpenedAtRef = useRef(0);
   // THE FORM CHECK — the station's plate + cues; the reset lives in an
   // effect below (after `exercise` exists), closing all three when the
   // station changes.
@@ -967,6 +997,124 @@ export function Floor() {
     });
   }, [exercise, recordTotalKg, unit]);
 
+  // REMOVE CONFIRMATION DIALOGS (station & logged set):
+  // Keep each dialog bound to the live session and active station so it
+  // closes automatically when the session ends or the station changes.
+  const activeStationRemove = useMemo(() => {
+    if (!draft || !pendingStationRemove) return null;
+    if (pendingStationRemove.kind === 'exercise') {
+      if (!exercise || exercise.localId !== pendingStationRemove.localId) return null;
+      return {
+        ...pendingStationRemove,
+        name: exercise.exerciseName,
+        count: exercise.sets.length,
+      };
+    }
+    const liveCardio = cardioDrafts.find((c) => c.localId === pendingStationRemove.localId);
+    if (!liveCardio) return null;
+    return {
+      ...pendingStationRemove,
+      count: liveCardio.rows.length,
+    };
+  }, [draft, pendingStationRemove, exercise, cardioDrafts]);
+
+  useEffect(() => {
+    if (pendingStationRemove && !activeStationRemove) {
+      setPendingStationRemove(null);
+    }
+  }, [pendingStationRemove, activeStationRemove]);
+
+  const activeSetRemove = useMemo(() => {
+    if (!draft || !exercise || !pendingSetRemove) return null;
+    if (exercise.localId !== pendingSetRemove.exerciseLocalId) return null;
+    const stillPresent = exercise.sets.some(
+      (s) => s.localId === pendingSetRemove.setLocalId,
+    );
+    return stillPresent ? pendingSetRemove : null;
+  }, [draft, exercise, pendingSetRemove]);
+
+  useEffect(() => {
+    if (pendingSetRemove && !activeSetRemove) {
+      setPendingSetRemove(null);
+    }
+  }, [pendingSetRemove, activeSetRemove]);
+
+  const stationRemoveLine = activeStationRemove
+    ? activeStationRemove.count === 0
+      ? 'Nothing is logged on it yet.'
+      : activeStationRemove.count === 1
+        ? '1 set logged on it goes with it.'
+        : `${activeStationRemove.count} sets logged on them go with it.`
+    : '';
+
+  const openExerciseRemoveDialog = () => {
+    if (!exercise) return;
+    stationRemoveOpenedAtRef.current = Date.now();
+    setPendingStationRemove({
+      kind: 'exercise',
+      localId: exercise.localId,
+      name: exercise.exerciseName,
+      count: exercise.sets.length,
+    });
+  };
+
+  const openCardioRemoveDialog = (cardioLocalId: string, name: string, count: number) => {
+    stationRemoveOpenedAtRef.current = Date.now();
+    setPendingStationRemove({
+      kind: 'cardio',
+      localId: cardioLocalId,
+      name,
+      count,
+    });
+  };
+
+  const closeStationRemoveDialog = () => {
+    setPendingStationRemove(null);
+  };
+
+  const confirmStationRemove = () => {
+    if (!activeStationRemove) return;
+    if (Date.now() - stationRemoveOpenedAtRef.current < REMOVE_CONFIRM_GUARD_MS) return;
+    const target = activeStationRemove;
+    setPendingStationRemove(null);
+    if (target.kind === 'exercise') {
+      removeExerciseFromDraft(target.localId);
+      setStationIndex((i) => Math.max(0, i - 1));
+    } else {
+      removeCardioStation(target.localId);
+    }
+  };
+
+  const openSetRemoveDialog = (setLocalId: string) => {
+    if (!exercise) return;
+    const rawSet = exercise.sets.find((s) => s.localId === setLocalId);
+    const setItem = stationSetItems.find((s) => s.localId === setLocalId);
+    if (!rawSet || !setItem) return;
+    const isBwSet = isBodyweight || rawSet.weight == null || rawSet.weight <= 0;
+    const summary = isBwSet
+      ? `${setItem.reps} reps`
+      : `${setItem.displayWeight} ${weightUnitLabel(unit)} ${COPY_MULTIPLY} ${setItem.reps}`;
+    setRemoveOpenedAtRef.current = Date.now();
+    setPendingSetRemove({
+      exerciseLocalId: exercise.localId,
+      setLocalId: setItem.localId,
+      position: setItem.position,
+      summary,
+    });
+  };
+
+  const closeSetRemoveDialog = () => {
+    setPendingSetRemove(null);
+  };
+
+  const confirmSetRemove = () => {
+    if (!activeSetRemove) return;
+    if (Date.now() - setRemoveOpenedAtRef.current < REMOVE_CONFIRM_GUARD_MS) return;
+    const target = activeSetRemove;
+    setPendingSetRemove(null);
+    removeSetFromDraft(target.exerciseLocalId, target.setLocalId);
+  };
+
   // THE SESSION BOARD — timetable grid rows and draft counts.
   const boardSummary = useMemo(() => {
     let logged = 0;
@@ -1419,10 +1567,7 @@ export function Floor() {
                     label={exercise.exerciseName}
                   />
                   <Pressable
-                    onPress={() => {
-                      removeExerciseFromDraft(exercise.localId);
-                      setStationIndex((i) => Math.max(0, i - 1));
-                    }}
+                    onPress={openExerciseRemoveDialog}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove ${exercise.exerciseName} from session`}
                     style={({ pressed }) => [styles.removeCta, pressed ? { opacity: PRESS_DIP } : null]}
@@ -1671,7 +1816,7 @@ export function Floor() {
                 targetRange={targetRangeText}
                 unit={unit}
                 bodyweight={isBodyweight}
-                onRemove={(setLocalId) => removeSetFromDraft(exercise.localId, setLocalId)}
+                onRemove={openSetRemoveDialog}
                 testIDPrefix="stage-set"
               />
 
@@ -1722,7 +1867,7 @@ export function Floor() {
                         {c.rows.length > 0 ? formatCardioDuration(total) : 'READY'}
                       </Text>
                       <Pressable
-                        onPress={() => removeCardioStation(c.localId)}
+                        onPress={() => openCardioRemoveDialog(c.localId, spec.name, c.rows.length)}
                         accessibilityRole="button"
                         accessibilityLabel={`Remove ${spec.name} from session`}
                         style={({ pressed }) => [styles.removeCta, pressed ? { opacity: PRESS_DIP } : null]}
@@ -1950,6 +2095,102 @@ export function Floor() {
               {confirmDiscard ? 'Tap again to discard' : 'Discard session'}
             </Text>
           </Pressable>
+        </MobileDialog>
+
+        {/* Remove station — confirms before dropping the station and its sets. */}
+        <MobileDialog
+          visible={activeStationRemove !== null}
+          onOpenChange={(open) => {
+            if (!open) closeStationRemoveDialog();
+          }}
+          testID="stage-remove-dialog"
+        >
+          {activeStationRemove ? (
+            <>
+              <Text
+                accessibilityRole="header"
+                style={[styles.confirmTitle, { color: colors.text }]}
+                testID="stage-remove-title"
+              >
+                {`Remove ${activeStationRemove.name}?`}
+              </Text>
+              <Text
+                style={[styles.confirmBody, { color: colors.textSecondary }]}
+                testID="stage-remove-message"
+              >
+                {stationRemoveLine}
+              </Text>
+              <MobilePrimaryButton
+                onPress={closeStationRemoveDialog}
+                testID="stage-remove-cancel"
+              >
+                Keep it
+              </MobilePrimaryButton>
+              <View style={styles.confirmActionGap} />
+              <Pressable
+                onPress={confirmStationRemove}
+                accessibilityRole="button"
+                accessibilityLabel="Remove"
+                style={({ pressed }) => [
+                  styles.discardButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="stage-remove-confirm"
+              >
+                <Text style={[styles.discardLabel, { color: colors.brandText }]}>
+                  Remove
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
+        </MobileDialog>
+
+        {/* Remove logged set — confirms before dropping a done set from the strip. */}
+        <MobileDialog
+          visible={activeSetRemove !== null}
+          onOpenChange={(open) => {
+            if (!open) closeSetRemoveDialog();
+          }}
+          testID="stage-set-remove-dialog"
+        >
+          {activeSetRemove ? (
+            <>
+              <Text
+                accessibilityRole="header"
+                style={[styles.confirmTitle, { color: colors.text }]}
+                testID="stage-set-remove-title"
+              >
+                {`Remove set ${activeSetRemove.position}?`}
+              </Text>
+              <Text
+                style={[styles.confirmBody, { color: colors.textSecondary }]}
+                testID="stage-set-remove-message"
+              >
+                {activeSetRemove.summary}
+              </Text>
+              <MobilePrimaryButton
+                onPress={closeSetRemoveDialog}
+                testID="stage-set-remove-cancel"
+              >
+                Keep it
+              </MobilePrimaryButton>
+              <View style={styles.confirmActionGap} />
+              <Pressable
+                onPress={confirmSetRemove}
+                accessibilityRole="button"
+                accessibilityLabel="Remove set"
+                style={({ pressed }) => [
+                  styles.discardButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="stage-set-remove-confirm"
+              >
+                <Text style={[styles.discardLabel, { color: colors.brandText }]}>
+                  Remove set
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
         </MobileDialog>
 
         {/* Mid-workout swap — the swap bench over the floor. Catalog
@@ -2272,6 +2513,17 @@ const styles = StyleSheet.create({
   discardLabel: {
     ...theme.typography.mobileMeta,
     fontWeight: '600',
+  },
+  confirmTitle: {
+    ...theme.typography.mobileItemTitle,
+  },
+  confirmBody: {
+    ...theme.typography.mobileBody,
+    marginTop: 6,
+    marginBottom: 20,
+  },
+  confirmActionGap: {
+    height: 8,
   },
   // ── THE CARDIO SECTION (pass C2) ─────────────────────────────────
   cardioStation: {
