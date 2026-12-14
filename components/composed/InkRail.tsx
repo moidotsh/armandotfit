@@ -17,7 +17,16 @@
 // function of the program, never stored). Tap a name, done.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextStyle,
+} from 'react-native';
 import { Search } from '@tamagui/lucide-icons-2';
 import { MobileSheet } from '../MobilePremium';
 import { useAppTheme } from '../../context';
@@ -105,11 +114,10 @@ interface BenchRow {
   isCurrent: boolean;
   isProgrammed: boolean;
   why: string | null;
-  /** The row's equipment zone — the tick's hue (the zone ramp). */
-  step: MeterStep;
 }
 
-/** Equipment modality → the meter ramp's step (the zone ramp). */
+/** Equipment modality → the meter ramp's step (the zone ramp). Kept
+ * exported for barrel compatibility; swap-bench rows no longer draw ticks. */
 const ZONE_STEP: Record<string, MeterStep> = {
   barbell: 'step1',
   dumbbell: 'step2',
@@ -117,13 +125,12 @@ const ZONE_STEP: Record<string, MeterStep> = {
   machine: 'step4',
   bodyweight: 'step5',
 };
-/** A slug's equipment zone — the tick's hue. Shared with the edit
- * bench's add picker (one geography, one ramp). */
+/** A slug's equipment zone step. Retained as an export for
+ * `components/composed/index.ts`. */
 export const zoneStepFor = (slug: string): MeterStep => {
   const m = SYSTEM_EXERCISES_BY_SLUG[slug]?.modality ?? 'machine';
   return ZONE_STEP[m] ?? 'step6';
 };
-const stepFor = zoneStepFor;
 
 export function InkRail({
   currentSlug,
@@ -158,7 +165,7 @@ export function InkRail({
 
     if (!trimmedQuery) {
       const rows: BenchRow[] = [
-        { slug: current.slug, name: current.name, isCurrent: true, isProgrammed: false, why: null, step: stepFor(current.slug) },
+        { slug: current.slug, name: current.name, isCurrent: true, isProgrammed: false, why: null },
       ];
       if (programmed && programmed.slug !== current.slug) {
         rows.push({
@@ -167,7 +174,6 @@ export function InkRail({
           isCurrent: false,
           isProgrammed: true,
           why: null,
-          step: stepFor(programmed.slug),
         });
       }
       for (const alt of rankedAlts) {
@@ -178,7 +184,6 @@ export function InkRail({
           isCurrent: false,
           isProgrammed: false,
           why: whyLine(alt.exercise, current),
-          step: stepFor(alt.exercise.slug),
         });
       }
       return { rows, current };
@@ -199,7 +204,6 @@ export function InkRail({
         isCurrent: false,
         isProgrammed: true,
         why: null,
-        step: stepFor(programmed.slug),
       });
     }
 
@@ -213,7 +217,6 @@ export function InkRail({
         isCurrent: false,
         isProgrammed: false,
         why: whyLine(alt.exercise, current),
-        step: stepFor(alt.exercise.slug),
       });
     }
 
@@ -227,7 +230,6 @@ export function InkRail({
         isCurrent: false,
         isProgrammed: false,
         why: catalogWhyLine(exercise) || null,
-        step: stepFor(exercise.slug),
       });
     }
 
@@ -274,7 +276,11 @@ export function InkRail({
               autoCorrect={false}
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
-              style={[styles.searchInput, { color: colors.text }]}
+              style={[
+                styles.searchInput,
+                Platform.OS === 'web' ? styles.searchInputWeb : null,
+                { color: colors.text },
+              ]}
               testID={testID ? `${testID}-search` : undefined}
               underlineColorAndroid="transparent"
             />
@@ -318,10 +324,6 @@ export function InkRail({
                 pressed ? { opacity: PRESS_DIP } : null,
               ]}
             >
-              <View
-                style={[styles.zoneTick, { backgroundColor: colors.meter[item.step] }]}
-                testID={testID ? `${testID}-tick-${item.slug}` : undefined}
-              />
               <View style={styles.rowMain}>
                 <Text style={[styles.name, { color: colors.text }]}>
                   {item.isProgrammed ? `↺ ${item.name}` : item.name}
@@ -400,6 +402,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     outlineWidth: 0,
   },
+  // WebKit/Chromium UA focus ring uses `outline-style: auto` and ignores
+  // `outline-width: 0` alone; kill the style explicitly on web while
+  // keeping the field's own 2px ink bottom rule as the focus indicator.
+  searchInputWeb: {
+    outlineStyle: 'none',
+  } as unknown as TextStyle,
   listScroll: {
     maxHeight: 420,
   },
@@ -415,13 +423,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 12,
     borderBottomWidth: 1,
-  },
-  // The row's zone tick — walking distance reads in hue (the zone
-  // ramp), the same line the library's geography draws.
-  zoneTick: {
-    width: 3,
-    height: 26,
-    borderRadius: 1,
   },
   rowMain: {
     flex: 1,

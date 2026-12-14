@@ -113,10 +113,12 @@ describe('InkRail (swap bench search and wrapping)', () => {
       expect(reactProps(nameNode).numberOfLines).toBeUndefined();
     }
 
-    // No text node inside the rows carries a line cap.
+    // No text node inside the rows carries a line cap, and no coloured zone ticks render.
+    expect(container.querySelectorAll('[testid*="-tick-"]')).toHaveLength(0);
     const rowPressables = Array.from(container.querySelectorAll('scrollview pressable'));
     expect(rowPressables.length).toBeGreaterThan(1);
     for (const row of rowPressables) {
+      expect(row.querySelectorAll('view')).toHaveLength(1);
       for (const textNode of Array.from(row.querySelectorAll('text'))) {
         expect(reactProps(textNode).numberOfLines).toBeUndefined();
       }
@@ -219,8 +221,10 @@ describe('InkRail (swap bench search and wrapping)', () => {
     setInputText(searchInput, 'zzzz-no-such-lift');
     expect(container.textContent).toContain('Nothing in the catalog matches.');
 
-    // Rule field has no box and at least 44px height.
+    // Rule field has no box, suppresses platform focus ring on web, and is at least 44px tall.
     expect(flattenedStyle(searchInput).minHeight).toBeGreaterThanOrEqual(44);
     expect(flattenedStyle(searchInput).borderWidth).toBe(0);
+    expect(flattenedStyle(searchInput).outlineWidth).toBe(0);
+    expect(flattenedStyle(searchInput).outlineStyle).toBe('none');
   });
 });

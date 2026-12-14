@@ -27,12 +27,14 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
   SectionList,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type TextStyle,
 } from 'react-native';
 import { Search } from '@tamagui/lucide-icons-2';
 import { MobileInput, EmptyState } from '../components/MobilePremium';
@@ -224,6 +226,7 @@ export default function ExerciseDatabaseScreen() {
                 accessibilityLabel="Search exercises"
                 style={[
                   styles.searchInput,
+                  Platform.OS === 'web' ? styles.searchInputWeb : null,
                   styles.searchFill,
                   { color: colors.text },
                 ]}
@@ -513,6 +516,12 @@ const styles = StyleSheet.create({
     opacity: 1,
     outlineWidth: 0,
   },
+  // WebKit/Chromium UA focus ring uses `outline-style: auto` and ignores
+  // `outline-width: 0` alone; kill the style explicitly on web while
+  // keeping the field's own 2px ink bottom rule as the focus indicator.
+  searchInputWeb: {
+    outlineStyle: 'none',
+  } as unknown as TextStyle,
   addFlowHint: {
     ...theme.typography.mobileMeta,
     marginTop: 8,

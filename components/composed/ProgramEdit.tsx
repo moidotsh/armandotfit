@@ -22,7 +22,16 @@
 // or the page's RESTORE TO DEFAULTS.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextStyle,
+} from 'react-native';
 import { Check, Pencil, Plus, Search } from '@tamagui/lucide-icons-2';
 import {
   MobileInput,
@@ -715,7 +724,11 @@ export function AddExerciseSheet({
               autoFocus
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
-              style={[styles.pickerSearchInput, { color: colors.text }]}
+              style={[
+                styles.pickerSearchInput,
+                Platform.OS === 'web' ? styles.pickerSearchInputWeb : null,
+                { color: colors.text },
+              ]}
               testID={testID ? `${testID}-search` : undefined}
               underlineColorAndroid="transparent"
             />
@@ -829,6 +842,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     outlineWidth: 0,
   },
+  // WebKit/Chromium UA focus ring uses `outline-style: auto` and ignores
+  // `outline-width: 0` alone; kill the style explicitly on web while
+  // keeping the field's own 2px ink bottom rule as the focus indicator.
+  pickerSearchInputWeb: {
+    outlineStyle: 'none',
+  } as unknown as TextStyle,
   pickerList: {
     maxHeight: 420,
   },
