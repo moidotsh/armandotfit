@@ -37,6 +37,13 @@ export interface NextStationProps {
    * the escape.
    */
   gated?: boolean;
+  /**
+   * d24 — GATED IN INK: while the station has logged every planned set
+   * and the verdict is the one thing left, the same ask prints in full ink
+   * at weight 600 instead of muted (state in ink, not motion). Only read
+   * while `gated`. Default false.
+   */
+  gatedInk?: boolean;
   testID?: string;
 }
 
@@ -47,6 +54,7 @@ export function NextStation({
   accessibilityLabel,
   bright = false,
   gated = false,
+  gatedInk = false,
   testID,
 }: NextStationProps) {
   const { colors } = useAppTheme();
@@ -74,7 +82,8 @@ export function NextStation({
       <Text
         style={[
           styles.nextName,
-          { color: gated ? colors.textMuted : colors.text },
+          { color: gated && !gatedInk ? colors.textMuted : colors.text },
+          gated && gatedInk ? styles.nextNameInk : null,
           !gated && bright ? styles.nextNameBright : null,
         ]}
         numberOfLines={1}
@@ -110,6 +119,10 @@ const styles = StyleSheet.create({
   // The settled-rest read: full weight — the next set is yours.
   nextNameBright: {
     fontWeight: '700',
+  },
+  // d24 — the gated ask in ink: the verdict is the one thing left.
+  nextNameInk: {
+    fontWeight: '600',
   },
 });
 

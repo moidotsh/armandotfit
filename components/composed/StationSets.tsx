@@ -3,9 +3,11 @@
 // The Floor's SET ROW — a wrapping strip of TimetableCell cells for the
 // active station's sets under THE TIMETABLE: one done cell per logged set
 // (tinted, with top-left PR stamp on records and top-right 44×44 remove
-// hit target), one red-outlined live cell for the next set (reading
-// "Set n · add" once the plan is reached or passed), and one muted planned
-// cell per remaining planned set. Nothing here scrolls sideways (d21):
+// hit target), one red-outlined live cell for the next set, one muted planned
+// cell per remaining planned set, and once the plan is reached that live
+// cell goes QUIET as the add cell (d24): a hairline, muted ink, reading
+// "Add set" over the target range. The offer of a set beyond the plan never
+// wears the red of a required one; the count line says the plan is done. Nothing here scrolls sideways (d21):
 // the cells share the strip's measured width equally and wrap onto
 // further lines — same width on every line — once the equal share would
 // fall below the cell floor, all decided by `fitColumns` from
@@ -20,7 +22,6 @@ import { TimetableCell } from '../primitives';
 import { useAppTheme } from '../../context';
 import { PRESS_DIP } from '../../constants';
 import { COPY_MULTIPLY } from '../../services';
-import { joinFacts } from '../../utils';
 import { fitColumns, useContainerWidth } from './SessionTimetable';
 
 export interface StationSetItem {
@@ -134,11 +135,7 @@ export function StationSets({
       <TimetableCell
         state={planComplete ? 'add' : 'live'}
         primary={rangeFigure}
-        secondary={
-          planComplete
-            ? joinFacts([`Set ${nextSetNumber}`, 'add'])
-            : `Set ${nextSetNumber}`
-        }
+        secondary={planComplete ? 'Add set' : `Set ${nextSetNumber}`}
         testID={`${testIDPrefix}-live`}
         style={styles.cellFill}
       />

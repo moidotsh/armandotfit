@@ -1,9 +1,10 @@
 // __tests__/components/StationSets.test.tsx
 // Tests for StationSets: the Floor's set row as a wrapping strip of
 // TimetableCells that never scrolls sideways (d21) — done/live/planned/add
-// states, PR stamp in top-left corner, 44x44 remove button, bodyweight
-// display, testIDs, accessibility labels, and the wrap arithmetic (up to
-// five cells share 350 on one line; the sixth wraps at the same width).
+// states (the add cell quiet: "Add set" over the range on a hairline, d24),
+// PR stamp in top-left corner, 44x44 remove button, bodyweight display,
+// testIDs, accessibility labels, and the wrap arithmetic (up to five cells
+// share 350 on one line; the sixth wraps at the same width).
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, act } from '@testing-library/react';
@@ -12,7 +13,6 @@ import { ThemeProvider } from '../../context';
 import { StationSets } from '../../components/composed/StationSets';
 import { SESSION_TIMETABLE_CELL_FLOOR } from '../../components/composed';
 import { COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
-import { joinFacts } from '../../utils';
 import { theme } from '../../constants';
 
 function Wrap({ children }: { children: ReactNode }) {
@@ -142,7 +142,7 @@ describe('StationSets', () => {
     expect(container.querySelector('[testid="stage-set-planned-4"]')).toBeNull();
   });
 
-  it('switches the live cell to "Set n · add" once logged sets reach or pass the plan, with nothing scrolling sideways', () => {
+  it('switches the live cell to the quiet add cell ("Add set" over the range, hairline, muted) once logged sets reach or pass the plan, with nothing scrolling sideways', () => {
     const sets = [1, 2, 3, 4].map((position) => ({
       localId: `s${position}`,
       position,
@@ -150,7 +150,7 @@ describe('StationSets', () => {
       reps: 10,
     }));
 
-    const { container } = render(
+    const { container, getByText } = render(
       <Wrap>
         <StationSets
           sets={sets}
@@ -163,8 +163,16 @@ describe('StationSets', () => {
     );
 
     const liveCell = container.querySelector('[testid="stage-set-live"]');
-    expect(liveCell?.textContent).toContain(joinFacts(['Set 5', 'add']));
+    // d24: the offer of a set beyond the plan reads "Add set" over the
+    // target range; the set number leaves the cell (the count line says
+    // how many were done), and the red of a required set leaves with it.
+    expect(liveCell?.textContent).toContain('Add set');
     expect(liveCell?.textContent).toContain(`${X} 10${R}12`);
+    expect(liveCell?.textContent).not.toContain('Set 5');
+    expect(flattenedStyle(liveCell).borderWidth).toBe(1);
+    expect(flattenedStyle(liveCell).borderColor).toBe(theme.colors.light.border);
+    expect(flattenedStyle(getByText('Add set')).color).toBe(theme.colors.light.textMuted);
+    expect(flattenedStyle(getByText(`${X} 10${R}12`)).color).toBe(theme.colors.light.textMuted);
 
     // The strip's seat is a plain View (no `horizontal` prop, no scrollview
     // host) carrying the former scroller's testID; every cell slot carries
@@ -177,6 +185,35 @@ describe('StationSets', () => {
     expect(Number(flattenedStyle(row1Slot).width)).toBeGreaterThanOrEqual(SESSION_TIMETABLE_CELL_FLOOR);
     expect(flattenedStyle(row1Slot).minWidth).toBeUndefined();
     expect(flattenedStyle(row1Slot).flexShrink).toBe(0);
+  });
+
+  it('d24 — the add cell keeps "Add set" with no target range, stays the live testID, and the done cells keep their ink (a bodyweight station)', () => {
+    const { container, getByText, queryByText } = render(
+      <Wrap>
+        <StationSets
+          sets={[{ localId: 'bw1', position: 1, displayWeight: '0', reps: 15 }]}
+          plannedSets={1}
+          targetRange=""
+          unit="lb"
+          bodyweight
+          onRemove={() => {}}
+        />
+      </Wrap>,
+    );
+
+    // Plan reached: the next cell is the quiet add cell, no range to show.
+    const addCell = container.querySelector('[testid="stage-set-live"]');
+    expect(addCell).not.toBeNull();
+    expect(getByText('Add set')).toBeTruthy();
+    expect(addCell?.textContent).toBe('Add set');
+    expect(queryByText('Set 2')).toBeNull();
+    expect(flattenedStyle(addCell).borderWidth).toBe(1);
+    expect(flattenedStyle(addCell).borderColor).toBe(theme.colors.light.border);
+
+    // The logged cell stays a done cell in ink, untouched by the change.
+    const done = container.querySelector('[testid="stage-set-row-1"]');
+    expect(flattenedStyle(done).backgroundColor).toBe(theme.colors.light.cardAlt);
+    expect(flattenedStyle(getByText(`${X} 15`)).color).toBe(theme.colors.light.text);
   });
 
   it('shares the strip equally and wraps past five cells at the same width — never sideways', () => {
@@ -192,7 +229,7 @@ describe('StationSets', () => {
       </Wrap>,
     );
 
-    // Six logged sets plus the live "Set 7 · add" cell: at 350 the share
+    // Six logged sets plus the quiet "Add set" cell: at 350 the share
     // (50) is below the floor, so five go on line 1 at 70 and two wrap.
     layoutAt(container, 350);
     expect(slotWidths(container, 0)).toEqual([70, 70, 70, 70, 70]);

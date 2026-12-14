@@ -223,6 +223,116 @@ describe('VerdictRow', () => {
     expect(onRate).toHaveBeenNthCalledWith(3, 'light');
   });
 
+  // d24 — the question in body type when the station is complete and the
+  // verdict is the one thing left; the row is exactly as before otherwise.
+  it('d24 — complete and unrated: the label gives way to the body-type statement "2 of 2 sets done. How did the weight feel?" in ink', () => {
+    const onRate = vi.fn();
+    const { container, getByText, queryByText } = render(
+      <Wrap>
+        <VerdictRow
+          rating={null}
+          complete
+          plannedSets={2}
+          onRate={onRate}
+          testID="stage-rating-ex1"
+        />
+      </Wrap>,
+    );
+
+    const statement = container.querySelector('[testid="stage-rating-ex1-done-question"]');
+    expect(statement).not.toBeNull();
+    expect(statement?.textContent).toBe('2 of 2 sets done. How did the weight feel?');
+    // Body style: 15px, weight 600, ink — a sentence, not a label.
+    const style = flattenedStyle(statement);
+    expect(style.fontSize).toBe(15);
+    expect(style.fontWeight).toBe('600');
+    expect(style.color).toBe(theme.colors.light.text);
+    expect(style.textTransform).toBeUndefined();
+    // The label question is gone; the three cells are unchanged.
+    expect(queryByText('How did the weight feel?')).toBeNull();
+    expect(container.querySelector('[testid="stage-rating-next"]')).toBeNull();
+    for (const id of ['heavy', 'right', 'light']) {
+      const cell = container.querySelector(`[testid="stage-rating-${id}"]`) as HTMLElement;
+      expect(flattenedStyle(cell).height).toBe(60);
+      expect(flattenedStyle(cell).backgroundColor).toBe('transparent');
+      expect(cell.getAttribute('accessibilitylabel')).toBe(`Rate the weight: ${id === 'heavy' ? 'Too heavy' : id === 'right' ? 'Just right' : 'Too light'}`);
+    }
+    fireEvent.click(container.querySelector('[testid="stage-rating-light"]')!);
+    expect(onRate).toHaveBeenCalledWith('light');
+  });
+
+  it('d24 — complete and unrated on a bodyweight station: "... How did the set feel?"', () => {
+    const { container } = render(
+      <Wrap>
+        <VerdictRow rating={null} bodyweight complete plannedSets={3} onRate={() => {}} testID="stage-rating-bw" />
+      </Wrap>,
+    );
+    expect(
+      container.querySelector('[testid="stage-rating-bw-done-question"]')?.textContent,
+    ).toBe('3 of 3 sets done. How did the set feel?');
+  });
+
+  it('d24 — the row is exactly as before when not complete, when rated, or when the plan count is missing', () => {
+    // Not complete: the muted label question, no statement.
+    const notComplete = render(
+      <Wrap>
+        <VerdictRow rating={null} plannedSets={3} onRate={() => {}} testID="nc" />
+      </Wrap>,
+    );
+    expect(notComplete.container.querySelector('[testid="nc-done-question"]')).toBeNull();
+    expect(notComplete.getByText('How did the weight feel?')).toBeTruthy();
+    notComplete.unmount();
+
+    // Complete but rated: the consequence copy, no statement.
+    const rated = render(
+      <Wrap>
+        <VerdictRow rating="right" complete plannedSets={3} onRate={() => {}} testID="r" />
+      </Wrap>,
+    );
+    expect(rated.container.querySelector('[testid="r-done-question"]')).toBeNull();
+    expect(rated.getByText('Noted. Same as last time.')).toBeTruthy();
+    rated.unmount();
+
+    // Complete but no planned count to state: falls back to the label.
+    const noPlan = render(
+      <Wrap>
+        <VerdictRow rating={null} complete onRate={() => {}} testID="np" />
+      </Wrap>,
+    );
+    expect(noPlan.container.querySelector('[testid="np-done-question"]')).toBeNull();
+    expect(noPlan.getByText('How did the weight feel?')).toBeTruthy();
+  });
+
+  it('d24 — compact mode: no question line, no Next time line, 44px cells, same three Pressables and callbacks', () => {
+    const onRate = vi.fn();
+    const { container, queryByText } = render(
+      <Wrap>
+        <VerdictRow rating={null} compact complete plannedSets={2} onRate={onRate} testID="fx" />
+      </Wrap>,
+    );
+
+    expect(container.querySelector('[testid="fx-done-question"]')).toBeNull();
+    expect(queryByText('How did the weight feel?')).toBeNull();
+    expect(container.querySelector('[testid="stage-rating-next"]')).toBeNull();
+    for (const id of ['heavy', 'right', 'light']) {
+      const cell = container.querySelector(`[testid="stage-rating-${id}"]`) as HTMLElement;
+      expect(flattenedStyle(cell).height).toBe(44);
+      expect(cell.getAttribute('accessibilitylabel')).toBeTruthy();
+    }
+    fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
+    expect(onRate).toHaveBeenCalledWith('right');
+
+    // Compact with a rating: still no Next time line, the chosen cell red.
+    const rated = render(
+      <Wrap>
+        <VerdictRow rating="heavy" compact nextCopy={{ todayFigure: '100', todayReason: 'Weight down', todayChanged: true }} onRate={() => {}} testID="fr" />
+      </Wrap>,
+    );
+    expect(rated.container.querySelector('[testid="stage-rating-next"]')).toBeNull();
+    expect(rated.queryByText('Noted.')).toBeNull();
+    expect(flattenedStyle(rated.container.querySelector('[testid="stage-rating-heavy"]')).backgroundColor).toBe(theme.colors.light.brand);
+  });
+
   it('replaces the question with consequence copy and highlights the chosen cell in brand red', () => {
     const cases = [
       { rating: 'light' as const, copy: 'Noted. The reps climb next time.' },

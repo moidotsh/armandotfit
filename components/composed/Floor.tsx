@@ -7,14 +7,17 @@
 // order, the figure is the progress; status words and tiles are
 // gone, and so is the board's title-row toggle: MAP is the board's
 // ONE toggle), the station follows (name statement, TARGET whisper
-// + THE COUNT figure, SWAP / REMOVE furniture — removing a station
-// or a logged set confirms in a MobileDialog with a 400 ms double-
-// tap guard on the confirm action), the ledger audits
+// + THE COUNT figure — a filled ink "All sets done" tag once every
+// planned set is logged, d24 — SWAP / REMOVE furniture — removing a
+// station or a logged set confirms in a MobileDialog with a 400 ms
+// double-tap guard on the confirm action), the ledger audits
 // in ruled rows (ordinal left · air · weight × reps right), and THE
 // LOGGER — THE ONE-FIELD INSTRUMENT — docks below it all under the
 // screen's one 2px rule. THE LIVE FIGURE alternates by the current
 // question: the rest clock while rest runs, the armed expression
-// otherwise (the logger never scrolls away).
+// otherwise (the logger never scrolls away). The finish sheet lists
+// the stations that logged sets but carry no verdict and rates them
+// there, says which logged nothing, and never blocks Save (d24).
 //
 // Self-sufficient: reads the workout store directly (no prop drilling
 // of store actions) and composes useFloorSession for the draft
@@ -229,6 +232,38 @@ const COMPACT_HEIGHT_BREAKPOINT = 667;
 const COMPACT_TITLE_SIZE = 26;
 const COMPACT_TITLE_LINE_HEIGHT = 28;
 const REMOVE_CONFIRM_GUARD_MS = 400;
+// d24 — one Not rated row in the finish sheet, top to bottom: the name
+// line (mobileItemTitle, 24) + 4 air + the compact segment (1 + 44 + 1) +
+// 12 air under it, measured 86 in Chrome. The list's cap is three rows on a
+// 667-tall window and grows with the window; below 667 it gives back what
+// the window lacks so the Save plate stays in the first view (design law
+// 5). The chrome is the sheet's own fixed parts around the list at 375
+// (measured in Chrome: with no list the plate's top sits at 461.5, i.e.
+// 667 − 258 = 409 above the list's bottom edge); the optional Cardio fact
+// row (56) and the no-sets line (31) are subtracted when they are shown.
+const FINISH_UNRATED_ROW_HEIGHT = 86;
+const FINISH_UNRATED_LIST_MAX_ROWS = 3;
+const FINISH_UNRATED_LIST_FULL_HEIGHT = FINISH_UNRATED_LIST_MAX_ROWS * FINISH_UNRATED_ROW_HEIGHT;
+const FINISH_SHEET_CHROME_HEIGHT = 409;
+const FINISH_CARDIO_ROW_HEIGHT = 56;
+const FINISH_NOSETS_LINE_HEIGHT = 31;
+
+/**
+ * The Not rated list's height cap for a window `height` tall, given the
+ * sheet's optional extras (`cardioRow`, `noSetsLine`).
+ */
+export function finishUnratedListMaxHeight(
+  windowHeight: number,
+  extras: { cardioRow?: boolean; noSetsLine?: boolean } = {},
+): number {
+  const full = FINISH_UNRATED_LIST_FULL_HEIGHT;
+  const chrome =
+    FINISH_SHEET_CHROME_HEIGHT +
+    (extras.cardioRow ? FINISH_CARDIO_ROW_HEIGHT : 0) +
+    (extras.noSetsLine ? FINISH_NOSETS_LINE_HEIGHT : 0);
+  const room = windowHeight - chrome;
+  return Math.max(FINISH_UNRATED_ROW_HEIGHT, Math.min(full, room));
+}
 
 export function Floor() {
   const { colors, colorScheme } = useAppTheme();
@@ -561,6 +596,13 @@ export function Floor() {
   );
 
   const exercises = draft?.exercises ?? [];
+  // d24 — THE FINISH SHEET'S TWO LISTS, in session order: the stations that
+  // logged at least one set and carry no verdict (the sheet rates them
+  // there), and the stations that logged nothing at all (said, never
+  // forced). Free stations (no Rx) are rated like any other: a verdict is
+  // asked wherever a set was done.
+  const unratedStations = exercises.filter((e) => e.sets.length > 0 && e.rating == null);
+  const noSetsStations = exercises.filter((e) => e.sets.length === 0);
   // The other window's stations are missing until one of them rides
   // the draft (the ADD link's visibility rule).
   const otherMissing =
@@ -1391,12 +1433,19 @@ export function Floor() {
     exercise.rating == null;
   const stationComplete =
     targetSets > 0 && (exercise?.sets.length ?? 0) >= targetSets;
-  const countLabel =
-    targetSets > 0
-      ? stationComplete
-        ? `${exercise?.sets.length ?? 0} of ${targetSets} done`
-        : joinFacts(['Sets', `${exercise?.sets.length ?? 0} of ${targetSets} done`])
-      : joinFacts(['Sets', `${exercise?.sets.length ?? 0} done`]);
+  // d24 — THE COUNT: before completion it is the muted fact ("Sets · 1 of 2
+  // done"); once every planned set is logged it becomes a filled ink tag
+  // ("All sets done", the PR tag's shape in ink instead of red) with the
+  // count beside it, and the count keeps following any set beyond the plan.
+  const loggedSets = exercise?.sets.length ?? 0;
+  const countLabel = stationComplete
+    ? `${loggedSets} of ${targetSets}`
+    : targetSets > 0
+      ? joinFacts(['Sets', `${loggedSets} of ${targetSets} done`])
+      : joinFacts(['Sets', `${loggedSets} done`]);
+  const countAccessibilityLabel = stationComplete
+    ? `All sets done, ${loggedSets} of ${targetSets}`
+    : countLabel;
   const plateFilterStyle =
     Platform.OS === 'web'
       ? colorScheme === 'dark'
@@ -1655,16 +1704,33 @@ export function Floor() {
                   {exercise.exerciseName}
                 </Text>
                 <View style={styles.stationMeta}>
-                  {/* THE COUNT — done sets of the program's ask, ink once complete. */}
-                  <Text
-                    style={[
-                      styles.countLabel,
-                      { color: stationComplete ? colors.text : colors.textMuted },
-                    ]}
+                  {/* THE COUNT — done sets of the program's ask; once every
+                      planned set is logged (d24) a filled ink tag says so
+                      ("All sets done", the PR tag's shape in ink instead of
+                      red) with the count beside it. */}
+                  <View
+                    style={styles.countWrap}
+                    accessibilityLabel={countAccessibilityLabel}
                     testID="stage-count"
                   >
-                    {countLabel}
-                  </Text>
+                    {stationComplete ? (
+                      <View
+                        style={[styles.countDoneTag, { backgroundColor: colors.text }]}
+                        testID="stage-count-done-tag"
+                      >
+                        <Text
+                          style={[styles.countDoneTagText, { color: colors.background }]}
+                        >
+                          All sets done
+                        </Text>
+                      </View>
+                    ) : null}
+                    <Text
+                      style={[styles.countLabel, { color: colors.textMuted }]}
+                    >
+                      {stationComplete ? `${COPY_MIDDOT} ${countLabel}` : countLabel}
+                    </Text>
+                  </View>
                   <SwapGlyph
                     onPress={() => setPickerFor(exercise.localId)}
                     label={exercise.exerciseName}
@@ -1911,8 +1977,9 @@ export function Floor() {
 
               {/* THE SET ROW — horizontal timetable strip: one done cell per
                   logged set (PR stamp top-left on records, remove top-right),
-                  one red-outlined live cell for the next set ("Set n · add"
-                  once the plan is reached), and muted planned cells. */}
+                  one red-outlined live cell for the next set (the quiet add
+                  cell, "Add set", once the plan is reached — d24), and muted
+                  planned cells. */}
               <StationSets
                 sets={stationSetItems}
                 plannedSets={targetSets}
@@ -1924,16 +1991,20 @@ export function Floor() {
               />
 
               {/* THE VERDICT — renders once the station has a logged set:
-                  question over three 60px cells (glyph + word); chosen cell
-                  fills red and a ruled Next time line replaces the question
-                  when the plan can project next session (sentence fallback
-                  otherwise). */}
+                  question over three 60px cells (glyph + word); while every
+                  planned set is logged and no verdict is given, the label
+                  gives way to the body-type statement "{n} of {n} sets done.
+                  How did the weight feel?" (d24); chosen cell fills red and a
+                  ruled Next time line replaces the question when the plan can
+                  project next session (sentence fallback otherwise). */}
               {exercise.sets.length > 0 ? (
                 <VerdictRow
                   rating={exercise.rating}
                   bodyweight={isBodyweight}
                   nextCopy={nextStationCopy}
                   onRate={(r) => setDraftExerciseRating(exercise.localId, r)}
+                  complete={stationComplete}
+                  plannedSets={targetSets}
                   testID={`stage-rating-${exercise.localId}`}
                 />
               ) : null}
@@ -1948,6 +2019,7 @@ export function Floor() {
                   onPress={() => setStationIndex(index + 1)}
                   bright={restClock.settled}
                   gated={stationNeedsRating}
+                  gatedInk={stationNeedsRating}
                   testID="stage-next-station"
                 />
               ) : null}
@@ -2082,6 +2154,8 @@ export function Floor() {
           <TheLogger
             setNumber={exercise.sets.length + 1}
             plannedSets={targetSets > 0 ? targetSets : null}
+            rated={exercise.rating != null}
+            bodyweight={isBodyweight}
             weight={armed.weight}
             reps={armed.reps}
             kickerTarget={stationCopy?.kickerTarget ?? null}
@@ -2105,6 +2179,62 @@ export function Floor() {
           title="Finish session"
           testID="stage-finish-dialog"
         >
+          {/* d24 — NOT RATED: every station that logged a set and carries
+              no verdict, in session order, each with the three verdict
+              cells under its name. A tap rates it there; the row leaves
+              the list and the count falls; the section goes when none
+              remain. Never a block on Save. */}
+          {unratedStations.length > 0 ? (
+            <View style={styles.finishUnrated} testID="stage-finish-unrated">
+              <Text
+                style={[styles.finishRowLabel, { color: colors.textMuted }]}
+                testID="stage-finish-unrated-count"
+              >
+                {`Not rated ${COPY_MIDDOT} ${unratedStations.length}`}
+              </Text>
+              <View
+                style={[
+                  styles.finishUnratedListCap,
+                  {
+                    maxHeight: finishUnratedListMaxHeight(windowHeight, {
+                      cardioRow: cardioRowsTotal > 0,
+                      noSetsLine: noSetsStations.length > 0,
+                    }),
+                  },
+                ]}
+              >
+                <ScrollView style={styles.finishUnratedList} testID="stage-finish-unrated-list">
+                  {unratedStations.map((st) => (
+                    <View
+                      key={st.localId}
+                      style={styles.finishUnratedRow}
+                      testID={`stage-finish-unrated-${st.localId}`}
+                    >
+                      <Text style={[styles.finishUnratedName, { color: colors.text }]}>
+                        {st.exerciseName}
+                      </Text>
+                      <VerdictRow
+                        rating={st.rating}
+                        compact
+                        onRate={(r) => setDraftExerciseRating(st.localId, r)}
+                        testID={`stage-finish-rating-${st.localId}`}
+                      />
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            </View>
+          ) : null}
+          {/* d24 — NO SETS LOGGED: said in the muted meta style, one line
+              that wraps; information only. */}
+          {noSetsStations.length > 0 ? (
+            <Text
+              style={[styles.finishNoSets, { color: colors.textMuted }]}
+              testID="stage-finish-nosets"
+            >
+              {`No sets logged: ${noSetsStations.map((st) => st.exerciseName).join(', ')}`}
+            </Text>
+          ) : null}
           <View style={styles.finishSummary}>
             {([
               { label: 'Sets', value: String(sessionSets) },
@@ -2492,10 +2622,28 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   // THE COUNT — done sets of the program's ask, sitting left in the count row.
+  countWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
   countLabel: {
     ...theme.typography.mobileEyebrow,
     textTransform: 'uppercase',
-    flex: 1,
+    flexShrink: 1,
+  },
+  // d24 — THE DONE TAG: the PR tag's shape in ink instead of red (11px, 700,
+  // caps by style, 4 by 6, square). Completion is a state, said in ink.
+  countDoneTag: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: theme.shapes.tag,
+  },
+  countDoneTagText: {
+    ...theme.typography.mobileTag,
+    textTransform: 'uppercase',
   },
   furnitureWord: {
     ...theme.typography.mobileEyebrow,
@@ -2597,6 +2745,33 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileMeta,
   },
   errorText: { ...theme.typography.mobileMeta, marginTop: 12 },
+  // d24 — the Not rated section: label, then a capped, scrolling list of
+  // rows (name over the compact 44px segment). The cap sits on a plain
+  // View around the ScrollView (RN's ScrollView does not honour maxHeight
+  // itself), so the Save plate below it stays in the first view at 375×667
+  // (design law 5); a longer list scrolls inside the cap and never moves
+  // the plate. Measured at 375×667: three rows show whole, plate at 605–660.
+  finishUnrated: {
+    marginBottom: 12,
+  },
+  // The cap is set inline from the window height (finishUnratedListMaxHeight).
+  finishUnratedListCap: {
+    maxHeight: FINISH_UNRATED_LIST_FULL_HEIGHT,
+  },
+  finishUnratedList: {
+    flexGrow: 0,
+  },
+  finishUnratedRow: {
+    paddingBottom: 12,
+    gap: 4,
+  },
+  finishUnratedName: {
+    ...theme.typography.mobileItemTitle,
+  },
+  finishNoSets: {
+    ...theme.typography.mobileMeta,
+    marginBottom: 12,
+  },
   finishSummary: {
     marginBottom: 12,
   },

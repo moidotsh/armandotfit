@@ -59,22 +59,40 @@ describe('TimetableCell', () => {
     expect(getByText('PR')).toBeTruthy();
   });
 
-  it('renders live and add states with 2px brand border and brand text', () => {
-    for (const state of ['live', 'add'] as const) {
-      const { container, getByText, unmount } = render(
-        <Wrap>
-          <TimetableCell state={state} primary="215" secondary="× 15" testID={`cell-${state}`} />
-        </Wrap>,
-      );
+  it('renders live state with 2px brand border and brand text', () => {
+    const { container, getByText } = render(
+      <Wrap>
+        <TimetableCell state="live" primary="215" secondary="× 15" testID="cell-live" />
+      </Wrap>,
+    );
 
-      const cell = container.querySelector(`[testid="cell-${state}"]`);
-      const style = flattenedStyle(cell);
-      expect(style.backgroundColor).toBe('transparent');
-      expect(style.borderWidth).toBe(2);
-      expect(style.borderColor).toBe(theme.colors.light.brand);
-      expect(flattenedStyle(getByText('215')).color).toBe(theme.colors.light.brand);
-      unmount();
-    }
+    const cell = container.querySelector('[testid="cell-live"]');
+    const style = flattenedStyle(cell);
+    expect(style.backgroundColor).toBe('transparent');
+    expect(style.borderWidth).toBe(2);
+    expect(style.borderColor).toBe(theme.colors.light.brand);
+    expect(flattenedStyle(getByText('215')).color).toBe(theme.colors.light.brand);
+    expect(flattenedStyle(getByText('× 15')).color).toBe(theme.colors.light.brand);
+  });
+
+  // d24 — the add cell (a set beyond the plan, optional) goes quiet: a 1px
+  // hairline and muted ink on both lines. Red stays the live cell's alone.
+  it('renders add state quiet: 1px hairline border and muted text on both lines (d24)', () => {
+    const { container, getByText } = render(
+      <Wrap>
+        <TimetableCell state="add" primary="× 10–12" secondary="Add set" testID="cell-add" />
+      </Wrap>,
+    );
+
+    const cell = container.querySelector('[testid="cell-add"]');
+    const style = flattenedStyle(cell);
+    expect(style.backgroundColor).toBe('transparent');
+    expect(style.borderWidth).toBe(1);
+    expect(style.borderColor).toBe(theme.colors.light.border);
+    expect(flattenedStyle(getByText('× 10–12')).color).toBe(theme.colors.light.textMuted);
+    expect(flattenedStyle(getByText('Add set')).color).toBe(theme.colors.light.textMuted);
+    expect(style.borderColor).not.toBe(theme.colors.light.brand);
+    expect(flattenedStyle(getByText('Add set')).color).not.toBe(theme.colors.light.brand);
   });
 
   it('renders planned state with transparent ground and muted text', () => {

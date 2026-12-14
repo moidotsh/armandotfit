@@ -7,6 +7,13 @@
 // hairline-ruled "Next time" line prints the projected figure and reason
 // from the plan (falling back to the plain-word sentence when nothing can be
 // projected); the segment stays so the verdict can be changed.
+//
+// d24 — the question in body type: when the station is `complete` (every
+// planned set logged) and still unrated, the label gives way to a statement
+// in ink at body weight: "2 of 2 sets done. How did the weight feel?" — the
+// one thing left is said as the one thing left, not whispered as a label.
+// `compact` (the finish sheet's Not rated list) drops the question line and
+// the Next time line and shrinks the segment to 44px: the cells alone.
 
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -34,6 +41,20 @@ export interface VerdictRowProps {
   onRate: (rating: EffortRating) => void;
   /** Container testID (Floor passes `stage-rating-${exercise.localId}`). */
   testID?: string;
+  /**
+   * d24 — the station has logged every planned set. While unrated, the
+   * question line becomes the body-type statement "{planned} of {planned}
+   * sets done. How did the weight feel?" in place of the label. Needs
+   * `plannedSets`. Default false.
+   */
+  complete?: boolean;
+  /** The station's planned set count — the figure the d24 statement prints. */
+  plannedSets?: number;
+  /**
+   * d24 — the finish sheet's Not rated row: no question line, no Next time
+   * line, a 44px segment. Default false.
+   */
+  compact?: boolean;
 }
 
 const CHOICES: ReadonlyArray<{
@@ -65,6 +86,9 @@ export function VerdictRow({
   nextCopy = null,
   onRate,
   testID,
+  complete = false,
+  plannedSets = 0,
+  compact = false,
 }: VerdictRowProps) {
   const { colors } = useAppTheme();
   const showNextLine = Boolean(
@@ -73,10 +97,13 @@ export function VerdictRow({
       nextCopy.todayFigure.length > 0 &&
       nextCopy.todayReason.length > 0,
   );
+  // d24: the statement stands in for the label only while the station is
+  // complete and the verdict is the one thing left.
+  const showDoneQuestion = complete && rating == null && plannedSets > 0;
 
   return (
-    <View style={styles.root} testID={testID}>
-      {rating ? (
+    <View style={[styles.root, compact ? styles.rootCompact : null]} testID={testID}>
+      {!compact && rating ? (
         showNextLine && nextCopy ? (
           <View
             style={[styles.nextLine, { borderTopColor: colors.border }]}
@@ -119,14 +146,25 @@ export function VerdictRow({
             {consequenceCopy(rating, bodyweight)}
           </Text>
         )
-      ) : (
-        <Text style={[styles.question, { color: colors.textMuted }]}>
-          {bodyweight ? 'How did the set feel?' : 'How did the weight feel?'}
-        </Text>
-      )}
+      ) : !compact ? (
+        showDoneQuestion ? (
+          <Text
+            style={[styles.doneQuestion, { color: colors.text }]}
+            testID={`${testID ?? 'stage-rating'}-done-question`}
+          >
+            {`${plannedSets} of ${plannedSets} sets done. ${
+              bodyweight ? 'How did the set feel?' : 'How did the weight feel?'
+            }`}
+          </Text>
+        ) : (
+          <Text style={[styles.question, { color: colors.textMuted }]}>
+            {bodyweight ? 'How did the set feel?' : 'How did the weight feel?'}
+          </Text>
+        )
+      ) : null}
 
       <View
-        style={[styles.segment, { borderColor: colors.border }]}
+        style={[styles.segment, compact ? styles.segmentCompact : null, { borderColor: colors.border }]}
         accessibilityRole="radiogroup"
       >
         {CHOICES.map((choice, idx) => {
@@ -141,6 +179,7 @@ export function VerdictRow({
               accessibilityState={{ selected }}
               style={({ pressed }) => [
                 styles.cell,
+                compact ? styles.cellCompact : null,
                 idx > 0
                   ? [styles.cellDivider, { borderLeftColor: colors.border }]
                   : null,
@@ -171,6 +210,14 @@ const styles = StyleSheet.create({
   question: {
     ...theme.typography.mobileEyebrow,
     textTransform: 'uppercase',
+  },
+  // d24 — the body-type statement: 15/600 display ink, no tracking (a
+  // sentence, not a label), on the timetable's 15 rung.
+  doneQuestion: {
+    fontFamily: theme.fonts.display,
+    fontSize: 15,
+    fontWeight: '600',
+    lineHeight: 20,
   },
   consequence: {
     ...theme.typography.mobileMeta,
@@ -214,6 +261,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderWidth: 1,
     borderRadius: theme.shapes.control,
+  },
+  // d24 — the compact segment (finish sheet): cells alone at the 44px
+  // touch floor.
+  rootCompact: {
+    marginTop: 0,
+    gap: 0,
+  },
+  segmentCompact: {
+    borderRadius: 0,
+  },
+  cellCompact: {
+    height: 44,
   },
   cell: {
     flex: 1,

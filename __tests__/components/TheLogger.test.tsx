@@ -145,14 +145,47 @@ describe('TheLogger — one live figure, one stepper, and the red rest band', ()
           {...base}
           setNumber={4}
           plannedSets={3}
+          rated
           kickerTarget="target 8–10"
           testID="log-extra"
         />
       </Wrap>,
     );
+    // d24: "beyond the plan" is the rated read; unrated, the kicker asks.
     expect(extraContainer.querySelector('[testid="log-extra-kicker"]')?.textContent).toBe(
       joinFacts(['Set 4', 'beyond the plan']),
     );
+  });
+
+  // d24 — once every planned set is logged the kicker names the state: it
+  // asks for the verdict while one is owed ("All sets done · rate the
+  // weight", "rate the set" on a bodyweight station), and keeps today's
+  // "beyond the plan" words once the verdict is given. Before the plan is
+  // reached, nothing changes.
+  it('d24 — the kicker: "All sets done · rate the weight" when complete and unrated, "rate the set" bodyweight, "beyond the plan" once rated, and the target before completion', () => {
+    const kicker = (props: Partial<Parameters<typeof TheLogger>[0]>) => {
+      const { container, unmount } = render(
+        <Wrap>
+          <TheLogger {...base} setNumber={3} plannedSets={2} kickerTarget="target 8–10" testID="log" {...props} />
+        </Wrap>,
+      );
+      const text = container.querySelector('[testid="log-kicker"]')?.textContent ?? '';
+      unmount();
+      return text;
+    };
+
+    // Complete (set 3 of a 2-set plan) and unrated.
+    expect(kicker({})).toBe(joinFacts(['All sets done', 'rate the weight']));
+    // Complete and unrated on a bodyweight station.
+    expect(kicker({ bodyweight: true })).toBe(joinFacts(['All sets done', 'rate the set']));
+    // Complete and rated: today's words stand.
+    expect(kicker({ rated: true })).toBe(joinFacts(['Set 3', 'beyond the plan']));
+    expect(kicker({ rated: true, bodyweight: true })).toBe(joinFacts(['Set 3', 'beyond the plan']));
+    // Not complete: the target kicker is untouched by the new props.
+    expect(kicker({ setNumber: 1 })).toBe(joinFacts(['Set 1', 'target 8–10']));
+    expect(kicker({ setNumber: 2, rated: false })).toBe(joinFacts(['Set 2', 'target 8–10']));
+    // No plan (null): never "All sets done".
+    expect(kicker({ plannedSets: null })).toBe(joinFacts(['Set 3', 'target 8–10']));
   });
 
   it('renders the full-bleed red rest band with Skip, clock dismiss, and ±15 s buttons while keeping next set editable', () => {

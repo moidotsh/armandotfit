@@ -39,8 +39,9 @@ export const SESSION_TIMETABLE_STATION_WIDTH = 116;
  * so with the cell's 8+8 padding and its 1px left hairline it needs 60.2;
  * "× 15–20" at 14/500 (the planned cell's range line) is 50.8px, needing
  * 67.8 with the grid's hairline and 68.8 with the strip's full 1px frame;
- * "Add set" at 14/500 is 48.2px, needing 68.2 inside the add cell's 2px
- * outline. 69 carries all of them whole. Below it a figure would break
+ * "Add set" at 14/500 is 48.2px, needing 66.2 inside the add cell's 1px
+ * hairline (d24: the add cell went quiet; it was 68.2 at 2px). 69 carries
+ * all of them whole. Below it a figure would break
  * mid-number (RN-web Text wraps with `break-word`), which the design laws
  * forbid; the type never shrinks. The one line that still folds below 80
  * is the live cell's own 16/700 range ("× 12–15", 59.7px + 20 = 79.7): it

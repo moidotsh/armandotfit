@@ -3,7 +3,10 @@
 // THE LOGGER — THE ONE-FIELD INSTRUMENT under THE TIMETABLE (owner-sanctioned
 // 2026-12-12): one live figure, one stepper, and the full-bleed red rest band.
 //
-//   ARMED — top row (`Set {n} · {target}` left, `Step {step}` right),
+//   ARMED — top row (`Set {n} · {target}` left, `Step {step}` right; once
+//           every planned set is logged, `All sets done · rate the weight`
+//           until the verdict is given, then `Set {n} · beyond the plan` —
+//           d24),
 //           figure row (armed field at 112 with a 4px red rule and its
 //           load-basis caption below; unarmed field beside it at 40/500
 //           muted with `×` between — tapping the small field swaps sizes
@@ -70,6 +73,15 @@ export interface TheLoggerProps {
   setNumber: number;
   /** Planned set count for the station; sets beyond it read "beyond the plan". */
   plannedSets?: number | null;
+  /**
+   * d24 — the station has a verdict. While every planned set is logged
+   * (`setNumber > plannedSets`) and this is false, the kicker asks for the
+   * rating: "All sets done · rate the weight". Once true, today's words
+   * stand ("Set {n} · beyond the plan"). Default false.
+   */
+  rated?: boolean;
+  /** Bodyweight station: the d24 ask reads "rate the set", not the weight. */
+  bodyweight?: boolean;
   weight: number | null;
   reps: number | null;
   /** Plain target string from buildStationCopy (e.g. "target 8–10, reps climb"). */
@@ -296,6 +308,8 @@ export const BASIS_HINT_TEXT = "You type one hand's weight. Two are carried.";
 export function TheLogger({
   setNumber,
   plannedSets = null,
+  rated = false,
+  bodyweight = false,
   weight,
   reps,
   kickerTarget = null,
@@ -370,10 +384,15 @@ export function TheLogger({
   const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
   const basisWords = loadBasis === 'per-side' ? `${unitWords} per side` : unitWords;
 
+  // d24 — once the plan is reached the kicker names the state before the
+  // set: "All sets done · rate the weight" while the verdict is owed, then
+  // today's "beyond the plan" words once it is given.
   const isBeyondPlan =
     plannedSets != null && plannedSets > 0 && setNumber > plannedSets;
   const kickerText = isBeyondPlan
-    ? joinFacts([`Set ${setNumber}`, 'beyond the plan'])
+    ? rated
+      ? joinFacts([`Set ${setNumber}`, 'beyond the plan'])
+      : joinFacts(['All sets done', bodyweight ? 'rate the set' : 'rate the weight'])
     : kickerTarget
       ? joinFacts([`Set ${setNumber}`, kickerTarget])
       : `Set ${setNumber}`;

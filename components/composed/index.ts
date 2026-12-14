@@ -86,7 +86,7 @@ export {
 export { EditionLine, type EditionLineProps } from './EditionLine';
 export { NextStation, type NextStationProps } from './NextStation';
 export { WorkoutListSkeleton } from './WorkoutListSkeleton';
-export { Floor } from './Floor';
+export { Floor, finishUnratedListMaxHeight } from './Floor';
 export { Receipt, type ReceiptProps } from './Receipt';
 export { BoardHead, type BoardHeadProps } from './BoardHead';
 export { SectionWhisper, type SectionWhisperProps } from './SectionWhisper';

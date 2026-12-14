@@ -1,6 +1,8 @@
 // components/primitives/TimetableCell.tsx
 // One set cell in the session timetable under THE TIMETABLE: done cells fill
-// with tint, live and add cells outline in 2px red, and PRs stamp top right.
+// with tint, the live cell outlines in 2px red, the add cell (a set beyond
+// the plan, optional) sits quiet on a 1px hairline in muted ink (d24: red is
+// for what is required and live, never for an offer), and PRs stamp top right.
 
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -44,21 +46,23 @@ export function TimetableCell({
 }: TimetableCellProps) {
   const { colors } = useAppTheme();
 
-  const isLiveOrAdd = state === 'live' || state === 'add';
+  const isLive = state === 'live';
   const isDone = state === 'done';
   const isEmpty = state === 'empty';
   const hasTopLeftRecord = record && !isEmpty && recordCorner === 'top-left';
 
+  // The add cell is the planned cell's quiet: a hairline and muted ink. Only
+  // the live cell (the next REQUIRED set) wears the red outline.
   const backgroundColor = isDone ? colors.cardAlt : 'transparent';
-  const borderColor = isLiveOrAdd ? colors.brand : colors.border;
-  const borderWidth = isLiveOrAdd ? 2 : 1;
+  const borderColor = isLive ? colors.brand : colors.border;
+  const borderWidth = isLive ? 2 : 1;
 
-  const primaryColor = isLiveOrAdd
+  const primaryColor = isLive
     ? colors.brand
     : isDone
       ? colors.text
       : colors.textMuted;
-  const secondaryColor = isLiveOrAdd
+  const secondaryColor = isLive
     ? colors.brand
     : isDone
       ? colors.text
