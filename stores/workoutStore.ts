@@ -433,6 +433,13 @@ interface WorkoutState {
   /** TRAIN TOGETHER (P2): the switch leaves (the partner's session
    *  ended, or the lifter let go of it). */
   detachPartnerSession: () => void;
+  /** TRAIN TOGETHER (P3, the way in): the partner's running session
+   *  attached from Home or the couple page before a session of the
+   *  lifter's own is open. The next session opened (startSession,
+   *  continueSession) opens attached to it and the pending is consumed.
+   *  Never persisted: it is an intent between two screens, and the Floor
+   *  lets go of a partner session that is no longer running. */
+  pendingPartnerSessionId: string | null;
 }
 
 const newLocalId = (): string =>
@@ -495,6 +502,7 @@ export const useWorkoutStore = create<WorkoutState>()(
       draft: null,
       sessionStartedAt: null,
       isSessionActive: false,
+      pendingPartnerSessionId: null,
 
       startSession: ({ date, startedAt: startedAtInput, program, day, sessionMode = 'am', adHoc = false }) => {
         const startedAt = startedAtInput ?? new Date().toISOString();
@@ -508,7 +516,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           exercises: [],
           cardio: [],
           serverSessionId: null,
-          partnerSessionId: null,
+          partnerSessionId: get().pendingPartnerSessionId,
         };
         set({
           draft,
@@ -516,6 +524,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           isSessionActive: true,
           selectedExerciseLocalId: null,
           sessionError: null,
+          pendingPartnerSessionId: null,
         });
         // TRAIN TOGETHER (P1): a lifter with a linked partner opens
         // the session on the server at once. Fire and forget - the
@@ -573,7 +582,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             rows: [],
           })),
           serverSessionId: null,
-          partnerSessionId: null,
+          partnerSessionId: get().pendingPartnerSessionId,
         };
         set({
           draft,
@@ -581,6 +590,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           isSessionActive: true,
           selectedExerciseLocalId: draft.exercises[0]?.localId ?? null,
           sessionError: null,
+          pendingPartnerSessionId: null,
         });
         // TRAIN TOGETHER (P1): a continuation is a new session on the
         // server too, for a lifter with a linked partner.
@@ -1245,6 +1255,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: null,
           sessionError: null,
           isSaving: false,
+          pendingPartnerSessionId: null,
         });
       },
 
@@ -1299,13 +1310,25 @@ export const useWorkoutStore = create<WorkoutState>()(
       // field moves; nothing is written to the partner's session here.
       attachPartnerSession: (sessionId) => {
         const draft = get().draft;
-        if (!draft || draft.partnerSessionId === sessionId) return;
+        // No session of the lifter's own open (P3, the way in from Home
+        // or the couple page): the Start Workout picker opens attached.
+        if (!draft) {
+          if (get().pendingPartnerSessionId === sessionId) return;
+          set({ pendingPartnerSessionId: sessionId });
+          return;
+        }
+        if (draft.partnerSessionId === sessionId) return;
         set({ draft: { ...draft, partnerSessionId: sessionId } });
       },
 
       detachPartnerSession: () => {
         const draft = get().draft;
-        if (!draft || draft.partnerSessionId == null) return;
+        if (!draft) {
+          if (get().pendingPartnerSessionId == null) return;
+          set({ pendingPartnerSessionId: null });
+          return;
+        }
+        if (draft.partnerSessionId == null) return;
         set({ draft: { ...draft, partnerSessionId: null } });
       },
     }),

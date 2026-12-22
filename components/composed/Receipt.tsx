@@ -47,6 +47,7 @@ import { getWeightHistory } from '../../utils/supabase/repositories';
 import {
   rxLabel,
   useAuthStore,
+  useIsOnline,
   useProgramOverrideStore,
   useSplitPreferenceStore,
   useWorkoutStore,
@@ -130,6 +131,14 @@ const RECEIPT_MONTHS = [
   'November',
   'December',
 ] as const;
+
+// TRAIN TOGETHER (P3, the marks): a lift the partner typed into the
+// owner's session prints who typed it under the lift's caption. The
+// name is the linked partner's display name; a name that cannot be read
+// says so plainly. Rows the owner typed print nothing.
+const LOGGED_BY_TEXT = 'logged by';
+const LOGGED_BY_FALLBACK_TEXT = 'logged by your partner';
+const loggedByText = (name: string): string => `${LOGGED_BY_TEXT} ${name}`;
 
 function formatReceiptDate(startedAt: string): string {
   const d = new Date(startedAt);
@@ -413,6 +422,58 @@ export function Receipt({ id }: ReceiptProps) {
     ? session.exercises.reduce((n, e) => n + e.sets.length, 0)
     : 0;
 
+  // THE MARKS (train together, P3): the lifts the partner typed into
+  // this session (loggedBy set and not the owner). Only when there is
+  // one is the partner's name read - the link through
+  // resolveTrainingPartner, the name through getUserFacts. A session
+  // with no such row, and a lifter with no partner, read nothing and
+  // print nothing.
+  const online = useIsOnline();
+  const markedCount = session
+    ? session.exercises.filter((ex) => ex.loggedBy != null && ex.loggedBy !== session.userId).length
+    : 0;
+  const [loggedByName, setLoggedByName] = useState<{
+    known: boolean;
+    partnerId: string | null;
+    name: string | null;
+  }>({ known: false, partnerId: null, name: null });
+  useEffect(() => {
+    if (markedCount === 0) return;
+    let cancelled = false;
+    const userId = useAuthStore.getState().userId;
+    void WorkoutService.resolveTrainingPartner({ online, userId })
+      .then(async (partnerId) => ({
+        partnerId,
+        facts: partnerId ? await WorkoutService.getUserFacts(partnerId) : null,
+      }))
+      .then(({ partnerId, facts }) => {
+        if (cancelled) return;
+        setLoggedByName({
+          known: true,
+          partnerId,
+          name: facts?.success ? facts.data.displayName : null,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoggedByName({ known: true, partnerId: null, name: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [markedCount, online]);
+  /** The mark under a lift's caption, or null for the owner's own rows,
+   *  while the name is still being read, and without a linked partner
+   *  (a lifter without a partner sees nothing new, D3). */
+  const loggedByMark = (loggedBy: string | null | undefined): string | null => {
+    if (loggedBy == null || !session || loggedBy === session.userId) return null;
+    if (!loggedByName.known || loggedByName.partnerId == null) return null;
+    // The partner's name; any other hand (a former partner) is a name
+    // that cannot be read.
+    if (loggedBy !== loggedByName.partnerId) return LOGGED_BY_FALLBACK_TEXT;
+    return loggedByName.name ? loggedByText(loggedByName.name) : LOGGED_BY_FALLBACK_TEXT;
+  };
+
   // THE BODYWEIGHT — point-in-time: the weigh-in closest to (and
   // preferably at-or-before) the session's own date.
   const bodyweightQuery = useQuery({
@@ -529,6 +590,11 @@ export function Receipt({ id }: ReceiptProps) {
           };
         });
 
+        // THE MARK (train together, P3): who typed the lift, under the
+        // caption in the meta type in the muted ink. The owner's own
+        // rows print nothing.
+        const loggedBy = loggedByMark(ex.loggedBy);
+
         const trailingCell: SessionTimetableCell = {
           key: `${ex.id}-add`,
           state: 'add',
@@ -550,16 +616,29 @@ export function Receipt({ id }: ReceiptProps) {
           noteTestID: `receipt-setup-${ex.id}`,
           noteSecondary: block.sets.length > 0 ? block.basisCaption : null,
           noteSecondaryTestID: `receipt-basis-${ex.id}`,
-          control: hasBw ? (
-            <Text
-              style={[styles.bwDecl, { color: colors.brandText }]}
-              testID={`receipt-bw-decl-${ex.id}`}
-            >
-              {`let a = BW${COPY_MULTIPLY}${bwFactor} = ${roundDisplayWeight(
-                toDisplayWeight(bwFactor! * bodyweightKg!, unit),
-              )}`}
-            </Text>
-          ) : null,
+          control:
+            hasBw || loggedBy ? (
+              <>
+                {hasBw ? (
+                  <Text
+                    style={[styles.bwDecl, { color: colors.brandText }]}
+                    testID={`receipt-bw-decl-${ex.id}`}
+                  >
+                    {`let a = BW${COPY_MULTIPLY}${bwFactor} = ${roundDisplayWeight(
+                      toDisplayWeight(bwFactor! * bodyweightKg!, unit),
+                    )}`}
+                  </Text>
+                ) : null}
+                {loggedBy ? (
+                  <Text
+                    style={[styles.loggedBy, { color: colors.textMuted }]}
+                    testID={`receipt-logged-by-${exIdx + 1}`}
+                  >
+                    {loggedBy}
+                  </Text>
+                ) : null}
+              </>
+            ) : null,
           cells,
           trailingCell,
         };
@@ -905,6 +984,11 @@ const styles = StyleSheet.create({
   },
   gridWrap: {
     marginTop: 2,
+  },
+  // THE MARK (train together, P3): the meta type, the muted ink set at
+  // the call site.
+  loggedBy: {
+    ...theme.typography.mobileMeta,
   },
   bwDecl: {
     ...theme.typography.mobileLedger,

@@ -15,13 +15,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { ChevronRight } from '@tamagui/lucide-icons-2';
 import { SegmentedControl } from '../components/MobilePremium';
 import { BoardShell } from '../components/composed';
 import { useAppTheme } from '../context';
-import { useHydrated } from '../hooks';
+import { useHydrated, usePartnerSession } from '../hooks';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
 import { getPartner, getPartnerRecentSessions } from '../utils/supabase/repositories';
+import { useWorkoutStore } from '../stores';
 import { BLOCK_GAP, HALO, PAGE_GUTTER, PRESS_DIP, ROW_GAP, theme } from '../constants';
 import { joinFacts } from '../utils';
 import {
@@ -32,9 +34,24 @@ import {
   SYSTEM_EXERCISES_BY_SLUG,
   MUSCLE_DISPLAY_NAMES,
 } from '../shared/exercises';
-import { navigateToExerciseDetail, safeGoBack } from '../navigation';
+import {
+  navigateToExerciseDetail,
+  navigateToSplitSelection,
+  navigateToWorkoutDetail,
+  safeGoBack,
+} from '../navigation';
 
 type Mode = 'twoADay' | 'oneADay';
+
+// TRAIN TOGETHER (P3, the way in): the same row as Home's, the same
+// words (app/index.tsx owns the shape; this is its twin at the top of
+// the live section).
+const TRAIN_TOGETHER_TEXT = 'Train together';
+const TRAIN_TOGETHER_FALLBACK_NAME = 'Partner';
+const trainTogetherCaption = (name: string): string =>
+  `${name}'s session is running.`;
+const trainTogetherLabel = (name: string): string =>
+  `${trainTogetherCaption(name)} ${TRAIN_TOGETHER_TEXT}`;
 
 const isMode = (v: string | undefined): v is Mode =>
   v === 'twoADay' || v === 'oneADay';
@@ -120,6 +137,27 @@ export default function CoupleScreen() {
     },
     enabled: partnerQuery.data != null,
   });
+
+  // THE WAY IN (train together, P3): the partner's context, the same
+  // rule as Home's row - the partner's session runs and the lifter's own
+  // session (open or not) has none attached. Without a linked partner
+  // the context is empty and nothing renders.
+  const partner = usePartnerSession();
+  const activeDraft = useWorkoutStore((s) => s.draft);
+  const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
+  const attachPartnerSession = useWorkoutStore((s) => s.attachPartnerSession);
+  const partnerName = partner.name ?? TRAIN_TOGETHER_FALLBACK_NAME;
+  const showTrainTogether =
+    partner.running &&
+    partner.session != null &&
+    activeDraft?.partnerSessionId == null;
+  const handleTrainTogether = () => {
+    const partnerSessionId = partner.session?.id;
+    if (!partnerSessionId) return;
+    attachPartnerSession(partnerSessionId);
+    if (isSessionActive) navigateToWorkoutDetail();
+    else navigateToSplitSelection();
+  };
 
   const days = useMemo(() => {
     if (mode === 'oneADay') {
@@ -267,6 +305,15 @@ export default function CoupleScreen() {
           ...theme.typography.mobileFigure,
           color: colors.textSecondary,
           marginTop: 2,
+        },
+        // THE WAY IN (train together, P3): the row's caption, the index
+        // row's right-aligned figure slot, wrapping so no name is cut.
+        trainTogetherCaption: {
+          ...theme.typography.mobileFigure,
+          flex: 1,
+          textAlign: 'right',
+          color: colors.textSecondary,
+          marginLeft: 12,
         },
         sharedMark: {
           position: 'absolute',
@@ -515,6 +562,26 @@ export default function CoupleScreen() {
                 'Recent sessions',
               ])}
             </Text>
+            {/* THE WAY IN - the same row as Home's, the first row of the
+                live section while the partner's session runs. */}
+            {showTrainTogether ? (
+              <Pressable
+                onPress={handleTrainTogether}
+                accessibilityRole="button"
+                accessibilityLabel={trainTogetherLabel(partnerName)}
+                testID="couple-train-together"
+                style={({ pressed }) => [
+                  styles.row,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+              >
+                <Text style={styles.exerciseName}>{TRAIN_TOGETHER_TEXT}</Text>
+                <Text style={styles.trainTogetherCaption}>
+                  {trainTogetherCaption(partnerName)}
+                </Text>
+                <ChevronRight size={20} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
             {(partnerSessionsQuery.data ?? []).map((sess) => (
               <View key={sess.sessionId} style={styles.row}>
                 <View style={styles.cell}>

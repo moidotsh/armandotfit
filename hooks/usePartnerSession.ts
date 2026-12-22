@@ -16,9 +16,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { WorkoutService } from '../services';
 import { HISTORY_LIMIT } from './queries';
-import { useAuthStore, useIsOnline } from '../stores';
+import { useAuthStore, useIsOnline, useWorkoutStore } from '../stores';
+import { queryKeys } from '../lib/react-query';
 import type { ID, SessionWithDetails, WeightUnit } from '../shared/types';
 
 /** The partner's side of the station as the switch hands it over. */
@@ -76,6 +78,7 @@ const IDLE_READS: Reads = {
 export function usePartnerSession(): PartnerSessionContext {
   const userId = useAuthStore((s) => s.userId);
   const online = useIsOnline();
+  const queryClient = useQueryClient();
   const [partnerId, setPartnerId] = useState<ID | null>(null);
   const [reads, setReads] = useState<Reads>(IDLE_READS);
 
@@ -131,11 +134,23 @@ export function usePartnerSession(): PartnerSessionContext {
     void load();
   }, [partnerId, load]);
 
-  // THE FRONT - returning to the app re-reads (both phones agree).
+  // THE FRONT - returning to the app re-reads (both phones agree, P3):
+  // the partner's running session, the facts and the history, and the
+  // signed-in lifter's own open session's rows (the detail query, the
+  // one the receipt reads) so a set the partner typed into it is on
+  // this phone too. Without a partner nothing refetches (the listener
+  // is never registered).
   useEffect(() => {
     if (!partnerId) return;
     const onChange = (state: string) => {
-      if (state === 'active') void load();
+      if (state !== 'active') return;
+      void load();
+      const openId = useWorkoutStore.getState().draft?.serverSessionId ?? null;
+      if (openId) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.workouts.detail(openId),
+        });
+      }
     };
     // r4-exempt: the subscription this returns is removed in the cleanup
     // right below (the paired remove, by the subscription's own handle).

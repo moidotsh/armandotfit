@@ -82,6 +82,7 @@ import {
   useWeightUnit,
   useActivityLog,
   useHydrated,
+  usePartnerSession,
 } from '../hooks';
 import {
   formatLongDate,
@@ -92,6 +93,17 @@ import {
 } from '../utils';
 
 const RECENT_COUNT = 3;
+
+// TRAIN TOGETHER (P3, the way in): one row under the session card while
+// the partner's session runs and no partner session is attached. The
+// index's own row grammar (56px, hairline, the chevron), the partner's
+// name from the partner context, never invented.
+const TRAIN_TOGETHER_TEXT = 'Train together';
+const TRAIN_TOGETHER_FALLBACK_NAME = 'Partner';
+const trainTogetherCaption = (name: string): string =>
+  `${name}'s session is running.`;
+const trainTogetherLabel = (name: string): string =>
+  `${trainTogetherCaption(name)} ${TRAIN_TOGETHER_TEXT}`;
 
 type Prescription = ReturnType<typeof prescribeSlot>;
 
@@ -138,7 +150,26 @@ export default function HomeScreen() {
   const programOverrides = useProgramOverrideStore((s) => s.overrides);
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   const activeDraft = useWorkoutStore((s) => s.draft);
+  const attachPartnerSession = useWorkoutStore((s) => s.attachPartnerSession);
   const unit = useWeightUnit();
+
+  // THE WAY IN (train together, P3): the partner's context. The row
+  // shows while the partner's session runs and the lifter's own session
+  // (open or not) has no partner session attached; without a linked
+  // partner the context is empty and nothing renders.
+  const partner = usePartnerSession();
+  const partnerName = partner.name ?? TRAIN_TOGETHER_FALLBACK_NAME;
+  const showTrainTogether =
+    partner.running &&
+    partner.session != null &&
+    activeDraft?.partnerSessionId == null;
+  const handleTrainTogether = () => {
+    const partnerSessionId = partner.session?.id;
+    if (!partnerSessionId) return;
+    attachPartnerSession(partnerSessionId);
+    if (isSessionActive) navigateToWorkoutDetail();
+    else navigateToSplitSelection();
+  };
 
   const hydrated = useHydrated();
   // Read the local clock once after hydration so SSR and the first client
@@ -399,6 +430,35 @@ export default function HomeScreen() {
     </Pressable>
   );
 
+  // THE WAY IN (train together, P3) - while the partner's session runs
+  // and no partner session is attached: one 56px hairline row in the
+  // index's own grammar right under the session card (the plate, in
+  // either state of the hub); one tap attaches it and opens the workout
+  // screen. Without a linked partner, nothing renders.
+  const trainTogetherBlock = showTrainTogether ? (
+    <View style={styles.block}>
+      <Pressable
+        onPress={handleTrainTogether}
+        accessibilityRole="button"
+        accessibilityLabel={trainTogetherLabel(partnerName)}
+        testID="home-train-together"
+        style={({ pressed }) => [
+          styles.jumpRow,
+          { borderBottomColor: colors.border },
+          pressed ? { opacity: PRESS_DIP } : null,
+        ]}
+      >
+        <Text style={[styles.jumpLabel, { color: colors.text }]}>
+          {TRAIN_TOGETHER_TEXT}
+        </Text>
+        <Text style={[styles.jumpCaption, { color: colors.textSecondary }]}>
+          {trainTogetherCaption(partnerName)}
+        </Text>
+        <ChevronRight size={20} color={colors.textMuted} />
+      </Pressable>
+    </View>
+  ) : null;
+
   return (
     <BoardShell surface="training" header={header} testID="home-scroll">
       {showEmptyState ? (
@@ -423,6 +483,7 @@ export default function HomeScreen() {
               Start your first session
             </MobilePrimaryButton>
           </View>
+          {trainTogetherBlock}
           {renderPrescription(true)}
         </View>
       ) : (
@@ -458,6 +519,8 @@ export default function HomeScreen() {
               {isSessionActive ? 'Resume session' : 'Start session'}
             </MobilePrimaryButton>
           </View>
+          {trainTogetherBlock}
+
 
           {/* THE WEEK — label row with count, 7-column bar chart, caption. */}
           {activityQuery.isSuccess ? (

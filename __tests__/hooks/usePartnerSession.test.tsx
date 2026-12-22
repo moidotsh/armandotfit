@@ -3,17 +3,35 @@
 // read. Linked: the running session, the facts and the history are read
 // together, `running` reports the server, the reads refresh on return to
 // the front and by hand, the running session stays out of the history,
-// and a failed read keeps the last known state. The service is spied at
-// its boundary (T2).
+// and a failed read keeps the last known state. P3 (the way in): on
+// return to the front the open session's rows refetch once with it, and
+// nothing refetches for a lifter without a partner. The service is spied
+// at its boundary (T2).
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import * as RN from 'react-native';
 import { usePartnerSession, EMPTY_PARTNER_SESSION } from '../../hooks/usePartnerSession';
 import { WorkoutService } from '../../services/workoutService';
 import { ok } from '../../utils/supabase/repositories';
+import { queryKeys } from '../../lib/react-query';
 import { useAuthStore, useNetworkStore } from '../../stores';
+import { useWorkoutStore, type DraftSession } from '../../stores/workoutStore';
 import type { SessionWithDetails } from '../../shared/types';
+
+// P3: the hook reads the query client (the open session's rows refetch on
+// return to the front through the detail query), so it renders inside a
+// provider; the client is kept for the test to spy on.
+let queryClient: QueryClient;
+function Wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+}
+function renderPartner() {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return renderHook(() => usePartnerSession(), { wrapper: Wrapper });
+}
 
 function session(id: string, _ended: boolean): SessionWithDetails {
   return {
@@ -25,6 +43,22 @@ function session(id: string, _ended: boolean): SessionWithDetails {
     exercises: [],
     cardio: [],
   } as SessionWithDetails;
+}
+
+/** A minimal open draft (P1's serverSessionId left to the test). */
+function openDraft(): DraftSession {
+  return {
+    date: '2026-12-22',
+    program: { kind: 'edition', split: 'twoADay' },
+    day: 1,
+    adHoc: false,
+    sessionMode: 'am',
+    notes: null,
+    exercises: [],
+    cardio: [],
+    serverSessionId: null,
+    partnerSessionId: null,
+  };
 }
 
 let onAppState: ((state: string) => void) | null = null;
@@ -50,7 +84,7 @@ describe('usePartnerSession (train together, P2)', () => {
     const running = vi.spyOn(WorkoutService, 'getRunningSession');
     const facts = vi.spyOn(WorkoutService, 'getUserFacts');
     const history = vi.spyOn(WorkoutService, 'getRecentWithDetails');
-    const { result } = renderHook(() => usePartnerSession());
+    const { result } = renderPartner();
     await waitFor(() => expect(result.current.partnerId).toBeNull());
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(running).not.toHaveBeenCalled();
@@ -64,7 +98,7 @@ describe('usePartnerSession (train together, P2)', () => {
   it('a guest has no partner to read', async () => {
     useAuthStore.setState({ userId: null, status: 'unauthenticated' } as never);
     const resolve = vi.spyOn(WorkoutService, 'resolveTrainingPartner');
-    const { result } = renderHook(() => usePartnerSession());
+    const { result } = renderPartner();
     await act(async () => { await Promise.resolve(); });
     expect(resolve).not.toHaveBeenCalled();
     expect(result.current).toMatchObject({
@@ -88,7 +122,7 @@ describe('usePartnerSession (train together, P2)', () => {
     vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(
       ok([session('s-run', false), session('s-old', true)]),
     );
-    const { result } = renderHook(() => usePartnerSession());
+    const { result } = renderPartner();
     await waitFor(() => expect(result.current.known).toBe(true));
     expect(running).toHaveBeenCalledWith('user-2');
     expect(result.current).toMatchObject({
@@ -110,7 +144,7 @@ describe('usePartnerSession (train together, P2)', () => {
     const running = vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () => ok(current));
     vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
     vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
-    const { result } = renderHook(() => usePartnerSession());
+    const { result } = renderPartner();
     await waitFor(() => expect(result.current.known).toBe(true));
     expect(running).toHaveBeenCalledTimes(1);
     expect(onAppState).not.toBeNull();
@@ -136,12 +170,61 @@ describe('usePartnerSession (train together, P2)', () => {
     );
     vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
     vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
-    const { result } = renderHook(() => usePartnerSession());
+    const { result } = renderPartner();
     await waitFor(() => expect(result.current.known).toBe(true));
     fail = true;
     await act(async () => { await result.current.refresh(); });
     expect(result.current.running).toBe(true);
     expect(result.current.session?.id).toBe('s-run');
     expect(result.current.loading).toBe(false);
+  });
+
+  it('P3: on return to the front the open session\'s rows refetch once beside the partner context', async () => {
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    const running = vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(session('s-run', false)));
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    // The lifter's own open session is on the server (P1): the draft
+    // carries its row id.
+    useWorkoutStore.setState({
+      draft: {
+        ...(useWorkoutStore.getState().draft ?? openDraft()),
+        serverSessionId: 's-mine',
+      },
+    });
+    const { result } = renderPartner();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(running).toHaveBeenCalledTimes(1);
+    expect(invalidate).not.toHaveBeenCalled();
+
+    await act(async () => { onAppState?.('active'); });
+    await waitFor(() => expect(running).toHaveBeenCalledTimes(2));
+    expect(running).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.workouts.detail('s-mine') });
+
+    // Another state change that is not the front does nothing.
+    await act(async () => { onAppState?.('background'); });
+    expect(running).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    useWorkoutStore.setState({ draft: null, isSessionActive: false });
+  });
+
+  it('P3: nothing refetches on return to the front for a lifter without a partner', async () => {
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue(null);
+    const running = vi.spyOn(WorkoutService, 'getRunningSession');
+    useWorkoutStore.setState({
+      draft: { ...(useWorkoutStore.getState().draft ?? openDraft()), serverSessionId: 's-mine' },
+    });
+    const { result } = renderPartner();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(() => expect(result.current.partnerId).toBeNull());
+    expect(onAppState).toBeNull();
+    expect(running).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+    useWorkoutStore.setState({ draft: null, isSessionActive: false });
   });
 });
