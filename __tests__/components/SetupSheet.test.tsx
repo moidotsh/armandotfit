@@ -10,7 +10,7 @@
 //   and Floor interactive cap + 490px SE height budget.
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { act, render, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, fireEvent, waitFor, type RenderResult } from '@testing-library/react';
 import * as RN from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -453,15 +453,114 @@ describe('SetupSheet', () => {
     expect(onChangeLoadUnit).toHaveBeenLastCalledWith('kg');
   });
 
-  it('run 18 — the basis figure lines read the typed figure in the station\'s unit: 60 typed on a pound setup for a kilogram lifter is 27.2 kg in each, 54.4 kg carried', () => {
-    const pound = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'lb', armedWeight: 60 });
-    expect(pound.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 54.4 kg');
-    expect(pound.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('27.2 kg in each, 54.4 kg total');
+  it('run 18b - the figure lines speak the station unit: 28 typed per hand on a pound setup for a kilogram lifter is "you carry 56 lb" and "28 lb in each, 56 lb total"; the same lines from a setup whose latest figure is 28 lb; the control with both units equal is the run 16 line', () => {
+    // From the typed figure, in the station unit: no kilogram figure anywhere.
+    const pound = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'lb', armedWeight: 28 });
+    expect(pound.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 56 lb');
+    expect(pound.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('28 lb in each, 56 lb total');
+    expect(pound.container.textContent).not.toContain('25.4');
+    expect(pound.container.textContent).not.toContain('12.7');
     pound.unmount();
-    // The two units agree: exactly the run 16 lines.
+    // 60 typed: the dock's own figures, doubled and halved in pounds.
+    const sixty = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'lb', armedWeight: 60 });
+    expect(sixty.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 120 lb');
+    expect(sixty.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('60 lb in each, 120 lb total');
+    sixty.unmount();
+    // From history: the setup's latest top set, 28 lb per hand (stored in kg), converted once.
+    const setups = deriveSetupList(
+      [
+        {
+          startedAt: TWO_DAYS_AGO,
+          exercises: [
+            {
+              exerciseName: 'Bulgarian Split Squat',
+              setupLabel: null,
+              loadBasis: 'per-side',
+              rating: 'right',
+              sets: [{ weight: fromDisplayWeight(28, 'lb'), reps: 12 }],
+            },
+          ],
+        },
+      ],
+      'Bulgarian Split Squat',
+    );
+    const withHistory = renderBasisSheet('dumbbell', 'per-side', {
+      unit: 'kg',
+      currentLoadUnit: 'lb',
+      setups,
+    });
+    expect(withHistory.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 56 lb');
+    expect(withHistory.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('28 lb in each, 56 lb total');
+    withHistory.unmount();
+    // The two units agree: exactly the run 16 lines, byte for byte.
     const same = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'kg', armedWeight: 25 });
     expect(same.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 50 kg');
     expect(same.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('25 kg in each, 50 kg total');
+    same.unmount();
+    const own = renderBasisSheet('dumbbell', 'per-side', { armedWeight: 28 });
+    expect(own.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 56 lb');
+    expect(own.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('28 lb in each, 56 lb total');
+  });
+
+  it('run 18b - the setup rows print their figures in the station unit: a setup whose latest top set is 28 lb reads "28 × 12" for a kilogram lifter on a pound setup, with no unit word; the control with both units equal prints the kilogram figure as before', () => {
+    // Two setups of the lift: the latest rows 28 lb x 12 (per hand) and 60 lb x 10 (total), stored in kg.
+    const setups = deriveSetupList(
+      [
+        {
+          startedAt: TWO_DAYS_AGO,
+          exercises: [
+            {
+              exerciseName: 'Bulgarian Split Squat',
+              setupLabel: 'single pulley',
+              loadBasis: 'total',
+              rating: 'right',
+              sets: [{ weight: fromDisplayWeight(60, 'lb'), reps: 10 }],
+            },
+            {
+              exerciseName: 'Bulgarian Split Squat',
+              setupLabel: 'dual pulley',
+              loadBasis: 'per-side',
+              rating: 'light',
+              sets: [{ weight: fromDisplayWeight(28, 'lb'), reps: 12 }],
+            },
+          ],
+        },
+      ],
+      'Bulgarian Split Squat',
+    );
+    const rowText = (el: RenderResult['container'], tid: string) =>
+      el.querySelector(`[testid="${tid}"]`)?.textContent ?? '';
+    const pound = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'lb', setups });
+    expect(rowText(pound.container, 'sheet-option-0')).toContain(`28 ${COPY_MULTIPLY} 12`);
+    expect(rowText(pound.container, 'sheet-option-1')).toContain(`60 ${COPY_MULTIPLY} 10`);
+    // The kilogram readings (12.7, 27.2) are nowhere on the sheet.
+    expect(pound.container.textContent).not.toContain('12.7');
+    expect(pound.container.textContent).not.toContain('27.2');
+    // No unit word on the row (D1): the meta line is figure, verdict, day.
+    expect(rowText(pound.container, 'sheet-option-0')).toContain(joinFacts([`28 ${COPY_MULTIPLY} 12`, 'too light', 'Thu']));
+    pound.unmount();
+
+    // The control: both units kilograms, the rows as before.
+    const kgSetups = deriveSetupList(
+      [
+        {
+          startedAt: TWO_DAYS_AGO,
+          exercises: [
+            {
+              exerciseName: 'Bulgarian Split Squat',
+              setupLabel: 'dual pulley',
+              loadBasis: 'per-side',
+              rating: 'light',
+              sets: [{ weight: 12.7, reps: 12 }],
+            },
+          ],
+        },
+      ],
+      'Bulgarian Split Squat',
+    );
+    const kg = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'kg', setups: kgSetups });
+    expect(rowText(kg.container, 'sheet-option-0')).toContain(joinFacts([`12.7 ${COPY_MULTIPLY} 12`, 'too light', 'Thu']));
+    expect(rowText(kg.container, 'sheet-option-0')).not.toContain('lb');
   });
 
   it('run 16 — at 375×667 the eyebrow, the segment with its figure lines and the station note all scroll together inside the 446 scroller', () => {
@@ -2422,5 +2521,42 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(after.exercises[1].loadBasis).toBe('total');
     // The new block reads total: its figure is the Today figure in that count (120 lb), in the chosen unit.
     expect(shown(container, 'armed-set-basis-caption')).toBe('lb total = 54.4 kg');
+  });
+
+  it('run 18b - a logged set of 28 lb on a pound setup prints 28 in the set row, with no unit word and no kilogram figure; the remove summary names the station unit; the control in kilograms is unchanged', () => {
+    // The set is stored in kilograms (28 lb); the station speaks pounds.
+    seedFloorDraft([
+      stationDraft('per-side', [
+        { localId: 'set-1', position: 1, reps: 10, weight: fromDisplayWeight(28, 'lb'), note: null },
+      ]),
+    ]);
+    const pound = renderFloor(queryClient('kg', unitHistory(2, 'lb', 'per-side', 28)));
+    expect(shown(pound.container, 'stage-set-figure-1')).toBe('28');
+    expect(shown(pound.container, 'stage-set-row-1')).toContain(`${COPY_MULTIPLY} 10`);
+    // The kilogram figure (12.7) is gone from the station's set row.
+    expect(shown(pound.container, 'stage-set-row-1')).not.toContain('12.7');
+    // No unit word on the row (D1); the cell's accessibility label names the station unit.
+    expect(shown(pound.container, 'stage-set-row-1')).not.toContain('lb');
+    expect(
+      pound.container.querySelector('[testid="stage-set-row-1"]')?.getAttribute('accessibilitylabel'),
+    ).toBe(`Set 1, 28 lb ${COPY_MULTIPLY} 10`);
+    // The remove confirmation speaks the same figure in the same unit.
+    fireEvent.click(pound.container.querySelector('[testid="stage-set-remove-1"]')!);
+    expect(shown(pound.container, 'stage-set-remove-message')).toBe(`28 lb ${COPY_MULTIPLY} 10`);
+    pound.unmount();
+
+    // The control: a kilogram lifter on a kilogram setup, byte-identical to before.
+    useWorkoutStore.getState().resetSession();
+    seedFloorDraft([
+      stationDraft('per-side', [
+        { localId: 'set-1', position: 1, reps: 10, weight: 27.2, note: null },
+      ]),
+    ]);
+    const kg = renderFloor(queryClient('kg', unitHistory(2, 'kg', 'per-side', 27.2)));
+    expect(shown(kg.container, 'stage-set-figure-1')).toBe('27.2');
+    expect(shown(kg.container, 'stage-set-row-1')).toContain(`${COPY_MULTIPLY} 10`);
+    expect(
+      kg.container.querySelector('[testid="stage-set-row-1"]')?.getAttribute('accessibilitylabel'),
+    ).toBe(`Set 1, 27.2 kg ${COPY_MULTIPLY} 10`);
   });
 });

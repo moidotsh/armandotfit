@@ -1275,6 +1275,10 @@ export function Floor() {
     return '';
   }, [plan, targetRepsLow, targetRepsHigh]);
 
+  // run 18b - the station's logged set rows speak the station unit (the
+  // setup's, else the lifter's), through the dock's own formatter, once
+  // from kilograms. No unit word: the dock above names it (D1). With the
+  // two units equal the figure is the one printed before.
   const stationSetItems = useMemo(() => {
     if (!exercise) return [];
     return exercise.sets.map((s) => {
@@ -1284,12 +1288,12 @@ export function Floor() {
       return {
         localId: s.localId,
         position: s.position,
-        displayWeight: String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit))),
+        displayWeight: String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, stationUnit))),
         reps: s.reps ?? 0,
         isRecord,
       };
     });
-  }, [exercise, recordTotalKg, unit]);
+  }, [exercise, recordTotalKg, stationUnit]);
 
   // REMOVE CONFIRMATION DIALOGS (station & logged set):
   // Keep each dialog bound to the live session and active station so it
@@ -1387,7 +1391,7 @@ export function Floor() {
     const isBwSet = isBodyweight || rawSet.weight == null || rawSet.weight <= 0;
     const summary = isBwSet
       ? `${setItem.reps} reps`
-      : `${setItem.displayWeight} ${weightUnitLabel(unit)} ${COPY_MULTIPLY} ${setItem.reps}`;
+      : `${setItem.displayWeight} ${weightUnitLabel(stationUnit)} ${COPY_MULTIPLY} ${setItem.reps}`;
     setRemoveOpenedAtRef.current = Date.now();
     setPendingSetRemove({
       exerciseLocalId: exercise.localId,
@@ -2228,7 +2232,7 @@ export function Floor() {
                 sets={stationSetItems}
                 plannedSets={targetSets}
                 targetRange={targetRangeText}
-                unit={unit}
+                unit={stationUnit}
                 bodyweight={isBodyweight}
                 onRemove={openSetRemoveDialog}
                 testIDPrefix="stage-set"

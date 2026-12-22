@@ -29,7 +29,7 @@ export interface StationSetItem {
   localId: string;
   /** 1-based set ordinal. */
   position: number;
-  /** Display-unit weight string formatted by the caller (e.g. "37.5"). */
+  /** Weight string formatted by the caller in the station unit (run 18b; e.g. "37.5"). */
   displayWeight: string;
   /** Completed reps count. */
   reps: number;
@@ -44,7 +44,7 @@ export interface StationSetsProps {
   plannedSets: number;
   /** Target rep range string (e.g. "8–10"). */
   targetRange: string;
-  /** Display weight unit for done-cell accessibility labels (e.g. "lb" or "kg"). */
+  /** The station unit (the setup's, else the lifter's; run 18b) for done-cell accessibility labels (e.g. "lb" or "kg"). */
   unit: string;
   /** Bodyweight station: done cells print "× {reps}" over "reps". */
   bodyweight?: boolean;

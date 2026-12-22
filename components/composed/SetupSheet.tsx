@@ -234,10 +234,11 @@ export interface BasisFigureLines {
 }
 
 /**
- * run 16 — the section's two figure lines, in the lifter's own figures and
- * unit: a figure read in `basis` (kg, stored), said as the total and as
- * one of two equal weights, both through the app's formatter. Null when
- * there is no figure to say (no history, nothing typed).
+ * run 16 - the section's two figure lines, in `unit` (run 18b: the station
+ * unit, the setup's else the lifter's): a figure read in `basis` (kg,
+ * stored), said as the total and as one of two equal weights, both through
+ * the app's formatter. Null when there is no figure to say (no history,
+ * nothing typed).
  */
 export function setupBasisFigureLines(args: {
   figureKg: number | null;
@@ -384,6 +385,8 @@ export function SetupSheet({
   // the station's typed figure (read in the station's basis), else none.
   // run 18 - the station's unit (the setup's, else the lifter's): the
   // typed figure is read in it, whatever unit the figure lines then say.
+  // run 18b - the lines say it in the station unit too: every figure on
+  // this sheet about this station speaks the one unit, once from kg.
   const stationUnit: WeightUnit = currentLoadUnit ?? unit;
   const basisFigureLines = setupBasisFigureLines({
     figureKg:
@@ -396,7 +399,7 @@ export function SetupSheet({
       currentSetupSummary?.lastWeightKg != null && currentSetupSummary.lastWeightKg > 0
         ? currentSetupSummary.basis
         : currentLoadBasis,
-    unit,
+    unit: stationUnit,
   });
   const [newLabel, setNewLabel] = useState('');
   const [step, setStep] = useState<'list' | 'earlier_lifts'>('list');
@@ -797,10 +800,13 @@ export function SetupSheet({
               {setups.map((item, i) => {
                 const isCurrent = item.key === currentKey;
                 const displayName = item.label ?? 'Plain';
+                // run 18b - every row's figure in the station unit (the
+                // setup's, else the lifter's), converted once from
+                // kilograms through the dock's formatter; no unit word.
                 const weightToken =
                   item.lastWeightKg != null && item.lastReps > 0
                     ? item.lastWeightKg > 0
-                      ? `${roundDisplayWeight(toDisplayWeight(item.lastWeightKg, unit))} ${COPY_MULTIPLY} ${item.lastReps}`
+                      ? `${roundDisplayWeight(toDisplayWeight(item.lastWeightKg, stationUnit))} ${COPY_MULTIPLY} ${item.lastReps}`
                       : `${COPY_MULTIPLY} ${item.lastReps}`
                     : null;
                 const metaLine = joinFacts([
