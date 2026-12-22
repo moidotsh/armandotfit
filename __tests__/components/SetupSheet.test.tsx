@@ -1617,7 +1617,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
     // D5: today's station carries dual pulley, pin and queued save follow, Last time continues
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
     expect(useProgramOverrideStore.getState().overrides[latPinKey].setupLabel).toBe('dual pulley');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBe('dual pulley');
     expect(container.querySelector('[testid="stage-station-lines-setup"]')?.textContent).toContain(
       'dual pulley',
     );
@@ -1644,7 +1644,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
 
     expect(restoreSpy).toHaveBeenCalledWith(tracked.changed);
     expect(useProgramOverrideStore.getState().overrides[latPinKey].setupLabel).toBeNull();
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBeNull();
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBeNull();
     // Today's station stays on dual pulley and now reads no history yet
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
     expect(container.querySelector('[testid="stage-station-lines-last"]')?.textContent).toContain(
@@ -1761,7 +1761,7 @@ describe('Floor first-setup transition, holder sync, inline UNDO, and budgets (R
     expect(container.querySelector('[testid="stage-setup-sheet-earlier-step"]')).toBeNull();
     expect(countSpy).not.toHaveBeenCalled();
     expect(relabelSpy).not.toHaveBeenCalled();
-    expect(sessionSaveQueue.getAll()).toHaveLength(0);
+    expect(sessionSaveQueue.saves()).toHaveLength(0);
 
     // Today's station switches as today and the Floor prints the honest offline line
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
@@ -2183,8 +2183,8 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     // the queued save's entry halved; basis kept; the armed figure the
     // lifter typed halved through fromTotalLoadKg (55 → 27.5).
     expect(useWorkoutStore.getState().draft!.exercises[0].sets[0].weight).toBe(13.61);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(13.61);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('per-side');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].sets[0].weight).toBe(13.61);
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('per-side');
     expect(container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent).toBe('27.5');
 
     // UNDO: everything back.
@@ -2198,7 +2198,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       changedSets: expect.arrayContaining([{ id: 'bss-set-1', previousWeight: fromDisplayWeight(60, 'lb') }]),
     });
     expect(useWorkoutStore.getState().draft!.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
     expect(container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent).toBe('55');
   });
 
@@ -2249,8 +2249,8 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     });
     expect(useWorkoutStore.getState().draft!.exercises[0].loadBasis).toBe('total');
     expect(useWorkoutStore.getState().draft!.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
     // The Floor now says the total out loud on the station — which reads total.
     expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb, each leg, 120 lb a rep');
   });

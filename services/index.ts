@@ -3,7 +3,14 @@
 // computed-at-read logic; UI code goes through hooks, hooks go through
 // services (S9).
 
-export { WorkoutService } from './workoutService';
+export {
+  WorkoutService,
+  type PartnerExercise,
+  type PartnerSetupFacts,
+  type PartnerSetInput,
+  type PartnerSetLogArgs,
+  type PartnerSetLog,
+} from './workoutService';
 export {
   ProgressionService,
   computeStreaks,
@@ -109,6 +116,10 @@ export {
 export {
   sessionSaveQueue,
   type PendingSessionSave,
+  type PendingSessionStart,
+  type PendingSessionEnd,
+  type PendingPartnerSet,
+  type PendingSessionItem,
   type FlushResult,
 } from './sessionSaveQueue';
 export {

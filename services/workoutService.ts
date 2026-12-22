@@ -3,32 +3,110 @@
 // touch the repository directly (S9). Progression + analytics are
 // computed from these reads at query time — nothing is aggregated or
 // stored server-side.
+//
+// TRAIN TOGETHER (P1, owner decision 2026-12-22): the data half of one
+// station, two lifters. A session runs on the server (start and end
+// are writes), the linked partner reads the running session and the
+// partner's facts, and logs sets into the partner's running session
+// through `logSetForPartner` - offline, queued like a save and retried
+// in order. Only the owner starts and ends a session; the partner
+// writes nowhere but the partner's running session (the policies).
 
 import {
   workoutRepository,
+  getPartner,
   ok,
+  err,
+  RepositoryErrorCode,
   type LoadBasisChangeMode,
   type LoadBasisSnapshot,
+  type LoggedExerciseFields,
   type RelabelCounts,
   type LoadBasisResolver,
   type RelabelLabelResolver,
   type RelabelRowSnapshot,
   type RepositoryResult,
+  type SessionStartInput,
   type SetupLoadBasisRead,
   type SetupLoadBasisScope,
   type TrackedLoadBasisResult,
   type TrackedRelabelResult,
+  type UserFacts,
 } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES } from '../shared/exercises/data';
 import { isLoadBasisLocked } from './loadBasis';
 import { rowLoadBasis, rowSetupLabel } from './setupPlan';
+import { sessionSaveQueue } from './sessionSaveQueue';
+import { zustandStorage } from '../utils/storage';
+import { logger } from '../utils/logger';
 import type {
+  EffortRating,
   ID,
+  LoadBasis,
+  LoggedExerciseInputDTO,
+  LoggedExerciseWithSets,
   LogSessionDTO,
   SessionUpdateDTO,
   SessionWithDetails,
   TrainingSession,
+  WeightUnit,
 } from '../shared/types';
+
+/** The station's partner side, as the switch hands it over (P2): the
+ *  movement by name and the setup facts the partner's row must carry -
+ *  HER setup's (from the partner's own rows), never the signed-in
+ *  lifter's settings. */
+export interface PartnerExercise {
+  exerciseName: string;
+}
+
+export interface PartnerSetupFacts {
+  setupLabel: string | null;
+  loadBasis?: LoadBasis | null;
+  loadUnit?: WeightUnit | null;
+  eachSide?: boolean | null;
+}
+
+/** One set as the partner typed it (kg, as every stored weight). */
+export interface PartnerSetInput {
+  weight: number | null;
+  reps: number;
+  note?: string | null;
+}
+
+/** Everything one partner-set write needs - the queue's retry payload. */
+export interface PartnerSetLogArgs {
+  sessionId: ID;
+  exercise: PartnerExercise;
+  setup: PartnerSetupFacts;
+  set: PartnerSetInput;
+  rating?: EffortRating | null;
+}
+
+export interface PartnerSetLog {
+  /** The lift the set went under (null when the write is queued). */
+  loggedExerciseId: ID | null;
+  /** True when a network failure put the set in the offline queue. */
+  queued: boolean;
+}
+
+/** The partner link as the phone last read it, per lifter. */
+interface PartnerLinkCache {
+  userId: string;
+  partnerId: string | null;
+}
+
+const PARTNER_LINK_KEY = 'armandotfit:training-partner';
+
+/** A write the network refused is queued; a write the database
+ *  refused (RLS, an ended session, an unknown row, a bad value) is
+ *  reported and never retried into the same refusal. */
+function isRetryable(result: { success: false; error: { code: RepositoryErrorCode } }): boolean {
+  return (
+    result.error.code === RepositoryErrorCode.NETWORK_ERROR ||
+    result.error.code === RepositoryErrorCode.UNKNOWN
+  );
+}
 
 export class WorkoutService {
   /** Log a complete session in one call. */
@@ -249,6 +327,170 @@ export class WorkoutService {
     return workoutRepository.restoreSetupLoadBasis(snapshot);
   }
 
+  // ── TRAIN TOGETHER (P1, owner decision 2026-12-22) ────────────────
+  // A session runs on the server; the partner logs into it while it
+  // runs. Only the owner starts and ends a session - no method here
+  // writes sessions for another user.
+
+  /**
+   * The signed-in lifter's linked partner, or null without one. Online
+   * the link is read fresh (and kept per lifter for a start that
+   * happens offline); offline it is the last read, for this lifter
+   * only. A guest (no userId) has no partner.
+   */
+  static async resolveTrainingPartner(args: {
+    online: boolean;
+    userId: ID | null;
+  }): Promise<ID | null> {
+    if (!args.userId) return null;
+    const cached = await readPartnerLink(args.userId);
+    if (!args.online) return cached;
+    const res = await getPartner();
+    if (!res.success) return cached;
+    const partnerId = res.data?.partnerId ?? null;
+    await writePartnerLink({ userId: args.userId, partnerId });
+    return partnerId;
+  }
+
+  /** Write the session row at Start Workout (the signed-in lifter's
+   *  own row, the id the phone generated). */
+  static async startSession(
+    input: SessionStartInput,
+  ): Promise<RepositoryResult<TrainingSession>> {
+    return workoutRepository.startSession(input);
+  }
+
+  /** End the signed-in lifter's session (writes `ended_at`, once). */
+  static async endSession(sessionId: ID): Promise<RepositoryResult<void>> {
+    return workoutRepository.endSession(sessionId);
+  }
+
+  /**
+   * Close a session the phone is done with. A finished session is
+   * ended. A discarded session with nothing of the owner's own is
+   * deleted when nothing was typed into it by anyone, and ended when
+   * the partner typed into it (the partner's rows are never destroyed
+   * by the owner's discard) - the server never keeps a running session
+   * the phone has dropped.
+   */
+  static async closeSession(
+    sessionId: ID,
+    opts: { discarded: boolean },
+  ): Promise<RepositoryResult<void>> {
+    if (!opts.discarded) return workoutRepository.endSession(sessionId);
+    const detail = await workoutRepository.findByIdWithDetails(sessionId);
+    if (!detail.success) return detail;
+    const typedInto =
+      (detail.data?.exercises.length ?? 0) > 0 ||
+      (detail.data?.cardio.length ?? 0) > 0;
+    if (typedInto) return workoutRepository.endSession(sessionId);
+    return workoutRepository.delete(sessionId);
+  }
+
+  /** The latest running session of a lifter (the partner's, through
+   *  `sessions_partner_read`), with lifts and sets - or null. */
+  static async getRunningSession(
+    userId: ID,
+  ): Promise<RepositoryResult<SessionWithDetails | null>> {
+    return workoutRepository.getRunningSession(userId);
+  }
+
+  /** The partner's facts (display name, weight unit) from the
+   *  partner's own row. */
+  static async getUserFacts(userId: ID): Promise<RepositoryResult<UserFacts>> {
+    return workoutRepository.getUserFacts(userId);
+  }
+
+  /** Insert lifts with their sets at the end of a session - the
+   *  partner's running session when `loggedByPartner` (every row
+   *  carries the caller as `logged_by`). */
+  static async appendLifts(
+    sessionId: ID,
+    lifts: ReadonlyArray<LoggedExerciseInputDTO>,
+    loggedByPartner: boolean,
+  ): Promise<RepositoryResult<LoggedExerciseWithSets[]>> {
+    return workoutRepository.appendLifts(sessionId, lifts, loggedByPartner);
+  }
+
+  /** Write rating / tags / note / setup facts on an existing lift. */
+  static async updateLiftFields(
+    loggedExerciseId: ID,
+    fields: LoggedExerciseFields,
+  ): Promise<RepositoryResult<void>> {
+    return workoutRepository.updateLiftFields(loggedExerciseId, fields);
+  }
+
+  /**
+   * Log one set the partner typed into the partner's running session.
+   * The first set of a lift on her side creates the lift row with that
+   * set (`appendLifts`, `logged_by` = the caller); a later set appends
+   * to that lift (`addSet`); a rating updates the lift
+   * (`updateLiftFields`). The lift is found by movement + setup among
+   * the rows the caller typed, so a queued retry finds the row the
+   * earlier set created. A network failure queues the write like a
+   * save (retried in order) and answers `queued`; a refusal from the
+   * database is reported as the failure it is.
+   */
+  static async logSetForPartner(
+    sessionId: ID,
+    exercise: PartnerExercise,
+    setup: PartnerSetupFacts,
+    set: PartnerSetInput,
+    rating: EffortRating | null = null,
+    options: { queueOnFailure?: boolean } = {},
+  ): Promise<RepositoryResult<PartnerSetLog>> {
+    const args: PartnerSetLogArgs = { sessionId, exercise, setup, set, rating };
+    const queueOnFailure = options.queueOnFailure !== false;
+    const failed = (res: { success: false; error: { code: RepositoryErrorCode; message: string } }) => {
+      if (queueOnFailure && isRetryable(res)) {
+        sessionSaveQueue.enqueuePartnerSet(args);
+        logger.info('offlineQueue', `Queued a partner set for session ${sessionId}`);
+        return ok({ loggedExerciseId: null, queued: true });
+      }
+      return err(res.error.message, res.error.code);
+    };
+
+    const found = await workoutRepository.findPartnerLift(
+      sessionId,
+      exercise.exerciseName,
+      setup.setupLabel,
+    );
+    if (!found.success) return failed(found);
+
+    if (found.data) {
+      const added = await workoutRepository.addSet(found.data.id, {
+        weight: set.weight,
+        reps: set.reps,
+        ...(set.note != null ? { note: set.note } : {}),
+      });
+      if (!added.success) return failed(added);
+      if (rating) {
+        const rated = await workoutRepository.updateLiftFields(found.data.id, { rating });
+        if (!rated.success) return failed(rated);
+      }
+      return ok({ loggedExerciseId: found.data.id, queued: false });
+    }
+
+    const created = await workoutRepository.appendLifts(
+      sessionId,
+      [
+        {
+          exerciseName: exercise.exerciseName,
+          position: 1,
+          setupLabel: setup.setupLabel,
+          loadBasis: setup.loadBasis ?? null,
+          loadUnit: setup.loadUnit ?? null,
+          eachSide: setup.eachSide ?? null,
+          rating: rating ?? null,
+          sets: [{ reps: set.reps, weight: set.weight ?? 0, note: set.note ?? null }],
+        },
+      ],
+      true,
+    );
+    if (!created.success) return failed(created);
+    return ok({ loggedExerciseId: created.data[0]?.id ?? null, queued: false });
+  }
+
   /** Recent sessions for the home dashboard (headers only). */
   static async getRecentSessions(
     userId: ID,
@@ -273,6 +515,24 @@ export class WorkoutService {
     limit = 50,
   ): Promise<RepositoryResult<SessionWithDetails[]>> {
     return workoutRepository.findRecentWithDetails(userId, limit);
+  }
+}
+
+async function readPartnerLink(userId: ID): Promise<ID | null> {
+  try {
+    const raw = await zustandStorage.getItem(PARTNER_LINK_KEY);
+    const cached = raw ? (JSON.parse(raw) as PartnerLinkCache) : null;
+    return cached && cached.userId === userId ? cached.partnerId : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writePartnerLink(cache: PartnerLinkCache): Promise<void> {
+  try {
+    await zustandStorage.setItem(PARTNER_LINK_KEY, JSON.stringify(cache));
+  } catch {
+    // Storage refused: the next online start reads the link again.
   }
 }
 

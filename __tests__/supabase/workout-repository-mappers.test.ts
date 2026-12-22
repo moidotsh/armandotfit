@@ -67,6 +67,8 @@ describe('toLoggedExercise — raw column mapping (D2)', () => {
       eachSide: null,
       note: 'pin 7',
       rating: 'light',
+      // Train together (P1): who typed the row - null on an owner's row.
+      loggedBy: null,
     });
   });
 

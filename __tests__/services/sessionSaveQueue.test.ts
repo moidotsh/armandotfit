@@ -48,7 +48,7 @@ describe('sessionSaveQueue', () => {
     // Same startedAt — already queued, no double save.
     expect(sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'))).toBe(false);
     expect(sessionSaveQueue.count()).toBe(2);
-    const ids = sessionSaveQueue.getAll().map((i: PendingSessionSave) => i.id);
+    const ids = sessionSaveQueue.saves().map((i: PendingSessionSave) => i.id);
     expect(ids).toEqual(['2027-01-01T10:00:00Z', '2027-01-01T11:00:00Z']);
   });
 
@@ -165,7 +165,7 @@ describe('sessionSaveQueue — d22 load basis', () => {
         ],
       },
     ]);
-    const [first, second] = sessionSaveQueue.getAll().map((i: PendingSessionSave) => i.dto);
+    const [first, second] = sessionSaveQueue.saves().map((i: PendingSessionSave) => i.dto);
     expect(first.exercises[0].sets.map((s) => s.weight)).toEqual([13.61, 13.61]);
     expect(first.exercises[0].loadBasis).toBe('per-side');
     expect(first.exercises[1].exerciseName).toBe('Lat Pulldown');
@@ -177,14 +177,14 @@ describe('sessionSaveQueue — d22 load basis', () => {
 
     const restored = sessionSaveQueue.restoreQueuedSetupsLoadBasis(moved);
     expect(restored).toEqual(moved);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets.map((s) => s.weight)).toEqual([27.2155, 27.2155]);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('per-side');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].sets.map((s) => s.weight)).toEqual([27.2155, 27.2155]);
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('per-side');
 
     // read-as-total flips the basis and keeps the weights.
     const read = sessionSaveQueue.rebaseQueuedSetupsLoadBasis('bulgarian split squat', null, 'read-as-total');
     expect(read[0].sets).toEqual([]);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(27.2155);
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].sets[0].weight).toBe(27.2155);
   });
 
   it('a payload that flushed before the restore is skipped without error; nothing matching moves nothing', () => {

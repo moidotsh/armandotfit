@@ -21,6 +21,8 @@
   rename/merge (`Your setups`).
 - The program's relationship to identity (`SplitSlot.setupLabel` and
   standing pins).
+- Training together: the partner law - who may write into whose
+  session, and the mark of who typed a row (section 5).
 
 Out of scope: the schema itself (the greenslate migration file and its
 companion migrations are canonical), the palette (`constants/theme.ts`),
@@ -332,3 +334,48 @@ exercise means, in one change: the `ExerciseKey` union + slot in
 the seed INSERT in the greenslate migration. Browsable extras
 (`data.ts` only) get their `exercises` row lazily on first log
 (find-or-create in `WorkoutRepository.resolveExerciseId`).
+
+## 5. Training together - the partner law (2026-12-22, owner decision)
+
+Owner's words: "we can view each others numbers and ratings and log each
+others numbers and ratings. All the other user has to do is start session
+and end session themselves." And: "i need to be able to log my numbers AND
+hers though, thats the thing. we're doing the same exercises." The model
+is `.dsh-runs/TRAIN-TOGETHER-DESIGN.md`'s (one station, two lifters);
+this section owns the logging rules. Migration:
+`20270503000002_training_together.sql`.
+
+1. **A session runs on the server.** `sessions.ended_at` is null while
+   it runs. For a lifter with a linked partner, Start Workout writes
+   the session row at once (`WorkoutRepository.startSession`, the id
+   generated on the phone) and the reset of the draft - after the save
+   landed, after it was queued, or on a discard - ends it
+   (`endSession`). The save of such a session upserts into that row and
+   ignores the duplicate; a lifter without a partner has no row until
+   the save, as before.
+2. **Only the owner starts and ends a session.** No method and no policy
+   lets the caller write `sessions` for another user (`sessions_owner`,
+   unchanged). The partner reads it (`sessions_partner_read`).
+3. **The partner writes only into the partner's RUNNING session, and
+   nowhere else.** Every partner policy
+   (`logged_exercises_partner_*`, `logged_sets_partner_*`) is bound to
+   `sessions.ended_at is null` through the caller's own
+   `training_partners` row. A write against an ended session fails at
+   the database and the client reports it - it is never dropped.
+   Offline, a partner's set is queued like a save and retried in order
+   (`sessionSaveQueue`, `WorkoutService.logSetForPartner`).
+4. **Every row carries who typed it.** `logged_exercises.logged_by` is
+   the partner's id when the partner typed the row, null for the
+   owner's own rows (and every row saved before the column; no
+   backfill). Only rows the partner typed may be removed by the
+   partner. The receipt prints `logged by <lifter>` from it (run P3).
+5. **Her facts come from her.** On the partner's side of the station the
+   unit, the setup's basis, the equipment's unit and each side are the
+   partner's own (`users_partner_read` for the partner's unit and name,
+   `WorkoutRepository.getUserFacts`; the setup's facts from the
+   partner's rows, the lift's defaults where there is no history).
+   Nothing of the signed-in lifter's settings enters it.
+6. **Shared lifts only.** A station matches the partner's by exercise
+   NAME and setup label (`WorkoutRepository.findPartnerLift`, among the
+   rows the caller typed): the first set on her side creates the lift
+   row with that set, a later set appends to it, a rating updates it.

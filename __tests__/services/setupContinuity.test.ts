@@ -305,7 +305,7 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
       setupLabel: 'far column',
       sets: [4, 4],
     });
-    const queued = sessionSaveQueue.getAll()[0].dto.exercises[0];
+    const queued = sessionSaveQueue.saves()[0].dto.exercises[0];
     expect(queued.setupLabel).toBe('far column');
   });
 
@@ -322,7 +322,7 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     });
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('station 2');
     expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBe('station 2');
   });
 
   it('after a merge and an UNDO, a pin, draft block, and queued entry that already carried the surviving setup keep it while moved holders go back to the old label', () => {
@@ -354,7 +354,7 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     ]);
     expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('dual pulley');
     expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_ONE_A_DAY]?.setupLabel).toBe('dual pulley');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises.map((e) => e.setupLabel)).toEqual([
+    expect(sessionSaveQueue.saves()[0].dto.exercises.map((e) => e.setupLabel)).toEqual([
       'dual pulley',
       'dual pulley',
     ]);
@@ -367,7 +367,7 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     ]);
     expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
     expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_ONE_A_DAY]?.setupLabel).toBe('dual pulley');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises.map((e) => e.setupLabel)).toEqual([
+    expect(sessionSaveQueue.saves()[0].dto.exercises.map((e) => e.setupLabel)).toEqual([
       'station 2',
       'dual pulley',
     ]);
@@ -494,7 +494,7 @@ describe('syncHoldersWithRelabel — the three holders follow together, no React
     expect(useWorkoutStore.getState().draft?.exercises.map((e) => e.localId)).toEqual(['b']);
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('dual pulley');
     expect(useProgramOverrideStore.getState().overrides[LAT_PULLDOWN_SLOT]?.setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()).toEqual([]);
+    expect(sessionSaveQueue.saves()).toEqual([]);
   });
 
   it('reports zeros and writes nothing when no holder carries the old label', () => {
@@ -715,21 +715,21 @@ describe('d22 — the in-flight holders follow a load-basis change (pure helpers
     expect(moved.draftBlocks.map((b) => b.localId)).toEqual(['a']);
     expect(moved.queuedEntries.map((e) => [e.payloadId, e.position])).toEqual([['2027-05-01T10:00:00Z', 1]]);
     expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(13.61);
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBe(13.61);
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].sets[0].weight).toBe(13.61);
 
     const restored = restoreHoldersLoadBasis(moved);
     expect(restored).toEqual({ draftBlocks: 1, queuedSaves: 1 });
     expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(27.2155);
-    expect(sessionSaveQueue.getAll()[0].dto).toEqual(queued);
+    expect(sessionSaveQueue.saves()[0].dto).toEqual(queued);
 
     // The read-as-total reading moves the basis and leaves the weights.
     const read = syncHoldersWithLoadBasis('Bulgarian Split Squat', null, 'read-as-total');
     expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('total');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('total');
     expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(27.2155);
     restoreHoldersLoadBasis(read);
     expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('per-side');
-    expect(sessionSaveQueue.getAll()[0].dto).toEqual(queued);
+    expect(sessionSaveQueue.saves()[0].dto).toEqual(queued);
 
     // A queued entry that flushed before the undo is skipped without error.
     sessionSaveQueue.reset();

@@ -47,6 +47,9 @@ interface SessionRow {
   started_at: string;
   note: string | null;
   split_day: number | null;
+  /** TRAIN TOGETHER (P1) - null while the session runs; absent on a
+   *  project where the migration is not applied yet. */
+  ended_at?: string | null;
 }
 
 export interface LoggedExerciseRow {
@@ -60,6 +63,10 @@ export interface LoggedExerciseRow {
   load_unit?: string | null;
   /** Run 20a - true when a rep is done on each side; null on older rows. */
   each_side?: boolean | null;
+  /** TRAIN TOGETHER (P1) - who typed the row: the partner's id, or
+   *  null for the owner's own rows and every row saved before the
+   *  column. */
+  logged_by?: string | null;
   note: string | null;
   rating: string | null;
   /** Embedded join from the nested select (exercises.name). */
@@ -77,6 +84,39 @@ export interface LoggedExerciseInsertRow {
   each_side: boolean | null;
   note: string | null;
   rating?: LoggedExercise['rating'];
+  /** TRAIN TOGETHER (P1) - the caller's id when the partner typed the
+   *  row; omitted (null) for the owner's own save. */
+  logged_by?: string | null;
+}
+
+/** TRAIN TOGETHER (P1): the partner's facts the station's partner side
+ *  needs - the partner's name and the partner's weight unit, read from
+ *  the partner's own users row (never the signed-in lifter's). */
+export interface UserFacts {
+  displayName: string;
+  weightUnit: WeightUnit;
+}
+
+/** The header fields a lift may take after it exists (TRAIN TOGETHER,
+ *  P1: a rating or a setup fact that follows a set on the partner's
+ *  side). Every key is optional; only the keys present are written. */
+export interface LoggedExerciseFields {
+  rating?: LoggedExercise['rating'] | null;
+  tags?: string[];
+  note?: string | null;
+  setupLabel?: string | null;
+  loadBasis?: LoadBasis | null;
+  loadUnit?: WeightUnit | null;
+  eachSide?: boolean | null;
+}
+
+/** The start of a session on the server (TRAIN TOGETHER, P1): the row
+ *  is written at Start Workout for a lifter with a linked partner, so
+ *  the partner can log into it while it runs. */
+export interface SessionStartInput {
+  id: string;
+  startedAt: string;
+  splitDay: number | null;
 }
 
 export interface RelabelCandidateRow {
@@ -450,20 +490,59 @@ export class WorkoutRepository
       }
       const userId = userData.user.id;
 
-      // 1. Insert session header.
-      const { data: sessionRow, error: sessionErr } = await supabase
-        .from(WorkoutRepository.SESSIONS)
-        .insert({
-          user_id: userId,
-          started_at: data.startedAt,
-          note: data.note ?? null,
-          split_day: data.splitDay ?? null,
-        })
-        .select('*')
-        .single();
-      if (sessionErr) throw sessionErr;
-      const session = toSession(sessionRow as SessionRow);
+      // 1. Insert session header. TRAIN TOGETHER (P1): a session
+      //    started at Start Workout already has its row and the dto
+      //    carries its id, so that insert is an upsert on id that
+      //    IGNORES duplicates (the row, and anything the partner typed
+      //    into it, stays); when nothing came back the row pre-existed
+      //    and is read by id, its header taking the save's values. A
+      //    dto without an id saves exactly as before: a plain insert.
+      const header = {
+        started_at: data.startedAt,
+        note: data.note ?? null,
+        split_day: data.splitDay ?? null,
+      };
+      let sessionRow: SessionRow;
+      let sessionPreExisting = false;
+      if (data.id) {
+        const { data: inserted, error: upsertErr } = await supabase
+          .from(WorkoutRepository.SESSIONS)
+          .upsert(
+            { id: data.id, user_id: userId, ...header },
+            { onConflict: 'id', ignoreDuplicates: true },
+          )
+          .select('*');
+        if (upsertErr) throw upsertErr;
+        const first = (inserted as SessionRow[] | null)?.[0];
+        if (first) {
+          sessionRow = first;
+        } else {
+          sessionPreExisting = true;
+          const { data: existing, error: readErr } = await supabase
+            .from(WorkoutRepository.SESSIONS)
+            .update(header)
+            .eq('id', data.id)
+            .select('*')
+            .single();
+          if (readErr) throw readErr;
+          sessionRow = existing as SessionRow;
+        }
+      } else {
+        const { data: inserted, error: sessionErr } = await supabase
+          .from(WorkoutRepository.SESSIONS)
+          .insert({ user_id: userId, ...header })
+          .select('*')
+          .single();
+        if (sessionErr) throw sessionErr;
+        sessionRow = inserted as SessionRow;
+      }
+      const session = toSession(sessionRow);
 
+      // What THIS call landed under the session: when the row was
+      // started on the server (the partner may have typed into it) a
+      // downstream failure removes exactly these, never the session.
+      const insertedLiftIds: string[] = [];
+      const insertedCardioIds: string[] = [];
       try {
         // 2. Per exercise: resolve identity by name (find-or-create),
         //    insert the logged_exercises row, then its sets.
@@ -479,6 +558,7 @@ export class WorkoutRepository
             .single();
           if (exErr) throw exErr;
           const exerciseEntry = toLoggedExercise(exRow as LoggedExerciseRow);
+          insertedLiftIds.push(exerciseEntry.id);
 
           const sets: LoggedSet[] = [];
           if (input.sets.length > 0) {
@@ -537,12 +617,32 @@ export class WorkoutRepository
             throw cardioErr;
           }
           builtCardio.push(toCardio(cardioRow as LoggedCardioRow));
+          insertedCardioIds.push(cardioRow.id);
         }
 
         return ok({ ...session, exercises: builtExercises, cardio: builtCardio });
       } catch (downstream) {
-        // Best-effort cleanup: delete the session, cascade clears the rest.
-        await supabase.from(WorkoutRepository.SESSIONS).delete().eq('id', session.id);
+        // Best-effort cleanup so the DB never lands a half-state. A
+        // session that was started on the server keeps its row (the
+        // partner may have typed into it): only what this call landed
+        // goes; a session this call created is deleted whole (cascade
+        // clears the rest), as before.
+        if (sessionPreExisting) {
+          if (insertedLiftIds.length > 0) {
+            await supabase
+              .from(WorkoutRepository.LOGGED_EXERCISES)
+              .delete()
+              .in('id', insertedLiftIds);
+          }
+          if (insertedCardioIds.length > 0) {
+            await supabase
+              .from(WorkoutRepository.LOGGED_CARDIO)
+              .delete()
+              .in('id', insertedCardioIds);
+          }
+        } else {
+          await supabase.from(WorkoutRepository.SESSIONS).delete().eq('id', session.id);
+        }
         throw downstream;
       }
     } catch (e) {
@@ -596,6 +696,306 @@ export class WorkoutRepository
       return ok(undefined);
     } catch (e) {
       return this.handleError('deleteMany', e);
+    }
+  }
+
+  // ────────────────────────────────────────────────────────────────────
+  // TRAIN TOGETHER (P1, owner decision 2026-12-22) - a session runs on
+  // the server (sessions.ended_at) and the linked partner logs into it.
+  // Every write here goes through RLS: the owner's own policies cover
+  // the owner, the partner policies (migration 20270503000002) admit
+  // the partner only into the partner's RUNNING session. A refused
+  // write comes back as a failure (0 rows or 42501) - never a silent
+  // drop.
+  // ────────────────────────────────────────────────────────────────────
+
+  /** The signed-in lifter's id, or UNAUTHORIZED (the create path's
+   *  check, shared by the training-together writes). */
+  private async signedInUserId(): Promise<RepositoryResult<ID>> {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData.user) {
+      return err('Not authenticated', RepositoryErrorCode.UNAUTHORIZED);
+    }
+    return ok(userData.user.id);
+  }
+
+  /**
+   * Write the session row at Start Workout for the signed-in lifter
+   * (a lifter with a linked partner), with the id the phone generated
+   * so the save upserts into it. Tolerant of a retry after a write
+   * that landed unacknowledged: an existing row is read back, never
+   * duplicated and never rewritten.
+   */
+  async startSession(
+    input: SessionStartInput,
+  ): Promise<RepositoryResult<TrainingSession>> {
+    try {
+      const who = await this.signedInUserId();
+      if (!who.success) return who;
+      const { data: inserted, error: upsertErr } = await supabase
+        .from(WorkoutRepository.SESSIONS)
+        .upsert(
+          {
+            id: input.id,
+            user_id: who.data,
+            started_at: input.startedAt,
+            note: null,
+            split_day: input.splitDay,
+          },
+          { onConflict: 'id', ignoreDuplicates: true },
+        )
+        .select('*');
+      if (upsertErr) throw upsertErr;
+      let row = (inserted as SessionRow[] | null)?.[0] ?? null;
+      if (!row) {
+        const { data: existing, error: readErr } = await supabase
+          .from(WorkoutRepository.SESSIONS)
+          .select('*')
+          .eq('id', input.id)
+          .maybeSingle();
+        if (readErr) throw readErr;
+        row = existing as SessionRow | null;
+      }
+      if (!row) {
+        return err(
+          `Session ${input.id} was not written`,
+          RepositoryErrorCode.UNKNOWN,
+        );
+      }
+      return ok(toSession(row));
+    } catch (e) {
+      return this.handleError('startSession', e);
+    }
+  }
+
+  /**
+   * End the signed-in lifter's session: `ended_at` is written once
+   * (the first end wins; a second end changes nothing) - only the
+   * owner's policy admits it. Null back = already ended.
+   */
+  async endSession(sessionId: string): Promise<RepositoryResult<void>> {
+    try {
+      const { error } = await supabase
+        .from(WorkoutRepository.SESSIONS)
+        .update({ ended_at: new Date().toISOString() })
+        .eq('id', sessionId)
+        .is('ended_at', null)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      return ok(undefined);
+    } catch (e) {
+      return this.handleError('endSession', e);
+    }
+  }
+
+  /**
+   * The latest session of `userId` that is still running (ended_at
+   * null) with its lifts and sets - the shape `findByIdWithDetails`
+   * returns - or null when every session is ended. The partner read
+   * admits the linked partner; the owner policy admits the owner.
+   */
+  async getRunningSession(
+    userId: ID,
+  ): Promise<RepositoryResult<SessionWithDetails | null>> {
+    try {
+      const run = (select: string) =>
+        supabase
+          .from(WorkoutRepository.SESSIONS)
+          .select(select)
+          .eq('user_id', userId)
+          .is('ended_at', null)
+          .order('started_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+      let { data, error } = await run(DETAIL_SELECT_WITH_CARDIO);
+      if (error && isMissingCardioTable(error)) {
+        // The skew window (see findByIdWithDetails).
+        ({ data, error } = await run(DETAIL_SELECT_PLAIN));
+      }
+      if (error) throw error;
+      if (!data) return ok(null);
+      return ok(
+        toSessionWithDetails(
+          data as unknown as SessionRow & {
+            logged_exercises: Array<LoggedExerciseRow & { logged_sets: LoggedSetRow[] }>;
+            logged_cardio?: LoggedCardioRow[] | null;
+          },
+        ),
+      );
+    } catch (e) {
+      return this.handleError('getRunningSession', e);
+    }
+  }
+
+  /** The partner's facts (display name, weight unit) from the
+   *  partner's own users row - `users_partner_read` admits the linked
+   *  partner, `users_owner` the lifter's own. */
+  async getUserFacts(userId: ID): Promise<RepositoryResult<UserFacts>> {
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select('display_name, weight_unit')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        return err('No lifter with that id', RepositoryErrorCode.NOT_FOUND);
+      }
+      const row = data as { display_name: string | null; weight_unit: string | null };
+      return ok({
+        displayName: row.display_name ?? '',
+        weightUnit: row.weight_unit === 'lb' ? 'lb' : 'kg',
+      });
+    } catch (e) {
+      return this.handleError('getUserFacts', e);
+    }
+  }
+
+  /**
+   * Insert lifts (each with its sets) at the end of a session. With
+   * `loggedByPartner` the caller is the linked partner typing into the
+   * partner's running session: every lift row carries `logged_by` =
+   * the caller. Without it the rows are the owner's own (`logged_by`
+   * null). Positions continue after the session's last lift. Returns
+   * the created rows with their ids.
+   */
+  async appendLifts(
+    sessionId: string,
+    lifts: ReadonlyArray<LoggedExerciseInputDTO>,
+    loggedByPartner: boolean,
+  ): Promise<RepositoryResult<LoggedExerciseWithSets[]>> {
+    try {
+      const who = await this.signedInUserId();
+      if (!who.success) return who;
+      const userId = who.data;
+
+      const { data: existing, error: posErr } = await supabase
+        .from(WorkoutRepository.LOGGED_EXERCISES)
+        .select('position')
+        .eq('session_id', sessionId)
+        .order('position');
+      if (posErr) throw posErr;
+      let position = ((existing as Array<{ position: number }> | null) ?? []).length;
+
+      const built: LoggedExerciseWithSets[] = [];
+      for (const input of lifts) {
+        position += 1;
+        const exerciseIdRes = await this.resolveExerciseId(input.exerciseName, userId);
+        if (!exerciseIdRes.success) throw exerciseIdRes.error;
+
+        const { data: exRow, error: exErr } = await supabase
+          .from(WorkoutRepository.LOGGED_EXERCISES)
+          .insert({
+            ...toLoggedExerciseInsert(sessionId, exerciseIdRes.data, { ...input, position }),
+            logged_by: loggedByPartner ? userId : null,
+          })
+          .select('*')
+          .single();
+        if (exErr) throw exErr;
+        const lift = toLoggedExercise(exRow as LoggedExerciseRow);
+
+        const sets: LoggedSet[] = [];
+        if (input.sets.length > 0) {
+          const setRows = input.sets.map((s, i) => ({
+            logged_exercise_id: lift.id,
+            position: i + 1,
+            reps: s.reps,
+            weight: s.weight,
+            note: s.note ?? null,
+          }));
+          const { data: insertedSets, error: setErr } = await supabase
+            .from(WorkoutRepository.LOGGED_SETS)
+            .insert(setRows)
+            .select('*');
+          if (setErr) throw setErr;
+          for (const row of insertedSets as LoggedSetRow[]) sets.push(toSet(row));
+        }
+
+        built.push({
+          ...lift,
+          exerciseName: (await this.getExerciseName(lift.exerciseId)) ?? input.exerciseName,
+          sets,
+        });
+      }
+      return ok(built);
+    } catch (e) {
+      return this.handleError('appendLifts', e);
+    }
+  }
+
+  /**
+   * The lift the CALLER typed into `sessionId` for one movement and
+   * setup (the latest such block), with its sets - or null when the
+   * caller has none there yet. Only rows with `logged_by` = the caller
+   * match, so the owner's own blocks are never the partner's target.
+   */
+  async findPartnerLift(
+    sessionId: string,
+    exerciseName: string,
+    setupLabel: string | null,
+  ): Promise<RepositoryResult<LoggedExerciseWithSets | null>> {
+    try {
+      const who = await this.signedInUserId();
+      if (!who.success) return who;
+      const { data, error } = await supabase
+        .from(WorkoutRepository.LOGGED_EXERCISES)
+        .select('*, exercise:exercises(name), logged_sets(*)')
+        .eq('session_id', sessionId)
+        .eq('logged_by', who.data)
+        .order('position');
+      if (error) throw error;
+      const rows = (data ?? []) as Array<
+        LoggedExerciseRow & { logged_sets: LoggedSetRow[] }
+      >;
+      const targetName = exerciseName.trim().toLowerCase();
+      const targetLabel = normalizeSetupLabel(setupLabel)?.toLowerCase() ?? null;
+      const matches = rows.filter((row) => {
+        const name = (row.exercise?.name ?? '').trim().toLowerCase();
+        const label = normalizeSetupLabel(row.setup_label)?.toLowerCase() ?? null;
+        return name === targetName && label === targetLabel;
+      });
+      const match = matches[matches.length - 1];
+      if (!match) return ok(null);
+      return ok(toLiftWithSets(match));
+    } catch (e) {
+      return this.handleError('findPartnerLift', e);
+    }
+  }
+
+  /**
+   * Write rating / tags / note / basis / unit / each-side on an
+   * existing lift - the rating that follows a set on the partner's
+   * side. Only the keys present are written. A row the policy refuses
+   * (not the owner's, or the partner's session already ended) comes
+   * back as a failure, never a silent drop.
+   */
+  async updateLiftFields(
+    loggedExerciseId: string,
+    fields: LoggedExerciseFields,
+  ): Promise<RepositoryResult<void>> {
+    try {
+      const snake: Record<string, unknown> = {};
+      if (fields.rating !== undefined) snake.rating = fields.rating;
+      if (fields.tags !== undefined) snake.tags = fields.tags;
+      if (fields.note !== undefined) snake.note = fields.note;
+      if (fields.setupLabel !== undefined) {
+        snake.setup_label = normalizeSetupLabel(fields.setupLabel);
+      }
+      if (fields.loadBasis !== undefined) snake.load_basis = toLoadBasis(fields.loadBasis);
+      if (fields.loadUnit !== undefined) snake.load_unit = toLoadUnit(fields.loadUnit);
+      if (fields.eachSide !== undefined) snake.each_side = fields.eachSide;
+      if (Object.keys(snake).length === 0) return ok(undefined);
+      const { error } = await supabase
+        .from(WorkoutRepository.LOGGED_EXERCISES)
+        .update(snake)
+        .eq('id', loggedExerciseId)
+        .select('id')
+        .single();
+      if (error) throw error;
+      return ok(undefined);
+    } catch (e) {
+      return this.handleError('updateLiftFields', e);
     }
   }
 
@@ -1709,6 +2109,23 @@ export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
     eachSide: toEachSide(row.each_side),
     note: row.note,
     rating: (row.rating as LoggedExercise['rating']) ?? null,
+    // TRAIN TOGETHER (P1): who typed the row (null = the owner).
+    loggedBy: row.logged_by ?? null,
+  };
+}
+
+/** One lift row with its sets expanded (the shape both the session
+ *  detail and `findPartnerLift` return). */
+function toLiftWithSets(
+  row: LoggedExerciseRow & { logged_sets: LoggedSetRow[] },
+): LoggedExerciseWithSets {
+  return {
+    ...toLoggedExercise(row),
+    exerciseName: row.exercise?.name ?? '',
+    sets: (row.logged_sets ?? [])
+      .slice()
+      .sort((a, b) => a.position - b.position)
+      .map(toSet),
   };
 }
 
@@ -1781,18 +2198,8 @@ function toSessionWithDetails(row: SessionRow & {
     exercises: (row.logged_exercises ?? [])
       .slice()
       .sort((a, b) => a.position - b.position)
-      .map((e) => ({
-        ...toLoggedExercise(e),
-        exerciseName: e.exercise?.name ?? '',
-        sets: (e.logged_sets ?? [])
-          .slice()
-          .sort((a, b) => a.position - b.position)
-          .map(toSet),
-      })),
+      .map(toLiftWithSets),
   };
-
-
-
 }
 
 // Singleton — the daily-driver access path.

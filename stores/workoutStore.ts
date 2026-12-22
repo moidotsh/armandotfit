@@ -48,9 +48,12 @@ import type {
   WeightUnit,
 } from '../shared/types';
 import type { ProgramEdition, ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
-import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
+import { RepositoryErrorCode, type LoadBasisChangeMode } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
+import { WorkoutService, sessionSaveQueue } from '../services';
+import { useAuthStore } from './authStore';
+import { useNetworkStore } from './networkStore';
 import {
   defaultLoadBasis,
   deriveSetupList,
@@ -158,6 +161,27 @@ export interface DraftSession {
   exercises: DraftExercise[];
   /** Cardio stations in this session (duration-first work — pass C1). */
   cardio: DraftCardioStation[];
+  /**
+   * TRAIN TOGETHER (P1, owner decision 2026-12-22): the server row's
+   * id once the session was started ON THE SERVER - which happens at
+   * Start Workout for a lifter with a linked partner, so the partner
+   * can log into it while it runs. The save upserts into that row and
+   * the reset ends it. Null = today's path (no row until the save):
+   * a lifter without a partner, a guest, a start the server refused.
+   * Optional only so fixtures built before it stay valid; the store
+   * always writes it.
+   */
+  serverSessionId?: string | null;
+}
+
+/** True when the draft holds no logged work (no set, no cardio
+ *  sitting): the reset of such a draft is a DISCARD, never a finish
+ *  (the save refuses an empty session). */
+function draftIsEmpty(draft: DraftSession): boolean {
+  return (
+    !draft.exercises.some((e) => e.sets.length > 0) &&
+    !draft.cardio.some((c) => c.rows.length > 0)
+  );
 }
 
 /** One committed cardio sitting (armed expression → row at LOG). */
@@ -371,6 +395,24 @@ interface WorkoutState {
     sessions?: ReadonlyArray<PlanSession>;
   }) => LogSessionDTO | null;
   resetSession: () => void;
+  /**
+   * TRAIN TOGETHER (P1): write the running draft's session row on the
+   * server - for a lifter with a linked partner only. Resolves the
+   * partner link (online: fresh; offline: the last read for this
+   * lifter), and without one does nothing at all: no row until the
+   * save, as today. Offline, the start is queued like a save and
+   * retried with it; a refusal from the server clears the id again so
+   * the session saves as today.
+   */
+  openSessionOnServer: () => Promise<void>;
+  /**
+   * TRAIN TOGETHER (P1): the phone is done with a session that has a
+   * server row. A finished session is ended (after the save landed, or
+   * queued behind it); a discarded empty one is removed when nothing
+   * was typed into it, else ended - the server never keeps a running
+   * session the phone has dropped. A failure offline is queued.
+   */
+  closeServerSession: (draft: DraftSession) => Promise<void>;
 }
 
 const newLocalId = (): string =>
@@ -445,6 +487,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           notes: null,
           exercises: [],
           cardio: [],
+          serverSessionId: null,
         };
         set({
           draft,
@@ -453,6 +496,10 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: null,
           sessionError: null,
         });
+        // TRAIN TOGETHER (P1): a lifter with a linked partner opens
+        // the session on the server at once. Fire and forget - the
+        // Floor never waits on it.
+        void get().openSessionOnServer();
       },
 
       continueSession: ({ program, day, sessionMode, exercises, cardio }) => {
@@ -504,6 +551,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             },
             rows: [],
           })),
+          serverSessionId: null,
         };
         set({
           draft,
@@ -512,6 +560,9 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: draft.exercises[0]?.localId ?? null,
           sessionError: null,
         });
+        // TRAIN TOGETHER (P1): a continuation is a new session on the
+        // server too, for a lifter with a linked partner.
+        void get().openSessionOnServer();
       },
 
       addExerciseToDraft: (exercise, sessions) => {
@@ -1147,6 +1198,10 @@ export const useWorkoutStore = create<WorkoutState>()(
           })),
         );
         return {
+          // TRAIN TOGETHER (P1): a session started on the server saves
+          // INTO its row (the repository upserts on the id); without
+          // one the payload is exactly today's.
+          ...(draft.serverSessionId ? { id: draft.serverSessionId } : {}),
           startedAt: draft.date,
           splitDay: draft.day,
           note: draft.notes,
@@ -1155,7 +1210,12 @@ export const useWorkoutStore = create<WorkoutState>()(
         };
       },
 
-      resetSession: () =>
+      resetSession: () => {
+        // TRAIN TOGETHER (P1): the reset is the one place the phone
+        // lets a session go - after the save landed, after it was
+        // queued, or on a discard - so the server row is closed here.
+        const draft = get().draft;
+        if (draft?.serverSessionId) void get().closeServerSession(draft);
         set({
           draft: null,
           sessionStartedAt: null,
@@ -1163,7 +1223,55 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: null,
           sessionError: null,
           isSaving: false,
-        }),
+        });
+      },
+
+      openSessionOnServer: async () => {
+        const draft = get().draft;
+        if (!draft || draft.serverSessionId) return;
+        const online = useNetworkStore.getState().isOnline;
+        const userId = useAuthStore.getState().userId;
+        const partnerId = await WorkoutService.resolveTrainingPartner({ online, userId });
+        // Without a linked partner nothing changes: no row until the save.
+        if (!partnerId) return;
+        // The draft may have moved on while the link was read (reset,
+        // or another session started): only the same session opens.
+        const live = get().draft;
+        if (!live || live.date !== draft.date || live.serverSessionId) return;
+        const input = { id: newLocalId(), startedAt: live.date, splitDay: live.day };
+        set({ draft: { ...live, serverSessionId: input.id } });
+        const res = await WorkoutService.startSession(input);
+        if (res.success) return;
+        if (online && res.error.code !== RepositoryErrorCode.NETWORK_ERROR) {
+          // The server refused the start (a migration not applied
+          // yet, a refused policy): the session saves as today, and
+          // nothing is queued that would hold the save queue back.
+          const current = get().draft;
+          if (current?.serverSessionId === input.id) {
+            set({ draft: { ...current, serverSessionId: null } });
+          }
+          return;
+        }
+        sessionSaveQueue.enqueueSessionStart(input);
+      },
+
+      closeServerSession: async (draft) => {
+        const sessionId = draft.serverSessionId;
+        if (!sessionId) return;
+        const online = useNetworkStore.getState().isOnline;
+        const discarded = draftIsEmpty(draft);
+        if (discarded && sessionSaveQueue.hasSessionStart(sessionId)) {
+          // Discarded before the start reached the server: nothing
+          // was written, so the queued start simply goes.
+          sessionSaveQueue.removeSessionStart(sessionId);
+          return;
+        }
+        const res = await WorkoutService.closeSession(sessionId, { discarded });
+        if (res.success) return;
+        if (online && res.error.code !== RepositoryErrorCode.NETWORK_ERROR) return;
+        // Offline: the end waits behind the queued save, in order.
+        sessionSaveQueue.enqueueSessionEnd(sessionId);
+      },
     }),
     {
       name: 'armandotfit:session-draft',
@@ -1178,7 +1286,10 @@ export const useWorkoutStore = create<WorkoutState>()(
       // v5: DraftExercise gains eachSide (run 20a: a rep on each side);
       // every older exercise loads null - not chosen, so the station
       // resolves the setup's stored fact, else the lift's default.
-      version: 5,
+      // v6: DraftSession gains serverSessionId (train together, P1: the
+      // server row of a session started on the server); every older
+      // draft loads null - no row until the save, as before.
+      version: 6,
       migrate: (persisted, fromVersion) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const state = persisted as Record<string, unknown>;
@@ -1260,6 +1371,11 @@ export const useWorkoutStore = create<WorkoutState>()(
               return { ...ex, eachSide: null };
             }),
           };
+        }
+
+        if (fromVersion < 6) {
+          // Only the new field is added; nothing else of the draft moves.
+          draft = { ...draft, serverSessionId: null };
         }
 
         return {

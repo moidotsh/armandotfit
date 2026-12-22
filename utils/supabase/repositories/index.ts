@@ -43,6 +43,9 @@ export {
   type RelabelCounts,
   type TrackedRelabelResult,
   type RelabelLabelResolver,
+  type SessionStartInput,
+  type UserFacts,
+  type LoggedExerciseFields,
 } from './WorkoutRepository';
 export {
   userProfileRepository,

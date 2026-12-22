@@ -11,6 +11,14 @@
 // persists to storage) — a mid-flight network death at FINISH retries
 // on the next flush; a permanently-failing item (e.g. expired auth)
 // stops the flush and waits for the condition to clear.
+//
+// TRAIN TOGETHER (P1, owner decision 2026-12-22): the same queue, in
+// the same order, carries a session's start (written at Start Workout
+// for a lifter with a linked partner), its end (written when that
+// lifter finishes or discards) and a set the partner typed into the
+// partner's running session. Order is the guarantee: a start lands
+// before its save, an end after it, a partner's sets in the order she
+// typed them.
 
 import { BaseQueueService } from './base';
 import {
@@ -21,17 +29,63 @@ import {
   type QueuedEntryPlace,
   type QueuedLoadBasisEntrySnapshot,
 } from './setupContinuity';
-import { WorkoutService } from './workoutService';
+import { WorkoutService, type PartnerSetLogArgs } from './workoutService';
 import { logger, type LogContext } from '../utils/logger';
 import type { LogSessionDTO } from '../shared/types';
-import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
+import type {
+  LoadBasisChangeMode,
+  RepositoryResult,
+  SessionStartInput,
+} from '../utils/supabase/repositories';
 
 /** One completed session waiting for the network. */
 export interface PendingSessionSave {
+  kind: 'save';
   /** Stable per session — the dto's startedAt. Dedup key. */
   id: string;
   dto: LogSessionDTO;
   queuedAt: string;
+}
+
+/** TRAIN TOGETHER (P1): a session row to write at Start Workout. */
+export interface PendingSessionStart {
+  kind: 'start';
+  /** `start:<session id>` - one entry per session. */
+  id: string;
+  input: SessionStartInput;
+  queuedAt: string;
+}
+
+/** TRAIN TOGETHER (P1): the session's end to write. */
+export interface PendingSessionEnd {
+  kind: 'end';
+  /** `end:<session id>` - one entry per session. */
+  id: string;
+  sessionId: string;
+  queuedAt: string;
+}
+
+/** TRAIN TOGETHER (P1): a set the partner typed, to log in order. */
+export interface PendingPartnerSet {
+  kind: 'partner-set';
+  id: string;
+  args: PartnerSetLogArgs;
+  queuedAt: string;
+}
+
+export type PendingSessionItem =
+  | PendingSessionSave
+  | PendingSessionStart
+  | PendingSessionEnd
+  | PendingPartnerSet;
+
+const startKey = (sessionId: string): string => `start:${sessionId}`;
+const endKey = (sessionId: string): string => `end:${sessionId}`;
+
+/** A blob saved before the entry kinds existed is a session save. */
+function normalizeItem(item: PendingSessionItem): PendingSessionItem {
+  if ((item as { kind?: string }).kind) return item;
+  return { ...item, kind: 'save' } as PendingSessionSave;
 }
 
 export interface FlushResult {
@@ -43,11 +97,25 @@ export interface FlushResult {
   stoppedOnError: boolean;
 }
 
-class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
+class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
   protected storageKey = 'armandotfit:session-save-queue';
   protected logContext: LogContext = 'offlineQueue';
 
   private flushing = false;
+
+  /** Every pending entry, oldest first, each carrying its kind (a
+   *  blob saved before the kinds existed reads as a session save). */
+  getAll(): PendingSessionItem[] {
+    return super.getAll().map(normalizeItem);
+  }
+
+  /** Only the completed sessions waiting here (the setup-continuity
+   *  rewrites read and move these), oldest first. */
+  saves(): PendingSessionSave[] {
+    return this.getAll().filter(
+      (item): item is PendingSessionSave => item.kind === 'save',
+    );
+  }
 
   /**
    * Enqueue a completed session. Returns false (and changes nothing)
@@ -57,6 +125,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
     const id = dto.startedAt;
     if (this.hasItem(id)) return false;
     this.addToQueue({
+      kind: 'save',
       id,
       dto,
       queuedAt: new Date().toISOString(),
@@ -66,6 +135,57 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
       `Queued session save ${id} (${this.count()} pending)`,
     );
     return true;
+  }
+
+  /**
+   * TRAIN TOGETHER (P1): queue a session's start. Returns false (and
+   * changes nothing) when that session's start is already queued.
+   */
+  enqueueSessionStart(input: SessionStartInput): boolean {
+    const id = startKey(input.id);
+    if (this.hasItem(id)) return false;
+    this.addToQueue({ kind: 'start', id, input, queuedAt: new Date().toISOString() });
+    logger.info(this.logContext, `Queued session start ${input.id}`);
+    return true;
+  }
+
+  /** True when that session's start is still waiting here. */
+  hasSessionStart(sessionId: string): boolean {
+    return this.hasItem(startKey(sessionId));
+  }
+
+  /**
+   * Drop a queued start (a session discarded before its start
+   * reached the server - nothing was written, nothing needs undoing).
+   * Returns true when an entry was removed.
+   */
+  removeSessionStart(sessionId: string): boolean {
+    return this.removeFromQueue(startKey(sessionId));
+  }
+
+  /**
+   * TRAIN TOGETHER (P1): queue a session's end. Returns false (and
+   * changes nothing) when that session's end is already queued.
+   */
+  enqueueSessionEnd(sessionId: string): boolean {
+    const id = endKey(sessionId);
+    if (this.hasItem(id)) return false;
+    this.addToQueue({ kind: 'end', id, sessionId, queuedAt: new Date().toISOString() });
+    logger.info(this.logContext, `Queued session end ${sessionId}`);
+    return true;
+  }
+
+  /** TRAIN TOGETHER (P1): queue one set the partner typed - every set
+   *  is its own write, retried in the order she typed them. */
+  enqueuePartnerSet(args: PartnerSetLogArgs): void {
+    const queuedAt = new Date().toISOString();
+    this.addToQueue({
+      kind: 'partner-set',
+      id: `partner-set:${queuedAt}:${Math.random().toString(36).slice(2, 10)}`,
+      args,
+      queuedAt,
+    });
+    logger.info(this.logContext, `Queued a partner set for session ${args.sessionId}`);
   }
 
   /** Pending save count (reactive readers subscribe via onChange). */
@@ -87,7 +207,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
   ): QueuedEntryPlace[] {
     const moved: QueuedEntryPlace[] = [];
     let changed = false;
-    for (const item of this.getAll()) {
+    for (const item of this.saves()) {
       const { dto: next, movedPositions } = relabelQueuedSessionWithPositions(
         item.dto,
         exerciseName,
@@ -127,7 +247,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
     }
     const restored: QueuedEntryPlace[] = [];
     let changed = false;
-    for (const item of this.getAll()) {
+    for (const item of this.saves()) {
       const positions = byPayload.get(item.id);
       if (!positions) continue;
       const { dto: next, restoredPositions } = restoreQueuedSessionPositions(
@@ -165,7 +285,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
   ): QueuedLoadBasisEntrySnapshot[] {
     const moved: QueuedLoadBasisEntrySnapshot[] = [];
     let changed = false;
-    for (const item of this.getAll()) {
+    for (const item of this.saves()) {
       const { dto: next, snapshot } = rebaseQueuedSessionLoadBasis(
         item.dto,
         exerciseName,
@@ -203,7 +323,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
     }
     const restored: QueuedLoadBasisEntrySnapshot[] = [];
     let changed = false;
-    for (const item of this.getAll()) {
+    for (const item of this.saves()) {
       const entries = byPayload.get(item.id);
       if (!entries) continue;
       const next = restoreQueuedSessionLoadBasis(item.dto, entries);
@@ -236,7 +356,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
       for (;;) {
         const next = this.getAll()[0];
         if (!next) return { synced, remaining: 0, stoppedOnError: false };
-        const res = await WorkoutService.logSession(next.dto);
+        const res = await landEntry(next);
         if (!res.success) {
           logger.warn(
             this.logContext,
@@ -249,12 +369,41 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionSave> {
           };
         }
         this.removeFromQueue(next.id);
-        synced += 1;
-        logger.info(this.logContext, `Synced queued session ${next.id}`);
+        // The count the sync toast reads: sessions saved. A start, an
+        // end or a partner's set lands silently.
+        if (next.kind === 'save') {
+          synced += 1;
+          logger.info(this.logContext, `Synced queued session ${next.id}`);
+        }
       }
     } finally {
       this.flushing = false;
     }
+  }
+}
+
+/** Land one queued entry through the service, in the queue's order. */
+async function landEntry(
+  item: PendingSessionItem,
+): Promise<RepositoryResult<unknown>> {
+  switch (item.kind) {
+    case 'start':
+      return WorkoutService.startSession(item.input);
+    case 'end':
+      return WorkoutService.endSession(item.sessionId);
+    case 'partner-set': {
+      const a = item.args;
+      return WorkoutService.logSetForPartner(
+        a.sessionId,
+        a.exercise,
+        a.setup,
+        a.set,
+        a.rating ?? null,
+        { queueOnFailure: false },
+      );
+    }
+    default:
+      return WorkoutService.logSession(item.dto);
   }
 }
 

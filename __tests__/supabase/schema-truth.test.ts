@@ -90,8 +90,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 3]).toBe('20270502000000_setup_model.sql');
-    expect(files[files.length - 2]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 4]).toBe('20270502000000_setup_model.sql');
+    expect(files[files.length - 3]).toBe('20270503000000_equipment_unit.sql');
 
     const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
     // The header carries the owner's sanction and the three refusals.
@@ -118,12 +118,12 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     expect(sql.match(/add column if not exists/gi)).toHaveLength(1);
   });
 
-  it('each_side migration sorts last, after equipment_unit, and holds exactly one nullable add-column (20a-each-side-data)', () => {
+  it('each_side migration sorts after equipment_unit, and holds exactly one nullable add-column (20a-each-side-data)', () => {
     const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 1]).toBe('20270503000001_each_side.sql');
+    expect(files[files.length - 2]).toBe('20270503000001_each_side.sql');
 
     const sql = read('supabase/migrations/20270503000001_each_side.sql');
     // The header carries the owner's sanction and his example, and the refusals.
@@ -150,6 +150,74 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     ]);
     expect(sql.match(/alter table/gi)).toHaveLength(1);
     expect(sql.match(/add column if not exists/gi)).toHaveLength(1);
+  });
+
+  it('training_together migration sorts last, after each_side: two add-columns, seven named policies, no grant, no CHECK, no backfill (P1-training-together-data)', () => {
+    const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files[files.length - 3]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 1]).toBe('20270503000002_training_together.sql');
+
+    const sql = read('supabase/migrations/20270503000002_training_together.sql');
+    // The header carries the owner's sanction (his words) and the refusals.
+    expect(sql).toContain('2026-12-22');
+    expect(sql).toContain('log each others numbers');
+    expect(sql).toContain('No grants change');
+    expect(sql).toContain('No CHECK constraint');
+    expect(sql).toContain('no backfill');
+    expect(sql).toContain('Reversing');
+    expect(sql).not.toMatch(/grant\s/i);
+
+    // Strip comment lines; only the two add-columns and the seven
+    // create-policy statements remain.
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim().replace(/\s+/g, ' '))
+      .filter((s) => s.length > 0);
+
+    expect(statements).toHaveLength(9);
+    // No CHECK constraint: the RLS `with check (` of a policy is not one.
+    expect(statements.join(' ')).not.toMatch(/\bconstraint\b/i);
+    expect(statements[0]).toBe(
+      'alter table public.sessions add column if not exists ended_at timestamptz',
+    );
+    expect(statements[1]).toBe(
+      'alter table public.logged_exercises add column if not exists logged_by uuid references public.users(id) on delete set null',
+    );
+    expect(sql.match(/alter table/gi)).toHaveLength(2);
+    expect(sql.match(/add column if not exists/gi)).toHaveLength(2);
+
+    const policies = statements.slice(2);
+    expect(
+      policies.map((p) => p.match(/^create policy (\w+) on public\.(\w+)/)!.slice(1)),
+    ).toEqual([
+      ['logged_exercises_partner_insert', 'logged_exercises'],
+      ['logged_exercises_partner_update', 'logged_exercises'],
+      ['logged_exercises_partner_delete', 'logged_exercises'],
+      ['logged_sets_partner_insert', 'logged_sets'],
+      ['logged_sets_partner_update', 'logged_sets'],
+      ['logged_sets_partner_delete', 'logged_sets'],
+      ['users_partner_read', 'users'],
+    ]);
+    // The partner law: every write policy is bound to the partner's
+    // RUNNING session (ended_at is null) through the caller's own
+    // training_partners row; nothing new touches sessions.
+    for (const policy of policies.slice(0, 6)) {
+      expect(policy).toContain('s.ended_at is null');
+      expect(policy).toContain('tp.user_id = auth.uid()');
+      expect(policy).toContain('tp.partner_id = s.user_id');
+      expect(policy).toContain(' to authenticated ');
+    }
+    expect(policies[0]).toContain('logged_by = auth.uid()');
+    expect(policies[2]).toContain('logged_by = auth.uid()');
+    expect(policies[5]).toContain('le.logged_by = auth.uid()');
+    expect(policies[6]).toContain('tp.user_id = auth.uid() and tp.partner_id = users.id');
+    expect(sql).not.toMatch(/create policy \w+_partner_\w+ on public\.sessions/i);
   });
 
   it('verify-live-schema.ts pins rating, setup_label, and load_basis on logged_exercises (D11)', () => {

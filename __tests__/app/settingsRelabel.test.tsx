@@ -321,8 +321,8 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     expect(useProgramOverrideStore.getState().overrides[latPulldownOneADaySlot].setupLabel).toBe('dual pulley');
     expect(useProgramOverrideStore.getState().overrides[otherLiftSlot].setupLabel).toBe('station 2');
     expect(useProgramOverrideStore.getState().overrides[unknownSlot].setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('dual pulley');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
 
     // Inline result line shows exact count (no quotes, tinted name spans) + UNDO button.
     const noteText = container.querySelector('[testid="settings-setups-note-text"]');
@@ -351,8 +351,8 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     expect(useProgramOverrideStore.getState().overrides[latPulldownOneADaySlot].setupLabel).toBe('dual pulley');
     expect(useProgramOverrideStore.getState().overrides[otherLiftSlot].setupLabel).toBe('station 2');
     expect(useProgramOverrideStore.getState().overrides[unknownSlot].setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[1].setupLabel).toBe('dual pulley');
     expect(container.querySelector('[testid="settings-setups-note"]')?.textContent).toBe(
       'Undid change (2 lifts restored).',
     );
@@ -450,7 +450,7 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
 
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('far column');
     expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('far column');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('far column');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBe('far column');
 
     await act(async () => {
       fireEvent.click(container.querySelector('[testid="settings-setups-note-undo"]')!);
@@ -459,7 +459,7 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     expect(restoreSpy).toHaveBeenCalledWith(movedRows);
     expect(useWorkoutStore.getState().draft?.exercises[0].setupLabel).toBe('station 2');
     expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].setupLabel).toBe('station 2');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].setupLabel).toBe('station 2');
   });
 
   it('a queued save that flushed before UNDO is skipped without error on Settings', async () => {
@@ -527,7 +527,7 @@ describe('SettingsScreen setup relabel continuity (D9, D10, guest gate)', () => 
     });
 
     expect(useProgramOverrideStore.getState().overrides[latPulldownSlot].setupLabel).toBe('station 2');
-    expect(sessionSaveQueue.getAll()).toEqual([]);
+    expect(sessionSaveQueue.saves()).toEqual([]);
     expect(container.querySelector('[testid="settings-setups-note"]')?.textContent).toBe(
       'Undid change (1 lift restored).',
     );
@@ -749,7 +749,7 @@ describe('d22 — Settings: the LOAD BASIS section writes, mirrors the holders, 
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.workouts.all });
     expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('total');
     expect(useWorkoutStore.getState().draft?.exercises[0].sets[0].weight).toBe(fromDisplayWeight(60, 'lb'));
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('total');
     await waitFor(() => {
       expect(container.querySelector('[testid="settings-setup-sheet-basis-result-text"]')?.textContent).toBe(
         'Read 1 set as totals. 60 lb is now 60 lb total.',
@@ -765,7 +765,7 @@ describe('d22 — Settings: the LOAD BASIS section writes, mirrors the holders, 
       changedSets: [],
     });
     expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('per-side');
-    expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('per-side');
+    expect(sessionSaveQueue.saves()[0].dto.exercises[0].loadBasis).toBe('per-side');
     expect(container.querySelector('[testid="settings-setup-sheet-basis-result-text"]')?.textContent).toBe('Restored.');
   });
 });

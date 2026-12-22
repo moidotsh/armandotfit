@@ -59,6 +59,12 @@ export interface LoggedExercise {
    *  progression engine's ladder replay; null = unrated (pre-engine
    *  history, or the lifter skipped the prompt). */
   rating: EffortRating | null;
+  /** TRAIN TOGETHER (P1): who typed the row - the linked partner's
+   *  id when the partner logged it into the owner's running session,
+   *  null for the owner's own rows and every row saved before the
+   *  column. Optional only so fixtures built before it stay valid;
+   *  the repository always fills it. */
+  loggedBy?: ID | null;
 }
 
 /** How a logged set's weight is entered: combined total load or per-side
@@ -162,6 +168,11 @@ export interface CardioInputDTO {
 
 /** Composite payload for logging a complete session. */
 export interface LogSessionDTO {
+  /** TRAIN TOGETHER (P1): the server row's id when the session was
+   *  started on the server (a lifter with a linked partner) - the save
+   *  upserts into that row and ignores the duplicate. Absent on the
+   *  plain path: the database generates the id, as before. */
+  id?: ID;
   startedAt: string;
   splitDay?: number | null;
   note?: string | null;
