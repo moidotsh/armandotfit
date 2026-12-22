@@ -668,6 +668,11 @@ export function TheLogger({
             { id: 'partner' as const, label: who.partner },
           ]).map((cell, idx) => {
             const selected = who.selected === cell.id;
+            // TRAIN TOGETHER (P4) - the selected state for assistive tech
+            // on the cell itself: a radio is `checked`, never `selected`
+            // (accessibilityState is the native read; RN-web 0.21 renders
+            // nothing for it, so the hyphenated aria prop carries the
+            // state to the DOM as aria-checked on both cells).
             return (
               <Pressable
                 key={cell.id}
@@ -677,7 +682,8 @@ export function TheLogger({
                   who.onSelect(cell.id);
                 }}
                 accessibilityRole="radio"
-                accessibilityState={{ selected }}
+                accessibilityState={{ checked: selected }}
+                aria-checked={selected}
                 accessibilityLabel={`${cell.label}${selected ? ', selected' : ''}`}
                 style={({ pressed }) => [
                   styles.whoCell,

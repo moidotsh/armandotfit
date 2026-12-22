@@ -26,6 +26,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as RN from 'react-native';
 import { ThemeProvider, ToastProvider } from '../../context';
 import { Floor } from '../../components/composed';
+import { loggerDockHeight } from '../../components/composed/TheLogger';
 import { WorkoutService, sessionSaveQueue, COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
 import { ok } from '../../utils/supabase/repositories';
 import * as utils from '../../utils';
@@ -226,8 +227,12 @@ async function waitSwitch(container: HTMLElement) {
 
 function selectedWho(container: HTMLElement): string | null {
   const cells = Array.from(container.querySelectorAll('[testid^="logger-who-"]'));
+  // P4: the cell itself says so - aria-checked on the DOM element that
+  // carries the testID (the native read beside it, checked:true).
   const selected = cells.find(
-    (cell) => (cell.getAttribute('accessibilitystate') ?? '').includes('selected:true'),
+    (cell) =>
+      cell.getAttribute('aria-checked') === 'true' &&
+      (cell.getAttribute('accessibilitystate') ?? '').includes('checked:true'),
   );
   return selected?.getAttribute('testid') ?? null;
 }
@@ -452,22 +457,34 @@ describe('Floor - train together (P2): the switch', () => {
     );
   });
 
-  it('6. the flip: after a set on You with a set due for her the switch selects her; after hers, back to You; a manual flip stands', async () => {
+  it('6. the flip waits for the rating: after a set on You the dock stays on You while the row is open; the verdict flips it to her; after her set, back to You; a manual flip stands', async () => {
     const logSpy = vi
       .spyOn(WorkoutService, 'logSetForPartner')
       .mockResolvedValue(ok({ loggedExerciseId: 'le-tina-1', queued: false }));
+    let herSets = 1;
     spyOnPartner({});
+    vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () =>
+      ok(makePartnerSession(herSets)),
+    );
     seedDraft([makeExercise()], PARTNER_SESSION);
     const { container } = renderFloor(makeQueryClient('lb'));
     await waitSwitch(container);
 
-    // A set on You (she has 1 of 3 due): the dock flips to her.
+    // A set on You (she has 1 of 3 due): the row opens, the dock STAYS on
+    // You - the rating is the one thing on screen (P4).
     fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
-    await waitFor(() => expect(selectedWho(container)).toBe('logger-who-partner'));
     expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(1);
+    expect(container.querySelector('[testid="stage-rating-ex-1"]')).not.toBeNull();
+    expect(selectedWho(container)).toBe('logger-who-you');
     expect(logSpy).not.toHaveBeenCalled();
 
-    // Her set (You has 1 of 3 due): back to You.
+    // The verdict closes the row: the held flip fires.
+    fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
+    expect(selectedWho(container)).toBe('logger-who-partner');
+
+    // Her set (her second of three, no ask moment: it flips as before; You
+    // has 1 of 3 due): back to You.
+    herSets = 2;
     fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
     await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(selectedWho(container)).toBe('logger-who-you'));
@@ -514,5 +531,239 @@ describe('Floor - train together (P2): the switch', () => {
     expect(flushSpy).toHaveBeenCalled();
     // The dock is the signed-in lifter's own again.
     expect(container.querySelector('[testid="armed-set-step-hint"]')?.textContent).toBe('Step 5 lb');
+  });
+});
+
+// ── TRAIN TOGETHER (P4): the polish ──────────────────────────────────────
+// The rating row is never covered, the flip waits for the rating, her
+// figures show on arrival, the selected cell says so, and a lifter
+// without a partner sees nothing change.
+describe('Floor - train together (P4): the rating row, the flip that waits, her figures on arrival', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 390,
+      height: 844,
+      scale: 2,
+      fontScale: 1,
+    });
+  });
+
+  function propsOf(el: Element): Record<string, unknown> {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+    if (!key) throw new Error('no react props on element');
+    return (el as unknown as Record<string, Record<string, unknown>>)[key];
+  }
+
+  /** Window geometry: the scroller shows 100-400; the dock starts at
+   *  `dockTop` (400 without the switch, 352 with its 48px row). The row
+   *  sits at 380-460: under the dock's top edge by the hidden amount. The
+   *  measurements answer by frame (the dock zone holds the logger, the
+   *  row's frame holds the verdict), so they arm before the row exists. */
+  function armGeometry(container: HTMLElement, dockTop: number, row = { y: 380, h: 80 }) {
+    const scroller = container.querySelector('[testid="floor-scroll"]')!;
+    const scrollTo = vi.fn();
+    (scroller as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    act(() => {
+      (propsOf(scroller).onLayout as (e: unknown) => void)({
+        nativeEvent: { layout: { height: 300 } },
+      });
+    });
+    type Cb = (x: number, y: number, w: number, h: number) => void;
+    const proto = Object.getPrototypeOf(scroller) as object;
+    Object.defineProperty(proto, 'measureInWindow', {
+      configurable: true,
+      value(this: Element, cb: Cb) {
+        if (this.querySelector('[testid="armed-set"]')) return cb(0, dockTop, 390, 425);
+        if (this.querySelector('[testid^="stage-rating-"]')) return cb(0, row.y, 350, row.h);
+        return cb(0, 0, 0, 0);
+      },
+    });
+    return { scrollTo, scroller };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+    delete (HTMLDivElement.prototype as unknown as Record<string, unknown>).measureInWindow;
+  });
+
+  /** Her running session with no row for the lift yet (nothing logged
+   *  today); her history still holds the lift. */
+  function emptyPartnerSession(): SessionWithDetails {
+    return { ...makePartnerSession(0), exercises: [] };
+  }
+
+  it('P4-1. the dock with the switch counts the switch row, the rating row precedes the rest band in tree order, and the ask brings her row above the dock by exactly the hidden amount', async () => {
+    const SWITCH = loggerDockHeight(844, 'total', false, false, false, 1, true).dock - loggerDockHeight(844, 'total').dock;
+    expect(SWITCH).toBe(48);
+    expect(loggerDockHeight(667, 'total', false, false, false, 1, true).dock - loggerDockHeight(667, 'total').dock).toBe(48);
+
+    let herSets = 0;
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner').mockImplementation(async () => {
+      herSets += 1;
+      return ok({ loggedExerciseId: 'le-tina-1', queued: false });
+    });
+    spyOnPartner({ running: emptyPartnerSession() });
+    vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () =>
+      ok({ ...emptyPartnerSession(), exercises: makePartnerSession(herSets).exercises }),
+    );
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    // Her side by hand; her row is closed (no set today), nothing moves.
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    const { scrollTo, scroller } = armGeometry(container, 400 - SWITCH);
+    expect(container.querySelector('[testid="stage-rating-ex-1"]')).toBeNull();
+
+    // Her set: the row opens under the rest band's dock - the ask brings
+    // it above the dock: 60 without the switch, 108 with it.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+    const row = container.querySelector('[testid="stage-rating-ex-1"]')!;
+    expect(row).not.toBeNull();
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+    expect(scrollTo).toHaveBeenCalledWith({ y: 380 + 80 - (400 - SWITCH), animated: false });
+    // Tree order the layout uses: the row (in the scroller, above) comes
+    // before the rest band (in the dock, below); the row's frame is the
+    // scroller's child, never the dock's, so the band cannot paint on it.
+    const band = container.querySelector('[testid="armed-set-rest"]')!;
+    expect(band).not.toBeNull();
+    expect(row.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scroller.contains(row)).toBe(true);
+    expect(scroller.contains(band)).toBe(false);
+    expect(container.querySelector('[testid="armed-set"]')!.contains(row)).toBe(false);
+    expect(row.querySelector('[testid="stage-rating-light"]')).not.toBeNull();
+    // Rated: the row closes, nothing scrolls again.
+    fireEvent.click(container.querySelector('[testid="stage-rating-light"]')!);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('P4-2. the same from her side: after her set the dock stays on her while her row is open; her verdict flips it to You', async () => {
+    let herSets = 0;
+    let herRating: 'heavy' | null = null;
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner').mockImplementation(async () => {
+      herSets += 1;
+      return ok({ loggedExerciseId: 'le-tina-1', queued: false });
+    });
+    vi.spyOn(WorkoutService, 'updateLiftFields').mockImplementation(async () => {
+      herRating = 'heavy';
+      return ok(undefined);
+    });
+    spyOnPartner({ running: emptyPartnerSession() });
+    vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () => {
+      const session = makePartnerSession(herSets);
+      return ok({
+        ...emptyPartnerSession(),
+        exercises: session.exercises.map((lift) => ({ ...lift, rating: herRating })),
+      });
+    });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    // My set opens my row (the dock waits on You); my verdict is the
+    // automatic flip to her - no hand flip, today's stand-down never arms.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
+    expect(selectedWho(container)).toBe('logger-who-partner');
+
+    // Her first set opens her row: the dock waits on her side.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(container.querySelector('[testid="stage-rating-ex-1"]')).not.toBeNull());
+    expect(selectedWho(container)).toBe('logger-who-partner');
+
+    // Her verdict (updateLiftFields on her lift, the context refreshed)
+    // closes the row: the held flip fires to You.
+    fireEvent.click(container.querySelector('[testid="stage-rating-heavy"]')!);
+    await waitFor(() => expect(selectedWho(container)).toBe('logger-who-you'));
+  });
+
+  it('P4-3. a set logged in between without a verdict flips as before; the completing set waits for the verdict too', async () => {
+    const logSpy = vi
+      .spyOn(WorkoutService, 'logSetForPartner')
+      .mockResolvedValue(ok({ loggedExerciseId: 'le-tina-1', queued: false }));
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    // Set one opens the row: the dock waits on You.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    expect(selectedWho(container)).toBe('logger-who-you');
+    // Set two, still unrated: the ask moment has passed - it flips as before.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    expect(selectedWho(container)).toBe('logger-who-partner');
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(2);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it('P4-4. the lines read her figures from her plan on the first render, with no write; a lift she has no history of reads not today', async () => {
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner');
+    spyOnPartner({ running: emptyPartnerSession() });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container, unmount } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    // No row of hers today, no write: her history's plan prints at once.
+    expect(container.querySelector('[testid="stage-set-row-1"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
+      `Tina 61.5 kg ${COPY_MULTIPLY} 10`,
+    );
+    expect(container.querySelector('[testid="stage-station-lines-plan-partner"]')?.textContent).toBe(
+      `Tina 61.5 kg ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+    );
+    expect(logSpy).not.toHaveBeenCalled();
+    unmount();
+
+    seedDraft(
+      [
+        makeExercise({
+          localId: 'ex-2',
+          exerciseSlug: 'barbell-bench-press',
+          exerciseName: 'Barbell Bench Press',
+          position: 1,
+        }),
+      ],
+      PARTNER_SESSION,
+    );
+    const second = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(second.container);
+    expect(second.container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
+      'Tina not today',
+    );
+    expect(second.container.querySelector('[testid="stage-station-lines-plan-partner"]')?.textContent).toBe(
+      'Tina not today',
+    );
+  });
+
+  it('P4-5. without a partner nothing changes: no switch, no partner figure, no scroll and no flip on the first set, no checked cell', () => {
+    spyOnPartner({ partnerId: null });
+    seedDraft([makeExercise()], null);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    const { scrollTo } = armGeometry(container, 400);
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(1);
+    expect(container.querySelector('[testid="stage-rating-ex-1"]')).not.toBeNull();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
+    expect(container.querySelector('[aria-checked]')).toBeNull();
+    expect(container.querySelector('[testid="stage-station-lines-last-partner"]')).toBeNull();
+    // The verdict: the row closes on its Next time line, the dock is the
+    // lifter's own under the running rest band, unmoved.
+    fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
+    expect(container.querySelector('[testid="stage-rating-next"]')).not.toBeNull();
+    expect(container.querySelector('[testid="armed-set-rest"]')).not.toBeNull();
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });

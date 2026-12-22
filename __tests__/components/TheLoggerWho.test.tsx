@@ -70,8 +70,17 @@ describe('TheLogger - the switch (train together, P2)', () => {
     expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('accessibilityrole')).toBe('radio');
     expect(container.querySelector('[testid="logger-who-you"] text')?.textContent).toBe('You');
     expect(container.querySelector('[testid="logger-who-partner"] text')?.textContent).toBe('Tina');
-    expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('accessibilitystate')).toBe('selected:true');
-    expect(container.querySelector('[testid="logger-who-partner"]')?.getAttribute('accessibilitystate')).toBe('selected:false');
+    // P4 - the cell itself says so: a radio is checked, never selected.
+    // accessibilityState is the native read; RN-web 0.21 renders nothing
+    // for it, so the hyphenated aria prop is what reaches the DOM
+    // (createDOMProps: aria-checked <- props['aria-checked']).
+    expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('[testid="logger-who-partner"]')?.getAttribute('aria-checked')).toBe('false');
+    expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('aria-selected')).toBeNull();
+    expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('accessibilitystate')).toBe('checked:true');
+    expect(container.querySelector('[testid="logger-who-partner"]')?.getAttribute('accessibilitystate')).toBe('checked:false');
+    // No `selected` is left on either cell (the wrong state for a radio).
+    expect(container.querySelector('[testid="logger-who"] [accessibilitystate*="selected"]')).toBeNull();
     // The kit's segment: a 48 floor track with hairline frame; the selected
     // cell a red field, the other transparent.
     expect(flattenedStyle(group).minHeight).toBe(WHO_SWITCH_HEIGHT);

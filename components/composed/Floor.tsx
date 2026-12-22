@@ -997,12 +997,18 @@ export function Floor() {
 
   // The station lines' partner figures: hers, in her unit, the unit named
   // when it differs from the signed-in lifter's (run 19's rule); a lift
-  // she does not have today reads `Tina not today` on both rows.
+  // she does not have reads `Tina not today` on both rows.
+  // TRAIN TOGETHER (P4): the figures come from the SAME derived plan the
+  // dock uses on her side (derivePlan over her history), so they print on
+  // the first paint of the station - before any write of ours creates a
+  // row for the lift in her running session - and follow every refresh.
+  // Her rows today are not the test (they exist only once a set is
+  // logged): no history of hers for the lift is.
   const partnerUnitWord = partnerUnit !== stationUnit ? ` ${partnerUnit}` : '';
   const partnerLines = useMemo(() => {
     if (!partnerAttached || !exercise || !partnerPlan) return null;
-    if (partnerLiftsToday.length === 0) return { name: partnerName, last: null, today: null };
     const last = partnerPlan.last;
+    if (!last) return { name: partnerName, last: null, today: null };
     const todayRange = partnerPlan.today.reason === 'deload'
       ? String(partnerPlan.today.range[0])
       : rangeLabel(partnerPlan.today.range);
@@ -1016,7 +1022,7 @@ export function Floor() {
         : `${formatPartnerWeight(partnerPlan.today.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${todayRange}`,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partnerAttached, partnerPlan, partnerLiftsToday.length, partnerName, partnerUnitWord, targetSets]);
+  }, [partnerAttached, partnerPlan, partnerName, partnerUnitWord, targetSets]);
 
   // Her sets today for this lift (her running session's rows), plus the
   // ones the phone queued for her (D6: shown as pending, `syncing`).
@@ -1882,12 +1888,27 @@ export function Floor() {
     if (!partnerAttachedId || !partner.known) return;
     if (partner.session != null && partner.session.id === partnerAttachedId) return;
     void sessionSaveQueue.flush();
+    setHeldFlip(null);
     detachPartnerSession();
   }, [partnerAttachedId, partner.known, partner.session, detachPartnerSession]);
+
+  // TRAIN TOGETHER (P4) - THE FLIP WAITS FOR THE RATING: after a log the
+  // dock stays on the side that logged while that set's rating row is the
+  // one thing left (the row opened with this set, or the set completed
+  // the plan - the d24 ask), and flips when the verdict is given. A set
+  // logged in between without a verdict flips as before (the ask moment
+  // has passed); a flip by hand stands, as before.
+  const [heldFlip, setHeldFlip] = useState<{
+    key: string;
+    side: 'you' | 'partner';
+    to: 'you' | 'partner';
+  } | null>(null);
 
   const handleSelectWho = (next: 'you' | 'partner') => {
     if (!exercise || !attached || next === who) return;
     manualFlipRef.current[exercise.localId] = true;
+    // A hand flip is the way out of the wait: nothing fires later.
+    setHeldFlip((prev) => (prev && prev.key === exercise.localId ? null : prev));
     setWhoByStation((prev) => ({ ...prev, [exercise.localId]: next }));
   };
 
@@ -1900,11 +1921,19 @@ export function Floor() {
     const liveCount =
       useWorkoutStore.getState().draft?.exercises.find((item) => item.localId === key)?.sets.length ?? 0;
     const youDue = targetSets > 0 && liveCount < targetSets;
-    if (side === 'you' && partnerSetDue) {
-      setWhoByStation((prev) => ({ ...prev, [key]: 'partner' }));
-    } else if (side === 'partner' && youDue) {
-      setWhoByStation((prev) => ({ ...prev, [key]: 'you' }));
+    const to = side === 'you' ? (partnerSetDue ? 'partner' : null) : youDue ? 'you' : null;
+    if (to == null) return;
+    // Whatever was held for this station is spent: this log decides anew.
+    setHeldFlip((prev) => (prev && prev.key === key ? null : prev));
+    const countAfter = side === 'you' ? liveCount : partnerSetCount + 1;
+    const opened = countAfter === 1;
+    const completed = targetSets > 0 && countAfter === targetSets;
+    const rated = side === 'you' ? exercise?.rating != null : partnerRating != null;
+    if ((opened || completed) && !rated) {
+      setHeldFlip({ key, side, to });
+      return;
     }
+    setWhoByStation((prev) => ({ ...prev, [key]: to }));
   };
 
   // Her armed set: what was typed on her side of this station, else her
@@ -2093,20 +2122,16 @@ export function Floor() {
   const ratingAskRef = useRef<{ key: string | null; complete: boolean } | null>(null);
   const activeLocalId = exercise?.localId ?? null;
   const activeRating = exercise?.rating ?? null;
-  useEffect(() => {
-    const prev = ratingAskRef.current;
-    ratingAskRef.current = { key: activeLocalId, complete: stationComplete };
-    // The first run only records the opening state; a station that was
-    // already complete does not count as becoming complete.
-    if (!prev || !stationComplete || prev.complete) return;
-    if (activeRating != null || scrollerH <= 0) return;
+  // The one scroll: both measurements answer asynchronously in window
+  // coordinates and the move waits for them; by exactly the amount the
+  // row hides under the dock (or sits above the scroller's top).
+  const bringRatingRowAboveDock = () => {
     const row = ratingRowRef.current;
     const dock = dockRef.current;
     if (!row || !dock) return;
     if (typeof row.measureInWindow !== 'function' || typeof dock.measureInWindow !== 'function') {
       return;
     }
-    // Both measurements answer asynchronously; the one scroll waits for both.
     const frames: { row?: { y: number; h: number }; dock?: { y: number } } = {};
     const decide = () => {
       if (!frames.row || !frames.dock) return;
@@ -2130,7 +2155,63 @@ export function Floor() {
       frames.dock = { y };
       decide();
     });
+  };
+  useEffect(() => {
+    const prev = ratingAskRef.current;
+    ratingAskRef.current = { key: activeLocalId, complete: stationComplete };
+    // The first run only records the opening state; a station that was
+    // already complete does not count as becoming complete.
+    if (!prev || !stationComplete || prev.complete) return;
+    if (activeRating != null || scrollerH <= 0) return;
+    bringRatingRowAboveDock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeLocalId, activeRating, stationComplete, scrollerH]);
+
+  // TRAIN TOGETHER (P4) - THE ASK ON BOTH SIDES. With the switch the dock
+  // is one row taller and the rating row shows the side the switch names,
+  // so the question must be brought above the dock on her side too (d25
+  // only ever asked for the signed-in lifter's own station): when the row
+  // opens on the showing side (the first set, hers or ours), when that
+  // side's station completes unrated, and when the side flips while the
+  // row is open. Measured like d25, one scroll, never without a partner.
+  const sideSetCount = onPartnerSide ? partnerSetCount : (exercise?.sets.length ?? 0);
+  const sideRating = onPartnerSide ? partnerRating : activeRating;
+  const sideComplete = onPartnerSide
+    ? targetSets > 0 && partnerSetCount >= targetSets
+    : stationComplete;
+  const sideRowOpen = attached && sideSetCount > 0 && sideRating == null;
+  const sideAskRef = useRef<{ key: string; who: 'you' | 'partner'; open: boolean; complete: boolean } | null>(null);
+  useEffect(() => {
+    const prev = sideAskRef.current;
+    const next = {
+      key: activeLocalIdForPartner,
+      who,
+      open: sideRowOpen,
+      complete: sideRowOpen && sideComplete,
+    };
+    sideAskRef.current = next;
+    if (!sideRowOpen || !prev || scrollerH <= 0) return;
+    const sameStation = prev.key === next.key;
+    const opened = sameStation && !prev.open;
+    const completed = next.complete && !prev.complete;
+    const flipped = sameStation && prev.who !== next.who;
+    if (!opened && !completed && !flipped) return;
+    bringRatingRowAboveDock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sideRowOpen, sideComplete, who, activeLocalIdForPartner, scrollerH]);
+
+  // TRAIN TOGETHER (P4) - the held flip fires when the verdict lands on
+  // the side that logged (the row closes); the station must be the one
+  // on screen, where its row is.
+  useEffect(() => {
+    if (!heldFlip || !attached || heldFlip.key !== activeLocalIdForPartner) return;
+    const rated = heldFlip.side === 'you' ? activeRating != null : partnerRating != null;
+    if (!rated) return;
+    const to = heldFlip.to;
+    const key = heldFlip.key;
+    setHeldFlip(null);
+    setWhoByStation((prev) => ({ ...prev, [key]: to }));
+  }, [heldFlip, attached, activeLocalIdForPartner, activeRating, partnerRating]);
   // d24 — THE COUNT: before completion it is the muted fact ("Sets · 1 of 2
   // done"); once every planned set is logged it becomes a filled ink tag
   // ("All sets done", the PR tag's shape in ink instead of red) with the
