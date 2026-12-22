@@ -346,6 +346,88 @@ describe('workoutStore', () => {
     expect(useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === untouched)!.loadUnit).toBeNull();
   });
 
+  it('run 20b - setDraftExerciseSetup and insertSetupBlockAfter take eachSide; reconcileUntouchedSetups leaves a chosen eachSide alone and null on untouched stations', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    const chosen = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Bulgarian Split Squat',
+      exerciseSlug: 'bulgarian-split-squat',
+    });
+    const untouched = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Leg Press',
+      exerciseSlug: 'leg-press',
+    });
+
+    // Choosing the sides on the station: kept with the setup, and the station is touched.
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, {
+      setupLabel: null,
+      loadBasis: 'per-side',
+      eachSide: false,
+    });
+    let [a, b] = useWorkoutStore.getState().draft!.exercises;
+    expect(a.eachSide).toBe(false);
+    expect(a.setupTouched).toBe(true);
+    expect(a.loadBasis).toBe('per-side');
+    expect(b.eachSide).toBeNull();
+    expect(b.setupTouched).toBeFalsy();
+    // A later setup change without the sides fact keeps the chosen one; with one, it takes it.
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, { setupLabel: null, loadBasis: 'total' });
+    expect(useWorkoutStore.getState().draft!.exercises[0].eachSide).toBe(false);
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, { setupLabel: null, loadBasis: 'per-side', eachSide: true });
+    expect(useWorkoutStore.getState().draft!.exercises[0].eachSide).toBe(true);
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, { setupLabel: null, loadBasis: 'per-side', eachSide: false });
+
+    // The block after a switch takes the sides fact it is given, else null (it resolves it at read).
+    useWorkoutStore.getState().addSetToDraft(chosen, { reps: 10, weight: 13.6 });
+    const block = useWorkoutStore.getState().insertSetupBlockAfter(chosen, {
+      setupLabel: null,
+      loadBasis: 'total',
+      eachSide: false,
+    });
+    const bare = useWorkoutStore.getState().insertSetupBlockAfter(block, {
+      setupLabel: null,
+      loadBasis: 'total',
+    });
+    const byId = Object.fromEntries(
+      useWorkoutStore.getState().draft!.exercises.map((e) => [e.localId, e]),
+    );
+    expect(byId[block].eachSide).toBe(false);
+    expect(byId[block].setupTouched).toBe(true);
+    expect(byId[bare].eachSide).toBeNull();
+
+    // History arrives late: the chosen sides are never overwritten (the station is
+    // touched), and an untouched station keeps null - it resolves its sides at
+    // read - whatever the setup in history says.
+    const sessions: PlanSession[] = [
+      {
+        startedAt: '2026-12-10T12:00:00.000Z',
+        exercises: [
+          {
+            exerciseName: 'Leg Press',
+            setupLabel: 'wide',
+            loadBasis: 'total',
+            eachSide: true,
+            rating: 'right',
+            sets: [{ weight: 135, reps: 10 }],
+          },
+        ],
+      },
+    ];
+    useWorkoutStore.getState().reconcileUntouchedSetups({ sessions });
+    a = useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === chosen)!;
+    b = useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === untouched)!;
+    expect(a.eachSide).toBe(false);
+    expect(a.setupTouched).toBe(true);
+    expect(a.sets).toHaveLength(1);
+    expect(b.setupLabel).toBe('wide');
+    expect(b.loadBasis).toBe('total');
+    expect(b.eachSide).toBeNull();
+    expect(b.setupTouched).toBeFalsy();
+    // An untouched station never takes a sides fact from history, empty or not.
+    useWorkoutStore.getState().reconcileUntouchedSetups({ sessions: [] });
+    expect(useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === untouched)!.eachSide).toBeNull();
+    expect(useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === chosen)!.eachSide).toBe(false);
+  });
+
   it('hydrateFromSplit resolves defaults in order: pinned override > recent history > authored > plain', () => {
     useWorkoutStore.getState().startSession({
       program: { kind: 'edition', split: 'twoADay' },

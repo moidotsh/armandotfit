@@ -43,6 +43,8 @@ import {
   type SetupSentencePart,
 } from '../../components/composed';
 import { WorkoutService, fromTotalLoadKg } from '../../services';
+import { relabelFactSideWord } from '../../components/composed/SetupRelabelSheet';
+import { SYSTEM_EXERCISES_BY_SLUG } from '../../shared/exercises';
 import { useNetworkStore } from '../../stores';
 import { fromDisplayWeight, formatWeight, joinFacts } from '../../utils';
 import type {
@@ -996,10 +998,10 @@ async function renderBasisSheet(
 
 describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and never writes on one tap', () => {
   it('pure copy: the figures in the display unit, whole; the fact line; both options\' two consequence lines; the plate; the result', () => {
-    expect(basisFigures(fromDisplayWeight(60, 'lb'), 'lb')).toEqual({ weight: '60 lb', half: '30 lb', total: '120 lb' });
+    expect(basisFigures(fromDisplayWeight(60, 'lb'), 'lb')).toEqual({ weight: '60 lb', half: '30 lb', total: '120 lb', rep: '240 lb' });
     expect(basisFigures(null, 'lb')).toBeNull();
     expect(basisFigures(0, 'lb')).toBeNull();
-    expect(basisFigures(27.2155, 'kg')).toEqual({ weight: '27.2 kg', half: '13.6 kg', total: '54.4 kg' });
+    expect(basisFigures(27.2155, 'kg')).toEqual({ weight: '27.2 kg', half: '13.6 kg', total: '54.4 kg', rep: '108.9 kg' });
     expect(formatBasisFactLine(BSS_SUMMARY, basisFigures(fromDisplayWeight(60, 'lb'), 'lb')!)).toBe(
       'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
     );
@@ -1035,6 +1037,111 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
       expect(text).not.toContain('—');
       expect(text).not.toContain('per side');
     }
+  });
+
+  it('run 20b - pure: the fact line names the side and says the held load and the volume of one rep (Per hand, each leg. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb held, 120 lb a rep)); without a side it is exactly the d22 line; the side word follows the setup\'s stored fact, else the lift\'s default', () => {
+    const figures = basisFigures(fromDisplayWeight(30, 'lb'), 'lb')!;
+    expect(figures).toEqual({ weight: '30 lb', half: '15 lb', total: '60 lb', rep: '120 lb' });
+    expect(formatBasisFactLine({ sets: 4, sessions: 2 }, figures, 'each leg')).toBe(
+      'Per hand, each leg. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb held, 120 lb a rep).',
+    );
+    expect(formatBasisFactLine({ sets: 1, sessions: 1 }, figures, 'each arm')).toBe(
+      'Per hand, each arm. 1 set in 1 session, the latest 30 lb per hand (60 lb held, 120 lb a rep).',
+    );
+    expect(formatBasisFactLine({ sets: 4, sessions: 2 }, figures, 'each side')).toBe(
+      'Per hand, each side. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb held, 120 lb a rep).',
+    );
+    // Without a side (absent or null): the d22 line, word for word, with or without a rep figure.
+    expect(formatBasisFactLine({ sets: 4, sessions: 2 }, figures)).toBe(
+      'Per hand. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb total).',
+    );
+    expect(formatBasisFactLine({ sets: 4, sessions: 2 }, figures, null)).toBe(
+      'Per hand. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb total).',
+    );
+    expect(formatBasisFactLine({ sets: 4, sessions: 2 }, { weight: '30 lb', total: '60 lb' })).toBe(
+      'Per hand. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb total).',
+    );
+    // The side word: the setup's stored sides fact (its latest row's), else the lift's default.
+    const rowName = SYSTEM_EXERCISES_BY_SLUG['one-arm-dumbbell-row'].name;
+    expect(relabelFactSideWord('Bulgarian Split Squat', null)).toBe('each leg');
+    expect(relabelFactSideWord('Bulgarian Split Squat', { eachSide: null })).toBe('each leg');
+    expect(relabelFactSideWord('Bulgarian Split Squat', { eachSide: true })).toBe('each leg');
+    // A setup whose latest lift was logged both together stays the d22 line.
+    expect(relabelFactSideWord('Bulgarian Split Squat', { eachSide: false })).toBeNull();
+    expect(relabelFactSideWord(rowName, { eachSide: null })).toBe('each arm');
+    expect(relabelFactSideWord('Leg Press', { eachSide: true })).toBe('each leg');
+    expect(relabelFactSideWord('Leg Press', { eachSide: null })).toBeNull();
+    expect(relabelFactSideWord('Lat Pulldown', { eachSide: null })).toBeNull();
+    expect(relabelFactSideWord('Some Unknown Lift', { eachSide: null })).toBeNull();
+  });
+
+  it('run 20b - rendered: a stored false keeps the d22 fact line; the each-side fact line adds no row; at 375x667 and 390x844 the scroller keeps its size and the merge footer stays pinned outside it', async () => {
+    // The setup's latest lift was logged both together: the d22 line, word for word.
+    const together = await renderBasisSheet({
+      setup: { ...BSS_PER_HAND, eachSide: false },
+      setups: [{ ...BSS_PER_HAND, eachSide: false }],
+    });
+    expect(together.container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
+      'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
+    );
+    together.unmount();
+
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(
+      ok({ total: 4, liftsWithSets: 4 }),
+    );
+    const checkViewport = async (width: number, height: number, expectedNoMerge: number, expectedWithMergeGap: number) => {
+      const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+        width,
+        height,
+        scale: 2,
+        fontScale: 1,
+      });
+      try {
+        const { container, unmount } = render(
+          <Wrap>
+            <SetupRelabelSheet
+              open
+              onOpenChange={() => {}}
+              exerciseName="Bulgarian Split Squat"
+              setup={BSS_PER_HAND}
+              setups={[BSS_PER_HAND, { ...BSS_PER_HAND, key: 'bulgarian split squat|dumbbells', label: 'dumbbells', displayLabel: 'dumbbells' }]}
+              unit="lb"
+              onRelabeled={() => {}}
+              testID="relabel"
+            />
+          </Wrap>,
+        );
+        await waitFor(() => {
+          expect(container.querySelector('[testid="relabel-basis-fact"]')).not.toBeNull();
+          expect(container.querySelector('[testid="relabel-meta"]')?.textContent).toContain('4 lifts');
+        });
+        // The each-side fact line: the words and the two figures, in the one fact row.
+        const fact = container.querySelector('[testid="relabel-basis-fact"]')!;
+        expect(fact.textContent).toBe(
+          'Per hand, each leg. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
+        );
+        const scroll = container.querySelector('[testid="relabel-scroll"]')!;
+        expect(container.querySelectorAll('scrollview').length).toBe(1);
+        expect(scroll.contains(fact)).toBe(true);
+        expect(flattenedStyle(scroll).maxHeight).toBe(expectedNoMerge);
+
+        // Pick the merge target: the footer pins OUTSIDE the scroller and the scroller shrinks for it.
+        fireEvent.click(container.querySelector('[testid="relabel-merge-option-0"]')!);
+        const footer = container.querySelector('[testid="relabel-merge-footer"]')!;
+        expect(footer).not.toBeNull();
+        expect(scroll.contains(footer)).toBe(false);
+        expect(flattenedStyle(scroll).maxHeight).toBe(expectedWithMergeGap);
+        expect(expectedWithMergeGap).toBeLessThan(expectedNoMerge);
+        unmount();
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    // The two setups lift the same weight, so the footer carries no weight-gap
+    // line: its reserve is the base 72 plus the sentence 64. 375x667 (iPhone
+    // SE): 446 without the footer, 310 with it; 390x844: 560, then 597 - 136 = 461.
+    await checkViewport(375, 667, 446, 310);
+    await checkViewport(390, 844, 560, 461);
   });
 
   it('hidden for a total basis, for an unknown basis, and while the read is pending', async () => {
@@ -1132,7 +1239,7 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
       'These sets were entered per hand: the number you typed was read as one of two equal weights and doubled.',
     );
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     const options = Array.from(section.querySelectorAll('[testid^="relabel-basis-option-"]')).filter(
       (o) => !o.getAttribute('testid')?.endsWith('-title'),
@@ -1511,7 +1618,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     const { container, changeSpy } = await renderScopedSheet();
     changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toContain('Same for all 12 sets.');
     fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
@@ -1533,7 +1640,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     fireEvent.click(newest);
     expect(newest.querySelector('check')).toBeNull();
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 8 sets in 2 sessions, the latest 55 lb per hand (110 lb total).',
+      'Per hand, each leg. 8 sets in 2 sessions, the latest 55 lb per hand (110 lb held, 220 lb a rep).',
     );
     expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
       'Read as totals55 lb stays 55 lb and now reads as 55 lb total. Same for all 8 sets.Next sessions open on total: type the weight you carry.',
@@ -1547,7 +1654,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
 
     fireEvent.click(newest);
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     expect(plate.textContent).toBe('Change 12 sets');
   });
@@ -1579,7 +1686,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     // Re-check one: the figures come back over that session alone.
     fireEvent.click(container.querySelector('[testid="relabel-basis-session-s-dec13-toggle"]')!);
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 4 sets in 1 session, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 4 sets in 1 session, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     expect(container.querySelector('[testid="relabel-basis-confirm"]')?.textContent).toBe('Change 4 sets');
     expect(changeSpy).not.toHaveBeenCalled();
@@ -1610,7 +1717,7 @@ describe('d26 — SetupRelabelSheet: the SESSIONS list names every session the f
     const { container, changeSpy } = await renderScopedSheet(summary);
     expect(container.querySelector('[testid="relabel-basis-sessions"]')).toBeNull();
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 12 sets in 3 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     changeSpy.mockResolvedValue(ok(trackedBasisResult('read-as-total')));
     fireEvent.click(container.querySelector('[testid="relabel-basis-option-total"]')!);
@@ -1661,18 +1768,21 @@ describe('d25 — SetupRelabelSheet: every LOAD BASIS figure through the app\'s 
   it('pure copy: the figures in kg and in lb are formatWeight plus the unit word; the five strings as built', () => {
     const kg = basisFigures(FIXTURE_KG, 'kg')!;
     const lb = basisFigures(FIXTURE_KG, 'lb')!;
-    expect(kg).toEqual({ weight: '37.5 kg', half: '18.8 kg', total: '75 kg' });
-    expect(lb).toEqual({ weight: '82.7 lb', half: '41.3 lb', total: '165.3 lb' });
+    expect(kg).toEqual({ weight: '37.5 kg', half: '18.8 kg', total: '75 kg', rep: '150 kg' });
+    expect(lb).toEqual({ weight: '82.7 lb', half: '41.3 lb', total: '165.3 lb', rep: '330.7 lb' });
     // Each figure IS the app's formatter followed by the unit word.
     expect(kg).toEqual({
       weight: `${formatWeight(FIXTURE_KG, 'kg')} kg`,
       half: `${formatWeight(FIXTURE_KG / 2, 'kg')} kg`,
       total: `${formatWeight(FIXTURE_KG * 2, 'kg')} kg`,
+      // run 20b - the volume load of one rep on an each-side lift: both sides counted.
+      rep: `${formatWeight(FIXTURE_KG * 4, 'kg')} kg`,
     });
     expect(lb).toEqual({
       weight: `${formatWeight(FIXTURE_KG, 'lb')} lb`,
       half: `${formatWeight(FIXTURE_KG / 2, 'lb')} lb`,
       total: `${formatWeight(FIXTURE_KG * 2, 'lb')} lb`,
+      rep: `${formatWeight(FIXTURE_KG * 4, 'lb')} lb`,
     });
     for (const figure of [...Object.values(kg), ...Object.values(lb)]) {
       expect(figure).toMatch(/^\d+(\.\d)? (kg|lb)$/);
@@ -1683,6 +1793,7 @@ describe('d25 — SetupRelabelSheet: every LOAD BASIS figure through the app\'s 
       weight: '27.2 kg',
       half: `${formatWeight(fromTotalLoadKg(27.2155, 'per-side'), 'kg')} kg`,
       total: '54.4 kg',
+      rep: '108.9 kg',
     });
 
     // kg.
@@ -1728,7 +1839,7 @@ describe('d25 — SetupRelabelSheet: every LOAD BASIS figure through the app\'s 
     const fact = () => container.querySelector('[testid="relabel-basis-fact"]')?.textContent;
     const option = (slug: 'total' | 'half') =>
       container.querySelector(`[testid="relabel-basis-option-${slug}"]`)!;
-    expect(fact()).toBe('Per hand. 6 sets in 1 session, the latest 37.5 kg per hand (75 kg total).');
+    expect(fact()).toBe('Per hand, each leg. 6 sets in 1 session, the latest 37.5 kg per hand (75 kg held, 150 kg a rep).');
     expect(option('total').textContent).toBe(
       'Read as totals37.5 kg stays 37.5 kg and now reads as 37.5 kg total. Same for all 6 sets.Next sessions open on total: type the weight you carry.',
     );
@@ -1818,7 +1929,7 @@ describe('d25 — SetupRelabelSheet: every LOAD BASIS figure through the app\'s 
     expect(restored.textContent).toBe('Restored.');
     expect(explain.textContent).toBe(LOAD_BASIS_EXPLAIN);
     expect(container.querySelector('[testid="relabel-basis-fact"]')?.textContent).toBe(
-      'Per hand. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 12 sets in 4 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     expect(container.querySelector('[testid="relabel-basis-option-total"]')?.textContent).toBe(
       'Read as totals60 lb stays 60 lb and now reads as 60 lb total. Same for all 12 sets.Next sessions open on total: type the weight you carry.',

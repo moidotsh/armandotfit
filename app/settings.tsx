@@ -72,15 +72,24 @@ import {
 import {
   COPY_MULTIPLY,
   deriveSetupList,
+  resolveEachSide,
+  sideWord,
   type LoadBasis,
   type PlanSession,
   type SetupSummary,
 } from '../services';
+import { SYSTEM_EXERCISES } from '../shared/exercises';
 import { logger } from '../utils/logger';
 import { joinFacts, roundDisplayWeight, toDisplayWeight } from '../utils';
 import type { WeightUnit } from '../shared/types';
 
 const MS_PER_DAY = 86_400_000;
+
+/** Catalog identity joins by NAME (lowercased) - the data-spine rule. Run
+ *  20b: the side word of a setup row reads the catalog as it is. */
+const CATALOG_BY_NAME = new Map(
+  SYSTEM_EXERCISES.map((e) => [e.name.toLowerCase(), e] as const),
+);
 
 export const SETTINGS_PLAIN_SETUP_LABEL = 'Plain setup';
 
@@ -92,6 +101,8 @@ export interface SettingsSetupRow {
   basis: LoadBasis;
   basisCaption: string | null;
   lastWeightKg: number | null;
+  /** Run 20b - the setup's stored sides fact (its latest row's), null when none. */
+  eachSide: boolean | null;
   weightReps: string | null;
   recency: string;
   metaLine: string;
@@ -144,7 +155,15 @@ export function formatSettingsSetupRow(
   nowMs: number,
 ): SettingsSetupRow {
   const displayLabel = formatSettingsSetupLabel(summary.label);
-  const basisCaption = summary.basis === 'per-side' ? `${unit} per hand` : null;
+  // run 20b - a per-hand setup that is each-side (its latest row's stored
+  // fact, else the lift's default) names the side after `per hand`:
+  // `30×10 lb per hand, each leg`, `lb per hand, each leg`.
+  const catalogEntry = CATALOG_BY_NAME.get(exerciseName.trim().toLowerCase());
+  const sideWords =
+    summary.basis === 'per-side' && resolveEachSide(summary.eachSide ?? null, catalogEntry)
+      ? `, ${sideWord(catalogEntry ?? { slug: '' })}`
+      : '';
+  const basisCaption = summary.basis === 'per-side' ? `${unit} per hand${sideWords}` : null;
   const weightReps =
     summary.lastWeightKg != null && summary.lastReps > 0
       ? `${roundDisplayWeight(toDisplayWeight(summary.lastWeightKg, unit))}${COPY_MULTIPLY}${summary.lastReps} ${unit}`
@@ -152,7 +171,7 @@ export function formatSettingsSetupRow(
   const loadText =
     weightReps != null
       ? summary.basis === 'per-side'
-        ? `${weightReps} per hand`
+        ? `${weightReps} per hand${sideWords}`
         : weightReps
       : null;
   const recency = formatSettingsRecency(summary.lastAt, nowMs);
@@ -166,6 +185,7 @@ export function formatSettingsSetupRow(
     basis: summary.basis,
     basisCaption,
     lastWeightKg: summary.lastWeightKg,
+    eachSide: summary.eachSide ?? null,
     weightReps,
     recency,
     metaLine,

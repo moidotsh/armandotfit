@@ -11,7 +11,9 @@
 // square ruled segment treatment whose cells carry the result in the
 // lifter's own figures under their labels (d23: total is the default for
 // every lift; per hand is chosen here, per setup; run 16: the section is
-// HOW YOU COUNT IT), and inputs use the rule fields.
+// HOW YOU COUNT IT), and inputs use the rule fields. Run 18 added WHAT
+// THE EQUIPMENT SAYS (kg or lb) under it; run 20b adds ONE SIDE AT A
+// TIME under that (a rep done on each side; volume counts both).
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -41,6 +43,7 @@ import {
   type EffortRating,
   type LoadBasis,
   type SetupSummary,
+  type SideWord,
 } from '../../services';
 import { useAuthStore, useIsOnline } from '../../stores';
 import {
@@ -255,6 +258,18 @@ export function setupBasisFigureLines(args: {
   };
 }
 
+/** Run 20b - the two cells of ONE SIDE AT A TIME in the lift's own
+ *  words: the side's word plus `at a time` (`Each leg at a time`), and
+ *  `Both together`. */
+export function setupSidesLabels(side: SideWord): { each: string; both: string } {
+  const word = side.charAt(0).toUpperCase() + side.slice(1);
+  return { each: `${word} at a time`, both: 'Both together' };
+}
+
+/** Run 20b - the meta line under the sides segment, by the selection. */
+export const SIDES_META_EACH = 'A rep is done on each side. Volume counts both.';
+export const SIDES_META_BOTH = 'Both sides work in every rep.';
+
 export interface SetupSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -299,6 +314,16 @@ export interface SetupSheetProps {
   onOfflineFirstSetup?: (next: { setupLabel: string; loadBasis: LoadBasis }) => void;
   /** Called when the user switches load basis (disabled when barbell locked). */
   onChangeLoadBasis: (basis: LoadBasis) => void;
+  /** run 20b - the station's sides, resolved once (the setup's, else the
+   *  lift's default): ONE SIDE AT A TIME shows it selected. Defaults to
+   *  false (D3: a bilateral lifter sees `Both together`, nothing else new). */
+  currentEachSide?: boolean;
+  /** run 20b - the lift's own word for the side (`each leg`, `each arm`,
+   *  else `each side`): the first cell's label. Defaults to `each side`. */
+  sideWord?: SideWord;
+  /** run 20b - called when the lifter picks a side (true: one side at a
+   *  time, false: both together). */
+  onChangeEachSide?: (eachSide: boolean) => void;
   /** Called when the user edits the station note. */
   onChangeNote: (note: string | null) => void;
   /** Called by "Fix past sets" (d22) — shown only when the current
@@ -359,6 +384,9 @@ export function SetupSheet({
   onOfflineFirstSetup,
   onChangeLoadBasis,
   onChangeLoadUnit,
+  currentEachSide = false,
+  sideWord: sideWordProp = 'each side',
+  onChangeEachSide,
   onChangeNote,
   onFixPastSets,
   testID,
@@ -1078,6 +1106,76 @@ export function SetupSheet({
                 testID={`${tid}-unit-meta`}
               >
                 The number you type is the one printed on the equipment.
+              </Text>
+            </View>
+
+            {/* ONE SIDE AT A TIME (run 20b) - whether a rep is done on each
+                side, so volume counts both. The unit segment's own
+                component and style (D4), the first cell in the lift's own
+                words, one meta line under it by the selection. Choosing
+                changes the station in place: the typed figure stays what
+                one hand holds or what both hold, the sets stay, no block
+                starts and no history is written. */}
+            <View style={styles.section}>
+              <Text
+                style={[styles.eyebrow, { color: colors.textMuted }]}
+                testID={`${tid}-sides-eyebrow`}
+              >
+                ONE SIDE AT A TIME
+              </Text>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Sides"
+                style={[
+                  styles.basisTrack,
+                  { borderColor: colors.border, backgroundColor: 'transparent' },
+                ]}
+                testID={`${tid}-sides-switch`}
+              >
+                {([
+                  { value: true, label: setupSidesLabels(sideWordProp).each, id: 'each' },
+                  { value: false, label: setupSidesLabels(sideWordProp).both, id: 'both' },
+                ]).map((opt, idx) => {
+                  const selected = currentEachSide === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      onPress={() => {
+                        if (selected) return;
+                        onChangeEachSide?.(opt.value);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Sides ${opt.label.charAt(0).toLowerCase()}${opt.label.slice(1)}${selected ? ', selected' : ''}`}
+                      style={({ pressed }) => [
+                        styles.basisCell,
+                        {
+                          backgroundColor: selected ? colors.brand : 'transparent',
+                          borderLeftWidth: idx > 0 ? 1 : 0,
+                          borderLeftColor: colors.border,
+                        },
+                        pressed ? { opacity: PRESS_DIP_PLATE } : null,
+                      ]}
+                      testID={`${tid}-sides-${opt.id}`}
+                    >
+                      <Text
+                        style={[
+                          styles.basisCellText,
+                          { color: selected ? colors.textOnBrand : colors.text },
+                        ]}
+                        testID={`${tid}-sides-${opt.id}-label`}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text
+                style={[styles.unitMeta, { color: colors.textMuted }]}
+                testID={`${tid}-sides-meta`}
+              >
+                {currentEachSide ? SIDES_META_EACH : SIDES_META_BOTH}
               </Text>
             </View>
 

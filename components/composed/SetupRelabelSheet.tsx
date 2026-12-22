@@ -44,9 +44,14 @@ import {
   WorkoutService,
   fromTotalLoadKg,
   normalizeSetupLabel,
+  resolveEachSide,
+  sideWord,
   totalLoadKg,
+  volumeLoadKg,
   type LoadBasis,
+  type SideWord,
 } from '../../services';
+import { SYSTEM_EXERCISES } from '../../shared/exercises';
 import { useIsOnline } from '../../stores';
 import {
   formatLongDate,
@@ -99,8 +104,30 @@ export interface SetupRelabelRow {
   displayLabel: string;
   basis: LoadBasis;
   lastWeightKg: number | null;
+  /** Run 20b - the setup's stored sides fact (its latest row's
+   *  `each_side`), null when none: the fact line resolves it to the
+   *  lift's default. No history fix for sides exists. */
+  eachSide?: boolean | null;
   /** Optional formatted last load + recency (e.g. "300×10 lb · 2D AGO"). */
   metaLine?: string;
+}
+
+/** Catalog identity joins by NAME (lowercased) - the data-spine rule. Run
+ *  20b: the fact line's side word reads the catalog as it is. */
+const CATALOG_BY_NAME = new Map(
+  SYSTEM_EXERCISES.map((e) => [e.name.toLowerCase(), e] as const),
+);
+
+/** Run 20b - the side word of a per-hand setup's fact line: the setup's
+ *  stored sides fact, else the lift's default; null when the lift is not
+ *  each-side (the fact line is then exactly the d22 line). */
+export function relabelFactSideWord(
+  exerciseName: string,
+  setup: { eachSide?: boolean | null } | null,
+): SideWord | null {
+  const entry = CATALOG_BY_NAME.get(exerciseName.trim().toLowerCase());
+  if (!resolveEachSide(setup?.eachSide ?? null, entry)) return null;
+  return sideWord(entry ?? { slug: '' });
 }
 
 export interface SetupRelabelMergeTarget {
@@ -505,12 +532,15 @@ export function formatUndoSuccessText(restoredCount: number): string {
 export function basisFigures(
   lastWeightKg: number | null,
   unit: WeightUnit,
-): { weight: string; half: string; total: string } | null {
+): { weight: string; half: string; total: string; rep: string } | null {
   if (lastWeightKg == null || lastWeightKg <= 0) return null;
   return {
     weight: formatLoadWithUnit(lastWeightKg, unit),
     half: formatLoadWithUnit(fromTotalLoadKg(lastWeightKg, 'per-side'), unit),
     total: formatLoadWithUnit(totalLoadKg(lastWeightKg, 'per-side'), unit),
+    // run 20b - the volume load of one rep on an each-side lift: the
+    // held load, both sides counted.
+    rep: formatLoadWithUnit(volumeLoadKg(lastWeightKg, 'per-side', true), unit),
   };
 }
 
@@ -523,10 +553,19 @@ function pluralSets(count: number): string {
  * carries its unit word (d25). */
 export function formatBasisFactLine(
   summary: Pick<SetupLoadBasisSummary, 'sets' | 'sessions'>,
-  figures: { weight: string; total: string },
+  figures: { weight: string; total: string; rep?: string },
+  side: SideWord | null = null,
 ): string {
   const sessions = summary.sessions === 1 ? '1 session' : `${summary.sessions} sessions`;
-  return `Per hand. ${pluralSets(summary.sets)} in ${sessions}, the latest ${figures.weight} per hand (${figures.total} total).`;
+  // run 20b - on an each-side lift the words follow the lift and the
+  // figures are the held load and the volume of one rep: "Per hand, each
+  // leg. 4 sets in 2 sessions, the latest 30 lb per hand (60 lb held,
+  // 120 lb a rep)." Without a side it is exactly the d22 line.
+  const head = side ? `Per hand, ${side}.` : 'Per hand.';
+  const latest = side
+    ? `the latest ${figures.weight} per hand (${figures.total} held, ${figures.rep} a rep)`
+    : `the latest ${figures.weight} per hand (${figures.total} total)`;
+  return `${head} ${pluralSets(summary.sets)} in ${sessions}, ${latest}.`;
 }
 
 /** The first option's two consequence lines (total is the app's default
@@ -919,10 +958,13 @@ export function SetupRelabelSheet({
   );
   const basisSessionRows = basisSummary?.sessionList ?? [];
   const basisNoneIncluded = basisScope?.included.length === 0;
+  // run 20b - the setup's sides (its stored fact, else the lift's
+  // default) name the side in the fact line and say the one-rep volume.
+  const basisSide = relabelFactSideWord(exerciseName, setup);
   const basisFactText = basisNoneIncluded
     ? LOAD_BASIS_NONE_PICKED
     : basisFiguresNow
-      ? formatBasisFactLine(basisCounts, basisFiguresNow)
+      ? formatBasisFactLine(basisCounts, basisFiguresNow, basisSide)
       : null;
 
   const handlePickBasisOption = useCallback(

@@ -734,7 +734,7 @@ describe('d22 — Settings: the LOAD BASIS section writes, mirrors the holders, 
       expect(container.querySelector('[testid="settings-setup-sheet-basis-fact"]')).not.toBeNull();
     });
     expect(container.querySelector('[testid="settings-setup-sheet-basis-fact"]')?.textContent).toBe(
-      'Per hand. 1 set in 1 session, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 1 set in 1 session, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
 
     // Read as totals: arm, then write.

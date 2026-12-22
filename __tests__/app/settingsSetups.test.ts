@@ -9,10 +9,11 @@ import {
   deriveSettingsSetupGroups,
   formatSettingsMergeSentence,
   formatSettingsSetupLabel,
+  formatSettingsSetupRow,
   type SettingsSetupGroup,
 } from '../../app/settings';
 import { joinSetupSentenceParts } from '../../components/composed';
-import type { PlanSession } from '../../services';
+import { deriveSetupList, type PlanSession } from '../../services';
 import { fromDisplayWeight, joinFacts } from '../../utils';
 
 const NOW_MS = Date.parse('2026-12-12T12:00:00.000Z');
@@ -279,5 +280,79 @@ describe('deriveSettingsMergeTargets & formatSettingsMergeSentence', () => {
       'Plain setup',
       'dual pulley',
     ]);
+  });
+});
+
+describe('run 20b - a per-hand setup that is each-side names the side in its row', () => {
+  const squatSessions = (eachSide: boolean | null): PlanSession[] => [
+    {
+      startedAt: TWO_DAYS_AGO,
+      exercises: [
+        {
+          exerciseName: 'Bulgarian Split Squat',
+          setupLabel: null,
+          loadBasis: 'per-side',
+          eachSide,
+          sets: [{ weight: fromDisplayWeight(30, 'lb'), reps: 10 }],
+        },
+      ],
+    },
+  ];
+
+  it('Bulgarian Split Squat per hand: the row caption reads "lb per hand, each leg" and the meta line "30×10 lb per hand, each leg"; with no stored fact the lift\'s default speaks; a stored both-together and a bilateral per-hand lift stay "lb per hand"', () => {
+    // The list omits a lone plain setup (D2), so the row is built as the list builds it.
+    const squatRow = (eachSide: boolean | null, unit: 'lb' | 'kg' = 'lb') =>
+      formatSettingsSetupRow(
+        'Bulgarian Split Squat',
+        deriveSetupList(squatSessions(eachSide), 'Bulgarian Split Squat')[0],
+        unit,
+        NOW_MS,
+      );
+    // No stored fact (a legacy row): the lift's default, each leg.
+    const legacy = squatRow(null);
+    expect(legacy.basisCaption).toBe('lb per hand, each leg');
+    expect(legacy.metaLine).toBe(joinFacts(['30×10 lb per hand, each leg', '2D AGO']));
+    expect(legacy.eachSide).toBeNull();
+    expect(legacy.weightReps).toBe('30×10 lb');
+    // The setup's latest lift saved each-side: the same words.
+    const stored = squatRow(true);
+    expect(stored.basisCaption).toBe('lb per hand, each leg');
+    expect(stored.eachSide).toBe(true);
+    // The setup's latest lift was logged both together: the d22 caption, no side word.
+    const together = squatRow(false);
+    expect(together.basisCaption).toBe('lb per hand');
+    expect(together.metaLine).toBe(joinFacts(['30×10 lb per hand', '2D AGO']));
+    // A bilateral per-hand lift (dumbbell curl) is unchanged, and a total setup has no caption.
+    const curl: PlanSession[] = [
+      {
+        startedAt: TWO_DAYS_AGO,
+        exercises: [
+          {
+            exerciseName: 'Dumbbell Curl',
+            setupLabel: null,
+            loadBasis: 'per-side',
+            eachSide: null,
+            sets: [{ weight: fromDisplayWeight(30, 'lb'), reps: 10 }],
+          },
+          {
+            exerciseName: 'Leg Press',
+            setupLabel: null,
+            loadBasis: 'total',
+            eachSide: true,
+            sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+          },
+        ],
+      },
+    ];
+    const curlRow = formatSettingsSetupRow('Dumbbell Curl', deriveSetupList(curl, 'Dumbbell Curl')[0], 'lb', NOW_MS);
+    expect(curlRow.basisCaption).toBe('lb per hand');
+    expect(curlRow.metaLine).toBe(joinFacts(['30×10 lb per hand', '2D AGO']));
+    const pressRow = formatSettingsSetupRow('Leg Press', deriveSetupList(curl, 'Leg Press')[0], 'lb', NOW_MS);
+    expect(pressRow.basisCaption).toBeNull();
+    expect(pressRow.metaLine).toBe(joinFacts(['300×10 lb', '2D AGO']));
+    // In kilograms the caption converts once and keeps the word.
+    const kg = squatRow(null, 'kg');
+    expect(kg.basisCaption).toBe('kg per hand, each leg');
+    expect(kg.metaLine).toBe(joinFacts(['13.6×10 kg per hand, each leg', '2D AGO']));
   });
 });

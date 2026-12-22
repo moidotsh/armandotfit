@@ -934,6 +934,22 @@ export function Floor() {
     setStationIndex(index + 1);
   };
 
+  // run 20b - choosing the sides (one side at a time, or both together,
+  // from the SETUP sheet's ONE SIDE AT A TIME): the station takes the
+  // fact in place, like a basis chosen by hand, and nothing else moves.
+  // The typed figure is what one hand holds or what both hold, whatever
+  // the sides, so it does not change; the sets logged stay; no new block
+  // starts; no history is written. The caption under the weight restates
+  // on its own (stationEachSide reads the draft first).
+  const handleChangeEachSide = (nextEachSide: boolean) => {
+    if (!exercise || nextEachSide === stationEachSide) return;
+    setDraftExerciseSetup(exercise.localId, {
+      setupLabel: exercise.setupLabel,
+      loadBasis: exercise.loadBasis,
+      eachSide: nextEachSide,
+    });
+  };
+
   // run 18 - choosing the unit printed on the equipment (kg or lb, from
   // the SETUP sheet): the typed figure converts on the spot (27.2 kg
   // becomes 60 lb), the station takes the unit in place - never a new
@@ -1213,6 +1229,9 @@ export function Floor() {
       displayLabel: formatRelabelSetupDisplay(exercise.setupLabel),
       basis: exercise.loadBasis,
       lastWeightKg: lastSet ? lastSet.weight : (summary?.lastWeightKg ?? null),
+      // run 20b - the fact line reads the setup's stored sides fact,
+      // never the station's choice (no history fix for sides exists).
+      eachSide: summary?.eachSide ?? null,
     };
   }, [exercise, movementSetups]);
 
@@ -1224,6 +1243,7 @@ export function Floor() {
         displayLabel: formatRelabelSetupDisplay(item.label),
         basis: item.basis,
         lastWeightKg: item.lastWeightKg,
+        eachSide: item.eachSide,
       })),
     [movementSetups],
   );
@@ -2751,6 +2771,9 @@ export function Floor() {
             onOfflineFirstSetup={handleOfflineFirstSetup}
             onChangeLoadBasis={handleChangeLoadBasis}
             onChangeLoadUnit={handleChangeLoadUnit}
+            currentEachSide={stationEachSide}
+            sideWord={stationSideWord}
+            onChangeEachSide={handleChangeEachSide}
             onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
             onFixPastSets={openFixPastSets}
             testID="stage-setup-sheet"

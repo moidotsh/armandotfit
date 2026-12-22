@@ -23,8 +23,12 @@ import {
   formatLastPlainFact,
   shouldNotifyOfflineFirstSetup,
   shouldPromptFirstSetupTransition,
+  setupSidesLabels,
+  SIDES_META_BOTH,
+  SIDES_META_EACH,
 } from '../../components/composed/SetupSheet';
 import { joinSetupSentenceParts } from '../../components/composed';
+import { SYSTEM_EXERCISES_BY_SLUG } from '../../shared/exercises';
 import { queryKeys } from '../../lib/react-query';
 import {
   COPY_MULTIPLY,
@@ -296,8 +300,11 @@ describe('SetupSheet', () => {
       setups?: ReturnType<typeof deriveSetupList>;
       unit?: 'lb' | 'kg';
       currentLoadUnit?: 'lb' | 'kg';
+      currentEachSide?: boolean;
+      sideWord?: 'each leg' | 'each arm' | 'each side';
     } = {},
     onChangeLoadUnit?: (unit: 'lb' | 'kg') => void,
+    onChangeEachSide?: (eachSide: boolean) => void,
   ) {
     return render(
       <Wrap>
@@ -317,6 +324,9 @@ describe('SetupSheet', () => {
           onSelectSetup={() => {}}
           onChangeLoadBasis={() => {}}
           onChangeLoadUnit={onChangeLoadUnit}
+          currentEachSide={extra.currentEachSide}
+          sideWord={extra.sideWord}
+          onChangeEachSide={onChangeEachSide}
           onChangeNote={() => {}}
           testID="sheet"
         />
@@ -561,6 +571,122 @@ describe('SetupSheet', () => {
     const kg = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'kg', setups: kgSetups });
     expect(rowText(kg.container, 'sheet-option-0')).toContain(joinFacts([`12.7 ${COPY_MULTIPLY} 12`, 'too light', 'Thu']));
     expect(rowText(kg.container, 'sheet-option-0')).not.toContain('lb');
+  });
+
+  it('run 20b - ONE SIDE AT A TIME sits under WHAT THE EQUIPMENT SAYS as the unit segment\'s own component and style: the first cell in the lift\'s own words (Each leg, Each arm, else Each side at a time), the second Both together; the station\'s effective value selected with its meta line; one call with the side on tap', () => {
+    const onChangeEachSide = vi.fn();
+    // Nothing passed (D3): a bilateral lift shows Both together selected, nothing else new.
+    const bilateral = renderBasisSheet('cable', 'total', {}, undefined, onChangeEachSide);
+    expect(bilateral.container.querySelector('[testid="sheet-sides-eyebrow"]')?.textContent).toBe('ONE SIDE AT A TIME');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-switch"]')?.getAttribute('accessibilityrole')).toBe('radiogroup');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-switch"]')?.getAttribute('accessibilitylabel')).toBe('Sides');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-each-label"]')?.textContent).toBe('Each side at a time');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-both-label"]')?.textContent).toBe('Both together');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-each"]')?.getAttribute('accessibilitystate')).toContain('selected:false');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-both"]')?.getAttribute('accessibilitystate')).toContain('selected:true');
+    expect(bilateral.container.querySelector('[testid="sheet-sides-meta"]')?.textContent).toBe('Both sides work in every rep.');
+    // Never locked: the barbell locks the basis and not the sides.
+    for (const id of ['sheet-sides-each', 'sheet-sides-both']) {
+      expect(bilateral.container.querySelector(`[testid="${id}"]`)?.getAttribute('accessibilityrole')).toBe('button');
+      expect(bilateral.container.querySelector(`[testid="${id}"]`)?.hasAttribute('disabled')).toBe(false);
+    }
+    // D4: the unit segment's own component and style, the meta line the sheet's meta style.
+    const track = flattenedStyle(bilateral.container.querySelector('[testid="sheet-sides-switch"]'));
+    expect(track.minHeight).toBe(48);
+    expect(track.borderWidth).toBe(1);
+    expect(track.flexDirection).toBe('row');
+    const cellStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-sides-each"]'));
+    const unitCellStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-unit-kg"]'));
+    expect(cellStyle.minHeight).toBe(unitCellStyle.minHeight);
+    expect(cellStyle.borderRadius).toBe(unitCellStyle.borderRadius);
+    const labelStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-sides-each-label"]'));
+    const unitLabelStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-unit-kg-label"]'));
+    expect(labelStyle.fontSize).toBe(unitLabelStyle.fontSize);
+    expect(labelStyle.fontWeight).toBe(unitLabelStyle.fontWeight);
+    expect(labelStyle.color).toBe(theme.colors.light.text);
+    const selectedStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-sides-both"]'));
+    expect(selectedStyle.backgroundColor).toBe(theme.colors.light.brand);
+    const metaStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-sides-meta"]'));
+    const unitMetaStyle = flattenedStyle(bilateral.container.querySelector('[testid="sheet-unit-meta"]'));
+    expect(metaStyle.fontSize).toBe(unitMetaStyle.fontSize);
+    expect(metaStyle.color).toBe(unitMetaStyle.color);
+    expect(labelStyle.color).not.toBe(metaStyle.color);
+    // Directly under the unit segment: the unit's meta line, then the eyebrow, the segment, its meta line, then the note.
+    const scroll = bilateral.container.querySelector('[testid="sheet-scroll"]')!;
+    const order = ['sheet-basis-switch', 'sheet-unit-eyebrow', 'sheet-unit-switch', 'sheet-unit-meta', 'sheet-sides-eyebrow', 'sheet-sides-switch', 'sheet-sides-meta', 'sheet-note-input'].map((tid) => {
+      const el = bilateral.container.querySelector(`[testid="${tid}"]`);
+      expect(el).not.toBeNull();
+      expect(scroll.contains(el!)).toBe(true);
+      return Array.from(scroll.querySelectorAll('*')).indexOf(el!);
+    });
+    for (let i = 1; i < order.length; i += 1) expect(order[i - 1]).toBeLessThan(order[i]);
+    // Tapping the selected cell does nothing; the other calls once with its value.
+    fireEvent.click(bilateral.container.querySelector('[testid="sheet-sides-both"]')!);
+    expect(onChangeEachSide).not.toHaveBeenCalled();
+    fireEvent.click(bilateral.container.querySelector('[testid="sheet-sides-each"]')!);
+    expect(onChangeEachSide).toHaveBeenCalledTimes(1);
+    expect(onChangeEachSide).toHaveBeenCalledWith(true);
+    bilateral.unmount();
+
+    // Bulgarian Split Squat: Each leg at a time selected, with its meta line (D5).
+    const leg = renderBasisSheet('dumbbell', 'per-side', { currentEachSide: true, sideWord: 'each leg' }, undefined, onChangeEachSide);
+    expect(leg.container.querySelector('[testid="sheet-sides-each-label"]')?.textContent).toBe('Each leg at a time');
+    expect(leg.container.querySelector('[testid="sheet-sides-both-label"]')?.textContent).toBe('Both together');
+    expect(leg.container.querySelector('[testid="sheet-sides-each"]')?.getAttribute('accessibilitystate')).toContain('selected:true');
+    expect(leg.container.querySelector('[testid="sheet-sides-both"]')?.getAttribute('accessibilitystate')).toContain('selected:false');
+    expect(leg.container.querySelector('[testid="sheet-sides-each"]')?.getAttribute('accessibilitylabel')).toBe('Sides each leg at a time, selected');
+    expect(leg.container.querySelector('[testid="sheet-sides-both"]')?.getAttribute('accessibilitylabel')).toBe('Sides both together');
+    expect(leg.container.querySelector('[testid="sheet-sides-meta"]')?.textContent).toBe('A rep is done on each side. Volume counts both.');
+    fireEvent.click(leg.container.querySelector('[testid="sheet-sides-both"]')!);
+    expect(onChangeEachSide).toHaveBeenCalledTimes(2);
+    expect(onChangeEachSide).toHaveBeenLastCalledWith(false);
+    leg.unmount();
+
+    // The pure labels: the lift's own word plus `at a time`, else Each side.
+    expect(setupSidesLabels('each leg')).toEqual({ each: 'Each leg at a time', both: 'Both together' });
+    expect(setupSidesLabels('each arm')).toEqual({ each: 'Each arm at a time', both: 'Both together' });
+    expect(setupSidesLabels('each side')).toEqual({ each: 'Each side at a time', both: 'Both together' });
+    expect(SIDES_META_EACH).toBe('A rep is done on each side. Volume counts both.');
+    expect(SIDES_META_BOTH).toBe('Both sides work in every rep.');
+  });
+
+  it('run 20b - at 375×667 and 390×844 the three sections and the station note scroll together inside the scroller (446 and 560), the small phone inside the 490 budget', () => {
+    const measure = (width: number, height: number, expectedMax: number) => {
+      const dims = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width, height, scale: 2, fontScale: 1 });
+      try {
+        const { container } = renderBasisSheet('dumbbell', 'per-side', { armedWeight: 30, currentEachSide: true, sideWord: 'each leg' });
+        const scroll = container.querySelector('[testid="sheet-scroll"]')!;
+        const scrollStyle = flattenedStyle(scroll);
+        expect(scrollStyle.maxHeight).toBe(expectedMax);
+        const order = [
+          'sheet-basis-eyebrow', 'sheet-basis-switch',
+          'sheet-unit-eyebrow', 'sheet-unit-switch', 'sheet-unit-meta',
+          'sheet-sides-eyebrow', 'sheet-sides-switch', 'sheet-sides-meta',
+          'sheet-note-input',
+        ].map((tid) => {
+          const el = container.querySelector(`[testid="${tid}"]`);
+          expect(el).not.toBeNull();
+          expect(scroll.contains(el!)).toBe(true);
+          return Array.from(scroll.querySelectorAll('*')).indexOf(el!);
+        });
+        for (let i = 1; i < order.length; i += 1) expect(order[i - 1]).toBeLessThan(order[i]);
+        // The three segments share one component: the same 48 track floor and 1px rule.
+        for (const tid of ['sheet-basis-switch', 'sheet-unit-switch', 'sheet-sides-switch']) {
+          expect(flattenedStyle(container.querySelector(`[testid="${tid}"]`)).minHeight).toBe(48);
+          expect(flattenedStyle(container.querySelector(`[testid="${tid}"]`)).borderWidth).toBe(1);
+        }
+        // One scroller carries everything: no section sits outside it.
+        for (const tid of ['sheet-basis-eyebrow', 'sheet-sides-meta', 'sheet-note-input']) {
+          expect(scroll.contains(container.querySelector(`[testid="${tid}"]`)!)).toBe(true);
+        }
+      } finally {
+        dims.mockRestore();
+      }
+    };
+    // floor(667 × 0.85) − 120 = 446 (<= 490); floor(844 × 0.85) − 120 = 597, capped at 560.
+    measure(375, 667, 446);
+    expect(446).toBeLessThanOrEqual(490);
+    measure(390, 844, 560);
   });
 
   it('run 16 — at 375×667 the eyebrow, the segment with its figure lines and the station note all scroll together inside the 446 scroller', () => {
@@ -1964,8 +2090,10 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     });
     expect(container.querySelector('[testid="stage-setup-sheet-new-input"]')).toBeNull();
     expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-explain"]')).not.toBeNull();
+    // run 20b: the split squat is each-side, so the fact line names the
+    // leg and says the held load and the volume of one rep.
     expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-fact"]')?.textContent).toBe(
-      'Per hand. 4 sets in 4 sessions, the latest 60 lb per hand (120 lb total).',
+      'Per hand, each leg. 4 sets in 4 sessions, the latest 60 lb per hand (120 lb held, 240 lb a rep).',
     );
     expect(container.querySelector('[testid="stage-setup-sheet-basis-basis-option-total"]')?.textContent).toContain(
       '60 lb stays 60 lb and now reads as 60 lb total. Same for all 4 sets.',
@@ -2567,5 +2695,144 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(
       kg.container.querySelector('[testid="stage-set-row-1"]')?.getAttribute('accessibilitylabel'),
     ).toBe(`Set 1, 27.2 kg ${COPY_MULTIPLY} 10`);
+  });
+
+  describe('run 20b - the lifter can say whether a rep is done on each side, and the station follows at once', () => {
+    const selected = (container: HTMLElement, tid: string) =>
+      container.querySelector(`[testid="${tid}"]`)?.getAttribute('accessibilitystate') ?? '';
+    const openSheet = (container: HTMLElement) =>
+      fireEvent.click(container.querySelector('[testid="stage-station-lines-setup"]')!);
+    const liftDraft = (slug: string, basis: 'per-side' | 'total', sets: DraftExercise['sets'] = []): DraftExercise => ({
+      ...bssDraftLike(),
+      exerciseSlug: slug,
+      exerciseName: SYSTEM_EXERCISES_BY_SLUG[slug].name,
+      loadBasis: basis,
+      sets,
+    });
+
+    it('run 20b - the section speaks the lift\'s own words from the catalog: Each leg at a time selected on Bulgarian Split Squat with its meta line; Both together selected on Lat Pulldown (Each arm at a time: its lats are upper body) and on Back Extension (Each side at a time); Each arm at a time selected on one-arm-dumbbell-row', () => {
+      // Bulgarian Split Squat (family -unilateral): each-side by default, Each leg selected.
+      seedFloorDraft([stationDraft('per-side')]);
+      const squat = renderFloor(queryClient('lb', unitHistory(2, 'lb', 'per-side', 30)));
+      openSheet(squat.container);
+      expect(shown(squat.container, 'stage-setup-sheet-sides-eyebrow')).toBe('ONE SIDE AT A TIME');
+      expect(shown(squat.container, 'stage-setup-sheet-sides-each-label')).toBe('Each leg at a time');
+      expect(shown(squat.container, 'stage-setup-sheet-sides-both-label')).toBe('Both together');
+      expect(selected(squat.container, 'stage-setup-sheet-sides-each')).toContain('selected:true');
+      expect(selected(squat.container, 'stage-setup-sheet-sides-both')).toContain('selected:false');
+      expect(shown(squat.container, 'stage-setup-sheet-sides-meta')).toBe('A rep is done on each side. Volume counts both.');
+      expect(shown(squat.container, 'armed-set-basis-caption')).toBe('lb per hand, each leg, 120 lb a rep');
+      squat.unmount();
+
+      // Lat Pulldown (bilateral): Both together selected; by the binding
+      // word rule (run 20a: primary muscles all upper body) its cell says
+      // Each arm at a time. Back Extension (Back, lower-back) says Each side at a time.
+      useWorkoutStore.getState().resetSession();
+      seedFloorDraft([liftDraft('lat-pulldown', 'total')]);
+      const lat = renderFloor(queryClient('lb', []));
+      openSheet(lat.container);
+      expect(shown(lat.container, 'stage-setup-sheet-sides-each-label')).toBe('Each arm at a time');
+      expect(shown(lat.container, 'stage-setup-sheet-sides-both-label')).toBe('Both together');
+      expect(selected(lat.container, 'stage-setup-sheet-sides-each')).toContain('selected:false');
+      expect(selected(lat.container, 'stage-setup-sheet-sides-both')).toContain('selected:true');
+      expect(shown(lat.container, 'stage-setup-sheet-sides-meta')).toBe('Both sides work in every rep.');
+      lat.unmount();
+
+      useWorkoutStore.getState().resetSession();
+      seedFloorDraft([liftDraft('back-extension', 'total')]);
+      const back = renderFloor(queryClient('lb', []));
+      openSheet(back.container);
+      expect(shown(back.container, 'stage-setup-sheet-sides-each-label')).toBe('Each side at a time');
+      expect(selected(back.container, 'stage-setup-sheet-sides-both')).toContain('selected:true');
+      back.unmount();
+
+      // one-arm-dumbbell-row (the slug says one arm): Each arm at a time selected.
+      useWorkoutStore.getState().resetSession();
+      seedFloorDraft([liftDraft('one-arm-dumbbell-row', 'per-side')]);
+      const row = renderFloor(queryClient('lb', []));
+      openSheet(row.container);
+      expect(shown(row.container, 'stage-setup-sheet-sides-each-label')).toBe('Each arm at a time');
+      expect(selected(row.container, 'stage-setup-sheet-sides-each')).toContain('selected:true');
+      expect(shown(row.container, 'stage-setup-sheet-sides-meta')).toBe('A rep is done on each side. Volume counts both.');
+    });
+
+    it('run 20b - choosing Both together on the split squat changes the caption to 30 lb per hand, 60 lb total; the typed figure stays 30; the sets logged stay; no new block; no history; the save writes false', () => {
+      const historyWrite = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+      seedFloorDraft([
+        stationDraft('per-side', [
+          { localId: 'set-1', position: 1, reps: 10, weight: fromDisplayWeight(30, 'lb'), note: null },
+        ]),
+      ]);
+      const { container } = renderFloor(queryClient('lb', unitHistory(2, 'lb', 'per-side', 30)));
+      // Before: the station counts both legs, the caption says so.
+      typeWeight(container, '30');
+      expect(weightShown(container)).toBe('30');
+      expect(shown(container, 'armed-set-basis-caption')).toBe('lb per hand, each leg, 120 lb a rep');
+
+      openSheet(container);
+      expect(selected(container, 'stage-setup-sheet-sides-each')).toContain('selected:true');
+      fireEvent.click(container.querySelector('[testid="stage-setup-sheet-sides-both"]')!);
+
+      // After, at once and in place.
+      expect(shown(container, 'armed-set-basis-caption')).toBe('lb per hand, 60 lb total');
+      expect(shown(container, 'armed-set-basis-caption')).not.toContain('each leg');
+      expect(weightShown(container)).toBe('30');
+      // The sheet follows: Both together selected, its meta line.
+      expect(selected(container, 'stage-setup-sheet-sides-each')).toContain('selected:false');
+      expect(selected(container, 'stage-setup-sheet-sides-both')).toContain('selected:true');
+      expect(shown(container, 'stage-setup-sheet-sides-meta')).toBe('Both sides work in every rep.');
+      // The draft takes the sides like a basis chosen by hand: one block, its set untouched.
+      const draft = useWorkoutStore.getState().draft!;
+      expect(draft.exercises).toHaveLength(1);
+      expect(draft.exercises[0].localId).toBe('ex-bss-1');
+      expect(draft.exercises[0].sets).toHaveLength(1);
+      expect(draft.exercises[0].sets[0].weight).toBe(fromDisplayWeight(30, 'lb'));
+      expect(draft.exercises[0].eachSide).toBe(false);
+      expect(draft.exercises[0].setupTouched).toBe(true);
+      expect(draft.exercises[0].loadBasis).toBe('per-side');
+      expect(draft.exercises[0].loadUnit).toBeNull();
+      expect(container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
+      expect(historyWrite).not.toHaveBeenCalled();
+      // The save writes the chosen value, by name, never null.
+      const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'lb' });
+      expect(dto!.exercises.map((e) => [e.exerciseName, e.eachSide, e.loadBasis])).toEqual([
+        ['Bulgarian Split Squat', false, 'per-side'],
+      ]);
+      // And back again, in place too.
+      fireEvent.click(container.querySelector('[testid="stage-setup-sheet-sides-each"]')!);
+      expect(shown(container, 'armed-set-basis-caption')).toBe('lb per hand, each leg, 120 lb a rep');
+      expect(useWorkoutStore.getState().draft!.exercises[0].eachSide).toBe(true);
+      expect(useWorkoutStore.getState().draft!.exercises).toHaveLength(1);
+    });
+
+    it('run 20b - choosing Each leg at a time on a bilateral lift (Leg Press) sets true, the caption carries the words, and the save writes true', () => {
+      const historyWrite = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+      // The lift's own history, so the plan arms a figure the lifter can type over.
+      const legPressHistory = unitHistory(2, 'lb', 'total', 120).map((s) => ({
+        ...s,
+        exercises: s.exercises.map((e) => ({ ...e, exerciseId: 'ex-leg-press', exerciseName: 'Leg Press' })),
+      }));
+      seedFloorDraft([liftDraft('leg-press', 'total')]);
+      const { container } = renderFloor(queryClient('lb', legPressHistory));
+      typeWeight(container, '120');
+      expect(weightShown(container)).toBe('120');
+      expect(shown(container, 'armed-set-basis-caption')).toBe('lb total');
+      openSheet(container);
+      expect(shown(container, 'stage-setup-sheet-sides-each-label')).toBe('Each leg at a time');
+      expect(selected(container, 'stage-setup-sheet-sides-both')).toContain('selected:true');
+      fireEvent.click(container.querySelector('[testid="stage-setup-sheet-sides-each"]')!);
+      expect(shown(container, 'armed-set-basis-caption')).toBe('lb, each leg, 240 lb a rep');
+      expect(weightShown(container)).toBe('120');
+      const station = useWorkoutStore.getState().draft!.exercises[0];
+      expect(station.eachSide).toBe(true);
+      expect(station.setupTouched).toBe(true);
+      expect(useWorkoutStore.getState().draft!.exercises).toHaveLength(1);
+      expect(container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
+      expect(historyWrite).not.toHaveBeenCalled();
+      expect(useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'lb' })!.exercises[0].eachSide).toBe(true);
+      // Tapping the selected cell again changes nothing.
+      fireEvent.click(container.querySelector('[testid="stage-setup-sheet-sides-each"]')!);
+      expect(shown(container, 'armed-set-basis-caption')).toBe('lb, each leg, 240 lb a rep');
+    });
   });
 });
