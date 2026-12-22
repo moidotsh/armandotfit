@@ -14,11 +14,13 @@
 //     re-seeded, and a continued session keeps its exact setup & basis.
 //   • Stats — elapsed (useNowTick owns the paired interval), filled
 //     sets, tonnage routed through setVolumeKg with each station's
-//     load basis.
+//     load basis, and both sides for a lift done on each side (run 20a:
+//     the station's chosen value, else its setup's most recent row's,
+//     else the lift's default).
 //   • History — the full shared 200-session history cache for plan
 //     derivation, setup lists, and per-setup all-time records.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   useWorkoutStore,
   useProgramOverrideStore,
@@ -26,7 +28,15 @@ import {
 } from '../stores';
 import { useSessionHistory } from './queries';
 import { useNowTick } from './useNowTick';
-import { resolveLiveSlots, setVolumeKg, formatElapsed } from '../services';
+import {
+  deriveSetupList,
+  resolveEachSide,
+  resolveLiveSlots,
+  setVolumeKg,
+  formatElapsed,
+  setupKey,
+} from '../services';
+import { SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises';
 
 export function useFloorSession() {
   const draft = useWorkoutStore((s) => s.draft);
@@ -105,13 +115,38 @@ export function useFloorSession() {
   // Live stats — tonnage routed through setVolumeKg with each station's
   // own load basis.
   const nowTick = useNowTick();
+  // Run 20a - each station's sides, resolved once per draft/history
+  // change (never per tick): the station's chosen value, else its
+  // setup's most recent row's stored fact, else the lift's default.
+  const eachSideByStation = useMemo(() => {
+    const resolved = new Map<string, boolean>();
+    if (!draft) return resolved;
+    const setupLists = new Map<string, ReturnType<typeof deriveSetupList>>();
+    for (const e of draft.exercises) {
+      let setups = setupLists.get(e.exerciseName);
+      if (!setups) {
+        setups = deriveSetupList(history, e.exerciseName);
+        setupLists.set(e.exerciseName, setups);
+      }
+      const setupValue =
+        setups.find((item) => item.key === setupKey(e.exerciseName, e.setupLabel))
+          ?.eachSide ?? null;
+      const entry = e.exerciseSlug ? SYSTEM_EXERCISES_BY_SLUG[e.exerciseSlug] : undefined;
+      resolved.set(e.localId, resolveEachSide(e.eachSide ?? setupValue, entry));
+    }
+    return resolved;
+  }, [draft, history]);
   const sessionSets = draft
     ? draft.exercises.reduce((n, e) => n + e.sets.length, 0)
     : 0;
   const sessionKg = draft
     ? draft.exercises.reduce(
         (n, e) =>
-          n + e.sets.reduce((m, s) => m + setVolumeKg(s, e.loadBasis), 0),
+          n +
+          e.sets.reduce(
+            (m, s) => m + setVolumeKg(s, e.loadBasis, undefined, eachSideByStation.get(e.localId) ?? false),
+            0,
+          ),
         0,
       )
     : 0;

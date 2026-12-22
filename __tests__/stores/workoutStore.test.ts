@@ -162,6 +162,52 @@ describe('workoutStore', () => {
     expect(kgDto!.exercises.some((e) => e.loadUnit == null)).toBe(false);
   });
 
+  it('toLogSessionDTO writes the effective sides - the lift\'s default, else the setup\'s stored fact, else the station\'s own; never null (20a-each-side-data)', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    // A unilateral lift with no history: the lift's default (each side).
+    useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Bulgarian Split Squat',
+      exerciseSlug: 'bulgarian-split-squat',
+    });
+    // A bilateral lift: not each side.
+    useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Lat Pulldown',
+      exerciseSlug: 'lat-pulldown',
+    });
+    // An imported unilateral lift the catalog knows only by slug.
+    useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Dumbbell Seated One-Leg Calf Raise',
+      exerciseSlug: 'dumbbell-seated-one-leg-calf-raise',
+    });
+
+    // No history: the defaults.
+    const fresh = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
+    expect(fresh!.exercises.map((e) => [e.exerciseName, e.eachSide])).toEqual([
+      ['Bulgarian Split Squat', true],
+      ['Lat Pulldown', false],
+      ['Dumbbell Seated One-Leg Calf Raise', true],
+    ]);
+    expect(fresh!.exercises.some((e) => e.eachSide == null)).toBe(false);
+
+    // History: the split squat's setup was last logged NOT each side, and
+    // the pulldown's each side. The setup's stored fact wins over the default.
+    const sessions: ReadonlyArray<PlanSession> = [
+      {
+        startedAt: '2026-12-01T10:00:00Z',
+        exercises: [
+          { exerciseName: 'Bulgarian Split Squat', setupLabel: null, loadBasis: 'per-side', eachSide: false, sets: [{ weight: 13.6, reps: 10 }] },
+          { exerciseName: 'Lat Pulldown', setupLabel: null, loadBasis: 'total', eachSide: true, sets: [{ weight: 50, reps: 8 }] },
+        ],
+      },
+    ];
+    const withHistory = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg', sessions });
+    expect(withHistory!.exercises.map((e) => [e.exerciseName, e.eachSide])).toEqual([
+      ['Bulgarian Split Squat', false],
+      ['Lat Pulldown', true],
+      ['Dumbbell Seated One-Leg Calf Raise', true],
+    ]);
+  });
+
   it('setDraftExerciseSetup updates label and load basis in place on an empty station', () => {
     useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
     const localId = useWorkoutStore.getState().addExerciseToDraft({

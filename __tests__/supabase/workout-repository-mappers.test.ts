@@ -12,6 +12,7 @@ import {
   toLoggedExercise,
   toLoggedExerciseInsert,
   toLoadUnit,
+  toEachSide,
   workoutRepository,
   type LoggedExerciseRow,
   type RelabelCandidateRow,
@@ -63,6 +64,7 @@ describe('toLoggedExercise — raw column mapping (D2)', () => {
       setupLabel: 'dual pulley',
       loadBasis: 'per-side',
       loadUnit: null,
+      eachSide: null,
       note: 'pin 7',
       rating: 'light',
     });
@@ -154,6 +156,42 @@ describe('load_unit - the equipment unit round trip (17-units-data)', () => {
       exerciseName: 'Lat Pulldown', position: 1, tags: ['per-arm'], sets: [{ reps: 8, weight: 40 }],
     });
     expect(legacy.load_unit).toBeNull();
+    expect(legacy.each_side).toBeNull();
+  });
+});
+
+describe('each_side - the sides fact round trip (20a-each-side-data)', () => {
+  it('writes each_side on a new row and reads it back through toLoggedExercise', () => {
+    const row = toLoggedExerciseInsert('s-1', 'ex-1', {
+      exerciseName: 'Bulgarian Split Squat',
+      position: 1,
+      setupLabel: null,
+      loadBasis: 'per-side',
+      loadUnit: 'lb',
+      eachSide: true,
+      sets: [{ reps: 10, weight: 13.6078 }],
+    });
+    expect(row.each_side).toBe(true);
+
+    // What the wire hands back after the insert: the column reads as the fact.
+    const mapped = toLoggedExercise(makeRow({ ...row, id: 'le-1', rating: null }));
+    expect(mapped.eachSide).toBe(true);
+    // A stored false is a fact too, never read back as null.
+    expect(toLoggedExercise(makeRow({ each_side: false })).eachSide).toBe(false);
+    // An older row, or anything but a boolean, reads null: the lift's
+    // default then decides, in the service layer.
+    expect(toLoggedExercise(makeRow({})).eachSide).toBeNull();
+    expect(
+      toLoggedExercise(makeRow({ each_side: 'yes' as unknown as boolean })).eachSide,
+    ).toBeNull();
+    expect(toEachSide(true)).toBe(true);
+    expect(toEachSide(false)).toBe(false);
+    expect(toEachSide(null)).toBeNull();
+    expect(toEachSide(undefined)).toBeNull();
+    // A caller that does not know the sides writes null, never a guess.
+    expect(toLoggedExerciseInsert('s-1', 'ex-1', {
+      exerciseName: 'Lat Pulldown', position: 1, setupLabel: null, loadBasis: 'total', sets: [],
+    }).each_side).toBeNull();
   });
 });
 
@@ -178,6 +216,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       setup_label: 'incline bench',
       load_basis: 'per-side',
       load_unit: null,
+      each_side: null,
       note: '30 deg',
       rating: 'right',
     });
@@ -200,6 +239,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       setup_label: null,
       load_basis: 'total',
       load_unit: null,
+      each_side: null,
       note: null,
     });
     expect('rating' in row).toBe(false);
@@ -236,6 +276,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       setup_label: null,
       load_basis: null,
       load_unit: null,
+      each_side: null,
       note: null,
     });
     expect('rating' in row).toBe(false);

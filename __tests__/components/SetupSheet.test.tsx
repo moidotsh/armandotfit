@@ -684,6 +684,7 @@ function makeSessionDetailsHistory(
           setupLabel,
           loadBasis: 'total',
           loadUnit: null,
+          eachSide: null,
           rating: 'right',
           note: null,
           sets: [
@@ -743,6 +744,7 @@ function makeLatPulldownDraft(sets: DraftExercise['sets'] = []): DraftExercise {
     setupLabel: null,
     loadBasis: 'total',
     loadUnit: null,
+    eachSide: null,
     setupTouched: false,
     targetRx: '4×8–10',
     rating: null,
@@ -1815,6 +1817,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
             setupLabel: null,
             loadBasis: basis,
             loadUnit: null,
+            eachSide: null,
             rating: 'right',
             note: null,
             sets: [
@@ -1844,6 +1847,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     setupLabel: null,
     loadBasis: 'per-side',
     loadUnit: null,
+    eachSide: null,
     setupTouched: true,
     targetRx: '2×8–10',
     rating: null,
@@ -2120,7 +2124,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].loadBasis).toBe('total');
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
     // The Floor now says the total out loud on the station — which reads total.
-    expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
+    expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb, each leg, 120 lb a rep');
   });
   // ── run 16: the dock's link — the other count, one tap, with UNDO ──
 
@@ -2155,7 +2159,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       expect(link.compareDocumentPosition(fix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // 28 per hand, said with its total.
       expect(weightShown(container)).toBe('28');
-      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
+      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, each leg, 112 lb a rep');
       expect(container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
 
       fireEvent.click(link);
@@ -2163,7 +2167,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       // The station now reads total and the typed number converted on the spot.
       await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('total'));
       expect(weightShown(container)).toBe('56');
-      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
+      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb, each leg, 112 lb a rep');
       // No history was written from the station: the setup's rows are untouched.
       expect(historyWrite).not.toHaveBeenCalled();
       // The Floor's note, with its UNDO.
@@ -2225,7 +2229,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       expect(newBlock.sets).toHaveLength(0);
       expect(newBlock.setupLabel).toBe(logged.setupLabel);
       // The Floor stands on the new block, reading total, with the note.
-      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
+      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb, each leg, 112 lb a rep');
       expect(container.querySelector('[testid="stage-setup-continuity-note-text"]')?.textContent).toBe('Now counting both hands.');
     });
 
@@ -2238,7 +2242,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       fireEvent.click(inPlace.container.querySelector('[testid="stage-setup-continuity-undo"]')!);
       await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('per-side'));
       expect(weightShown(inPlace.container)).toBe('28');
-      expect(inPlace.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
+      expect(inPlace.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, each leg, 112 lb a rep');
       expect(useWorkoutStore.getState().draft?.exercises).toHaveLength(1);
       expect(inPlace.container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
       inPlace.unmount();
@@ -2259,7 +2263,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       expect(restored.loadBasis).toBe('per-side');
       expect(restored.sets).toHaveLength(1);
       expect(weightShown(viaBlock.container)).toBe('28');
-      expect(viaBlock.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
+      expect(viaBlock.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, each leg, 112 lb a rep');
       expect(viaBlock.container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
     });
   });
@@ -2296,6 +2300,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
             setupLabel: null,
             loadBasis: basis,
             loadUnit,
+            eachSide: null,
             rating: 'right',
             note: null,
             sets: [
@@ -2332,6 +2337,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
       setupLabel: null,
       loadBasis: 'total',
       loadUnit: null,
+      eachSide: null,
       setupTouched: true,
       targetRx: '2×8–10',
       rating: null,
@@ -2392,8 +2398,8 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(weightShown(perHand.container)).toBe('60');
     expect(shown(perHand.container, 'armed-set-weight-step-label')).toBe('5 lb');
     expect(shown(perHand.container, 'armed-set-step-hint')).toBe('Step 5 lb per hand');
-    expect(shown(perHand.container, 'armed-set-basis-caption')).toBe('lb per hand, 120 lb total = 54.4 kg');
-    expect(shown(perHand.container, 'armed-set-basis-caption-lifter')).toBe(' = 54.4 kg');
+    expect(shown(perHand.container, 'armed-set-basis-caption')).toBe('lb per hand, each leg, 240 lb a rep = 108.9 kg');
+    expect(shown(perHand.container, 'armed-set-basis-caption-lifter')).toBe(' = 108.9 kg');
     expect(
       perHand.container.querySelector('[testid="armed-set-weight-tap"]')?.getAttribute('accessibilitylabel'),
     ).toBe('Weight, currently 60 pounds per hand — tap to arm weight');
@@ -2402,7 +2408,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
 
     seedFloorDraft([stationDraft('total')]);
     const total = renderFloor(queryClient('kg', unitHistory(2, 'lb', 'total', 60)));
-    expect(shown(total.container, 'armed-set-basis-caption')).toBe('lb total = 27.2 kg');
+    expect(shown(total.container, 'armed-set-basis-caption')).toBe('lb, each leg, 120 lb a rep = 54.4 kg');
     expect(shown(total.container, 'armed-set-step-hint')).toBe('Step 5 lb');
     expect(shown(total.container, 'armed-set-weight-step-label')).toBe('5 lb');
   });
@@ -2428,7 +2434,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
   it('a lifter whose setup speaks the lifter unit sees no second figure and no new words on the dock', () => {
     seedFloorDraft([stationDraft('per-side')]);
     const lb = renderFloor(queryClient('lb', unitHistory(2, 'lb', 'per-side', 60)));
-    expect(shown(lb.container, 'armed-set-basis-caption')).toBe('lb per hand, 120 lb total');
+    expect(shown(lb.container, 'armed-set-basis-caption')).toBe('lb per hand, each leg, 240 lb a rep');
     expect(lb.container.querySelector('[testid="armed-set-basis-caption-lifter"]')).toBeNull();
     expect(dockText(lb.container)).not.toContain('=');
     expect(dockText(lb.container)).not.toContain('54');
@@ -2437,7 +2443,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
 
     seedFloorDraft([stationDraft('total')]);
     const kg = renderFloor(queryClient('kg', unitHistory(2, 'kg', 'total', 27.2)));
-    expect(shown(kg.container, 'armed-set-basis-caption')).toBe('kg total');
+    expect(shown(kg.container, 'armed-set-basis-caption')).toBe('kg, each leg, 54.4 kg a rep');
     expect(kg.container.querySelector('[testid="armed-set-basis-caption-lifter"]')).toBeNull();
     expect(dockText(kg.container)).not.toContain('=');
     // And nothing new on the station above the dock either.
@@ -2455,7 +2461,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(weightShown(container)).toBe('27.2');
     expect(shown(container, 'armed-set-weight-step-label')).toBe('2.5 kg');
     expect(shown(container, 'armed-set-step-hint')).toBe('Step 2.5 kg');
-    expect(shown(container, 'armed-set-basis-caption')).toBe('kg total');
+    expect(shown(container, 'armed-set-basis-caption')).toBe('kg, each leg, 54.4 kg a rep');
     expect(shown(container, 'stage-station-lines-last')).toContain('27.2 × 10');
     expect(shown(container, 'stage-station-lines-plan')).toContain('27.2');
 
@@ -2471,7 +2477,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(weightShown(container)).toBe('60');
     expect(shown(container, 'armed-set-weight-step-label')).toBe('5 lb');
     expect(shown(container, 'armed-set-step-hint')).toBe('Step 5 lb');
-    expect(shown(container, 'armed-set-basis-caption')).toBe('lb total = 27.2 kg');
+    expect(shown(container, 'armed-set-basis-caption')).toBe('lb, each leg, 120 lb a rep = 54.4 kg');
     expect(shown(container, 'stage-station-lines-last')).toContain('60 × 10');
     expect(shown(container, 'stage-station-lines-plan')).toContain('60');
     expect(shown(container, 'stage-station-lines-plan')).not.toContain('27.2');
@@ -2506,7 +2512,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(draft.exercises[0].sets[0].weight).toBe(27.2);
     expect(draft.exercises[0].loadUnit).toBe('lb');
     // The set row and the figure speak the station unit now: 27.2 kg is 60 lb.
-    expect(shown(container, 'armed-set-basis-caption')).toBe('lb per hand, 120 lb total = 54.4 kg');
+    expect(shown(container, 'armed-set-basis-caption')).toBe('lb per hand, each leg, 240 lb a rep = 108.9 kg');
 
     // The save (run 17 path) writes lb for this station, by name.
     const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
@@ -2523,7 +2529,7 @@ describe('run 18 — the station works in the unit printed on the equipment, and
     expect(after.exercises[1].loadUnit).toBe('lb');
     expect(after.exercises[1].loadBasis).toBe('total');
     // The new block reads total: its figure is the Today figure in that count (120 lb), in the chosen unit.
-    expect(shown(container, 'armed-set-basis-caption')).toBe('lb total = 54.4 kg');
+    expect(shown(container, 'armed-set-basis-caption')).toBe('lb, each leg, 239.8 lb a rep = 108.8 kg');
   });
 
   it('run 18b - a logged set of 28 lb on a pound setup prints 28 in the set row, with no unit word and no kilogram figure; the remove summary names the station unit; the control in kilograms is unchanged', () => {

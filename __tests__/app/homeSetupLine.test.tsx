@@ -119,6 +119,7 @@ function makeDay2History(opts: {
           setupLabel: opts.latSetup,
           loadBasis: 'total',
           loadUnit: null,
+          eachSide: null,
           note: null,
           rating: 'light',
           sets: [
@@ -142,6 +143,7 @@ function makeDay2History(opts: {
           setupLabel: opts.curlSetup === null ? '' : opts.curlSetup,
           loadBasis: 'per-side',
           loadUnit: null,
+          eachSide: null,
           note: null,
           rating: 'light',
           sets: [

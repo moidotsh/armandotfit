@@ -41,6 +41,7 @@ function makeHistorySession(): SessionWithDetails {
         setupLabel: 'dual pulley',
         loadBasis: 'total',
         loadUnit: null,
+        eachSide: null,
         note: null,
         rating: 'light',
         sets: [
@@ -64,6 +65,7 @@ function makeHistorySession(): SessionWithDetails {
         setupLabel: 'standing',
         loadBasis: 'per-side',
         loadUnit: null,
+        eachSide: null,
         note: null,
         rating: 'right',
         sets: [
@@ -87,6 +89,7 @@ function makeHistorySession(): SessionWithDetails {
         setupLabel: 'high cable',
         loadBasis: 'total',
         loadUnit: null,
+        eachSide: null,
         note: null,
         rating: 'right',
         sets: [

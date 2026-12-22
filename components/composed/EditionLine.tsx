@@ -11,7 +11,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../../context';
 import { theme, PRESS_DIP } from '../../constants';
-import { rowLoadBasis, setVolumeKg } from '../../services';
+import { resolveEachSide, rowLoadBasis, setVolumeKg } from '../../services';
 import { bodyweightAsOf } from '../../utils/bodyweight';
 import { useBodyweightHistory } from '../../hooks/queries';
 import { SYSTEM_EXERCISES } from '../../shared/exercises';
@@ -44,6 +44,9 @@ export interface EditionExerciseInput {
   exerciseName: string;
   setupLabel?: string | null;
   loadBasis?: string | null;
+  /** Run 20a - the stored sides fact (null on older rows; the lift's
+   *  default then decides the tonnage). */
+  eachSide?: boolean | null;
   tags?: ReadonlyArray<string> | null;
   sets?: ReadonlyArray<{ weight: number | null; reps: number | null }>;
 }
@@ -77,7 +80,8 @@ export function formatEditionFigure(
   return null;
 }
 
-/** Pure session tonnage in storage kg through `setVolumeKg` with each block's own basis. */
+/** Pure session tonnage in storage kg through `setVolumeKg` with each block's own basis
+ *  (and both sides when the lift is done on each side - run 20a). */
 export function deriveEditionTonnageKg(
   exercises: ReadonlyArray<EditionExerciseInput>,
   startedAt: string,
@@ -98,10 +102,11 @@ export function deriveEditionTonnageKg(
       tags: e.tags,
       sets: [],
     });
+    const eachSide = resolveEachSide(e.eachSide ?? null, entry);
     return (
       n +
       (e.sets ?? []).reduce(
-        (acc, s) => acc + setVolumeKg(s, basis, effectiveBw),
+        (acc, s) => acc + setVolumeKg(s, basis, effectiveBw, eachSide),
         0,
       )
     );

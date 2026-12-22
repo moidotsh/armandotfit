@@ -16,6 +16,123 @@ export const SINGLE_IMPLEMENT_DUMBBELL_SLUGS: readonly string[] = [
   'plie-dumbbell-squat',
 ];
 
+/**
+ * EACH SIDE (run 20a, owner decision 2026-12-22). The catalog says a
+ * lift is unilateral two ways: a handful of core lifts carry a family
+ * ending in `-unilateral`, and the hundreds of imported lifts carry a
+ * generic family and say it only in their slug (`one-arm-dumbbell-row`,
+ * `single-leg-...`). A default built on the family alone would miss
+ * almost all of them, so the slug is read too. `alternating-...` is
+ * deliberately NOT here: an alternating curl is one rep per arm by the
+ * catalog's own count, and its basis already says how it is loaded.
+ */
+export const EACH_SIDE_SLUG_FRAGMENTS: readonly string[] = [
+  'one-arm',
+  'single-arm',
+  'one-leg',
+  'single-leg',
+];
+
+/** The leg categories the catalog uses (`category` on a core entry). */
+export const LEG_CATEGORIES: readonly string[] = [
+  'Upper Leg',
+  'Lower Leg',
+  'Glutes',
+  'Calves',
+  'Hamstrings',
+  'Quadriceps',
+];
+
+/** The upper-body muscle vocabulary, for `sideWord`: a lift whose
+ *  primary muscles are all from this list is worked with the arms. */
+const UPPER_BODY_MUSCLES: ReadonlySet<string> = new Set([
+  'chest',
+  'upper-chest',
+  'lower-chest',
+  'upper-back',
+  'lats',
+  'traps',
+  'rhomboids',
+  'front-delts',
+  'side-delts',
+  'rear-delts',
+  'biceps',
+  'triceps',
+  'forearms',
+]);
+
+/** The catalog facts the sides model reads. Nothing is written to the
+ *  catalog; the default and the word read it as it is. */
+export interface SideExercise {
+  slug: string;
+  family?: string;
+  category?: string;
+  primaryMuscles?: readonly string[];
+}
+
+/** The word a caption uses for the side: follows the lift. */
+export type SideWord = 'each leg' | 'each arm' | 'each side';
+
+/**
+ * The default sides fact for a lift: true when the catalog family ends
+ * in `-unilateral` OR the slug says one arm or one leg
+ * (`EACH_SIDE_SLUG_FRAGMENTS`); else false. A lift the catalog does not
+ * know (no slug) is bilateral. This is the fallback only: a row's stored
+ * `each_side` wins, then the setup's most recent row's.
+ */
+export function defaultEachSide(exercise: {
+  slug: string;
+  family?: string;
+}): boolean {
+  const slug = exercise.slug.toLowerCase();
+  if (EACH_SIDE_SLUG_FRAGMENTS.some((fragment) => slug.includes(fragment))) {
+    return true;
+  }
+  return (exercise.family ?? '').toLowerCase().endsWith('-unilateral');
+}
+
+/**
+ * The station's sides, resolved once: the setup's value (its most
+ * recent row's stored `each_side`, null when none), else the lift's
+ * default. A row resolves the same way with its own stored value.
+ */
+export function resolveEachSide(
+  setupValue: boolean | null | undefined,
+  exercise: SideExercise | null | undefined,
+): boolean {
+  if (typeof setupValue === 'boolean') return setupValue;
+  return defaultEachSide(exercise ?? { slug: '' });
+}
+
+/**
+ * The side word, following the lift: `each leg` when the slug says one
+ * leg, or the family is a knee- or hip-dominant one, or the category
+ * names a leg; `each arm` when the slug says one arm, or the primary
+ * muscles are all upper body; else `each side`.
+ */
+export function sideWord(exercise: SideExercise): SideWord {
+  const slug = exercise.slug.toLowerCase();
+  const family = (exercise.family ?? '').toLowerCase();
+  const category = (exercise.category ?? '').trim().toLowerCase();
+  if (
+    slug.includes('one-leg') ||
+    slug.includes('single-leg') ||
+    family.startsWith('knee-dominant') ||
+    family.startsWith('hip-dominant') ||
+    LEG_CATEGORIES.some((c) => c.toLowerCase() === category)
+  ) {
+    return 'each leg';
+  }
+  if (slug.includes('one-arm') || slug.includes('single-arm')) {
+    return 'each arm';
+  }
+  const muscles = exercise.primaryMuscles ?? [];
+  if (muscles.length > 0 && muscles.every((m) => UPPER_BODY_MUSCLES.has(m))) {
+    return 'each arm';
+  }
+  return 'each side';
+}
+
 // Canonical legacy backfill axis order: stance, grip, attachment, implement,
 // pulley, station.
 const LEGACY_AXIS_MEMBERS: readonly (readonly string[])[] = [
@@ -140,6 +257,25 @@ export function isLoadBasisLocked(modality: string): boolean {
 
 export function totalLoadKg(weightKg: number, basis: LoadBasis): number {
   return basis === 'per-side' ? weightKg * 2 : weightKg;
+}
+
+/**
+ * THE VOLUME LOAD (run 20a) - the load one rep MOVES, in kg, when the
+ * lift is done on each side: the held load (`totalLoadKg`) times two,
+ * with the effective bodyweight inside the doubled load (one body
+ * lifts per side). When the lift is not each-side this is exactly the
+ * held load plus the bodyweight, as before. Every volume or tonnage sum
+ * calls this; the estimated one-rep max, records and the plan never do
+ * (strength keeps the held load, `totalLoadKg`).
+ */
+export function volumeLoadKg(
+  weightKg: number,
+  basis: LoadBasis,
+  eachSide = false,
+  bodyweightEffectiveKg?: number,
+): number {
+  const load = totalLoadKg(weightKg, basis) + (bodyweightEffectiveKg ?? 0);
+  return eachSide ? load * 2 : load;
 }
 
 export function fromTotalLoadKg(totalKg: number, basis: LoadBasis): number {

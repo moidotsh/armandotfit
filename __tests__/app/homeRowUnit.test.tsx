@@ -93,6 +93,7 @@ function makeDay2History(opts: {
           setupLabel: LAT_SETUP,
           loadBasis: 'total',
           loadUnit: opts.rowUnit,
+          eachSide: null,
           note: null,
           rating: 'light',
           sets: [
@@ -116,6 +117,7 @@ function makeDay2History(opts: {
           setupLabel: '',
           loadBasis: 'per-side',
           loadUnit: opts.rowUnit,
+          eachSide: null,
           note: null,
           rating: 'light',
           sets: [

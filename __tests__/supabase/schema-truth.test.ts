@@ -85,13 +85,13 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     ]);
   });
 
-  it('equipment_unit migration sorts last, after setup_model, and holds exactly one nullable add-column (17-units-data)', () => {
+  it('equipment_unit migration sorts after setup_model, and holds exactly one nullable add-column (17-units-data)', () => {
     const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 2]).toBe('20270502000000_setup_model.sql');
-    expect(files[files.length - 1]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 3]).toBe('20270502000000_setup_model.sql');
+    expect(files[files.length - 2]).toBe('20270503000000_equipment_unit.sql');
 
     const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
     // The header carries the owner's sanction and the three refusals.
@@ -113,6 +113,40 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
 
     expect(statements).toEqual([
       'alter table public.logged_exercises add column if not exists load_unit text',
+    ]);
+    expect(sql.match(/alter table/gi)).toHaveLength(1);
+    expect(sql.match(/add column if not exists/gi)).toHaveLength(1);
+  });
+
+  it('each_side migration sorts last, after equipment_unit, and holds exactly one nullable add-column (20a-each-side-data)', () => {
+    const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files[files.length - 1]).toBe('20270503000001_each_side.sql');
+
+    const sql = read('supabase/migrations/20270503000001_each_side.sql');
+    // The header carries the owner's sanction and his example, and the refusals.
+    expect(sql).toContain('2026-12-22');
+    expect(sql).toContain('Bulgarian Split Squats');
+    expect(sql).toContain('120 lb');
+    expect(sql).toContain('No grants change');
+    expect(sql).toContain('no CHECK constraint');
+    expect(sql).toContain('No data backfill');
+    expect(sql).toContain('Reversing');
+    expect(sql).not.toMatch(/grant\s/i);
+
+    // Strip comment lines; exactly ONE ADD COLUMN IF NOT EXISTS statement remains.
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim().replace(/\s+/g, ' '))
+      .filter((s) => s.length > 0);
+
+    expect(statements).toEqual([
+      'alter table public.logged_exercises add column if not exists each_side boolean',
     ]);
     expect(sql.match(/alter table/gi)).toHaveLength(1);
     expect(sql.match(/add column if not exists/gi)).toHaveLength(1);
@@ -167,6 +201,7 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
       setupLabel: 'dual pulley',
       loadBasis: sameBasis,
       loadUnit: null,
+      eachSide: null,
       note: null,
       rating: null,
     };

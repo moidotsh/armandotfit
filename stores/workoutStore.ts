@@ -61,6 +61,7 @@ import {
   normalizeSetupLabel,
   programWindows,
   resolveDefaultSetup,
+  resolveEachSide,
   resolveLiveSlots,
   resolveStationUnit,
   setupKey,
@@ -103,6 +104,12 @@ export interface DraftExercise {
    *  setup's own unit, else the lifter's, and the save writes that
    *  resolved unit - a new row never saves null. */
   loadUnit: WeightUnit | null;
+  /** EACH SIDE (run 20a): true when a rep is done on each side and the
+   *  volume counts both. Null: not chosen (no control until run 20b) -
+   *  the station resolves it (the setup's most recent row's stored
+   *  fact, else the lift's default), and the save writes that resolved
+   *  value - a new row never saves null. */
+  eachSide: boolean | null;
   /** True once the lifter chose setup/basis by hand (or seeded from a
    *  continued session), so late-arriving history never overwrites it. */
   setupTouched?: boolean;
@@ -225,6 +232,8 @@ interface WorkoutState {
       setupLabel?: string | null;
       loadBasis?: LoadBasis;
       loadUnit?: WeightUnit | null;
+      /** Run 20a - the continued station's sides carry with its unit. */
+      eachSide?: boolean | null;
       targetRx: string | null;
       sets?: Array<{ weight: number | null; reps: number }>;
     }>;
@@ -274,19 +283,31 @@ interface WorkoutState {
   setDraftNotes: (notes: string | null) => void;
   /** Update a station's setup label and load basis in place (used when 0 sets are logged or basis toggles).
    *  run 18: `setup.loadUnit`, when given, is kept with them (the unit printed
-   *  on the equipment, chosen by hand); absent, the station keeps its own. */
+   *  on the equipment, chosen by hand); absent, the station keeps its own.
+   *  run 20a: the same for `setup.eachSide`. */
   setDraftExerciseSetup: (
     exerciseLocalId: string,
-    setup: { setupLabel: string | null; loadBasis: LoadBasis; loadUnit?: WeightUnit | null },
+    setup: {
+      setupLabel: string | null;
+      loadBasis: LoadBasis;
+      loadUnit?: WeightUnit | null;
+      eachSide?: boolean | null;
+    },
   ) => void;
   /** Insert a fresh station block for the same movement directly after
    *  the given station (used when switching setup after >=1 set is logged),
    *  renumbering positions and selecting the new block. Returns its localId.
    *  run 18: the block takes `setup.loadUnit` when given (the station's
-   *  chosen unit carries across a basis switch), else null. */
+   *  chosen unit carries across a basis switch), else null. run 20a: the
+   *  same for `setup.eachSide`. */
   insertSetupBlockAfter: (
     exerciseLocalId: string,
-    setup: { setupLabel: string | null; loadBasis: LoadBasis; loadUnit?: WeightUnit | null },
+    setup: {
+      setupLabel: string | null;
+      loadBasis: LoadBasis;
+      loadUnit?: WeightUnit | null;
+      eachSide?: boolean | null;
+    },
   ) => string;
   /** Re-resolve default setup and load basis from late-arriving history
    *  for every station the lifter has not touched (0 sets and not chosen
@@ -453,8 +474,10 @@ export const useWorkoutStore = create<WorkoutState>()(
             authoredLabel: null,
             setupLabel: normalizeSetupLabel(e.setupLabel),
             loadBasis: normalizeLoadBasis(e.loadBasis),
-            // The continued station is the same equipment: its unit carries.
+            // The continued station is the same equipment: its unit and
+            // its sides carry.
             loadUnit: e.loadUnit ?? null,
+            eachSide: e.eachSide ?? null,
             setupTouched: true,
             targetRx: e.targetRx,
             rating: null,
@@ -516,6 +539,7 @@ export const useWorkoutStore = create<WorkoutState>()(
               ? normalizeLoadBasis(exercise.loadBasis)
               : resolved.loadBasis,
           loadUnit: null,
+          eachSide: null,
           ...(exercise.setupLabel !== undefined || exercise.loadBasis !== undefined
             ? { setupTouched: true }
             : {}),
@@ -649,6 +673,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
             loadUnit: null,
+            eachSide: null,
             targetRx: rxLabel(slot),
             rating: null,
             note: null,
@@ -691,6 +716,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
             loadUnit: null,
+            eachSide: null,
             targetRx: rxLabel(slot),
             rating: null,
             note: null,
@@ -801,6 +827,9 @@ export const useWorkoutStore = create<WorkoutState>()(
                     // run 18 - a unit chosen by hand is kept; absent, the
                     // station keeps the one it had (null = it resolves it).
                     ...(setup.loadUnit !== undefined ? { loadUnit: setup.loadUnit } : {}),
+                    // run 20a - the same for the sides fact (the control
+                    // itself is run 20b).
+                    ...(setup.eachSide !== undefined ? { eachSide: setup.eachSide } : {}),
                     setupTouched: true,
                   }
                 : e,
@@ -825,6 +854,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           setupLabel: normalizeSetupLabel(setup.setupLabel),
           loadBasis: normalizeLoadBasis(setup.loadBasis),
           loadUnit: setup.loadUnit ?? null,
+          eachSide: setup.eachSide ?? null,
           setupTouched: true,
           targetRx: source.targetRx,
           rating: null,
@@ -938,6 +968,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
             loadUnit: null,
+            eachSide: null,
           };
         });
 
@@ -966,6 +997,9 @@ export const useWorkoutStore = create<WorkoutState>()(
                     authoredLabel: null,
                     setupLabel: resolved.label,
                     loadBasis: resolved.loadBasis,
+                    // The sides are the lift's: a swapped station resolves
+                    // the new lift's default (run 20a).
+                    eachSide: null,
                     setupTouched: false,
                   }
                 : e
@@ -1066,6 +1100,9 @@ export const useWorkoutStore = create<WorkoutState>()(
         // station's resolved unit - its setup's (the most recent row's,
         // read from the cached history), else the lifter's own. A new row
         // never saves null: that is how the next session knows the unit.
+        // THE SIDES (run 20a): the same ladder - chosen on the station,
+        // else the setup's most recent row's stored fact, else the lift's
+        // default from the catalog. Never null.
         const setupLists = new Map<string, SetupSummary[]>();
         const exercises: LoggedExerciseInputDTO[] = draft.exercises.map((e) => {
           let setups = setupLists.get(e.exerciseName);
@@ -1074,13 +1111,19 @@ export const useWorkoutStore = create<WorkoutState>()(
             setupLists.set(e.exerciseName, setups);
           }
           const key = setupKey(e.exerciseName, e.setupLabel);
-          const setupUnit = setups.find((item) => item.key === key)?.unit ?? null;
+          const setup = setups.find((item) => item.key === key);
+          const setupUnit = setup?.unit ?? null;
+          const setupEachSide = setup?.eachSide ?? null;
+          const catalogEntry = e.exerciseSlug
+            ? SYSTEM_EXERCISES_BY_SLUG[e.exerciseSlug]
+            : undefined;
           return {
             exerciseName: e.exerciseName,
             position: e.position,
             setupLabel: e.setupLabel,
             loadBasis: e.loadBasis,
             loadUnit: e.loadUnit ?? resolveStationUnit(setupUnit, lifterUnit),
+            eachSide: resolveEachSide(e.eachSide ?? setupEachSide, catalogEntry),
             note: e.note,
             rating: e.rating,
             sets: e.sets
@@ -1132,7 +1175,10 @@ export const useWorkoutStore = create<WorkoutState>()(
       // v4: DraftExercise gains loadUnit (the unit printed on the
       // equipment); every older exercise loads null - not chosen, so the
       // station reads in the setup's unit, else the lifter's.
-      version: 4,
+      // v5: DraftExercise gains eachSide (run 20a: a rep on each side);
+      // every older exercise loads null - not chosen, so the station
+      // resolves the setup's stored fact, else the lift's default.
+      version: 5,
       migrate: (persisted, fromVersion) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const state = persisted as Record<string, unknown>;
@@ -1200,6 +1246,18 @@ export const useWorkoutStore = create<WorkoutState>()(
               if (!rawEx || typeof rawEx !== 'object') return rawEx;
               const ex = rawEx as Record<string, unknown>;
               return { ...ex, loadUnit: null };
+            }),
+          };
+        }
+
+        if (fromVersion < 5 && Array.isArray(draft.exercises)) {
+          // Only the new field is added; nothing else of the draft moves.
+          draft = {
+            ...draft,
+            exercises: draft.exercises.map((rawEx) => {
+              if (!rawEx || typeof rawEx !== 'object') return rawEx;
+              const ex = rawEx as Record<string, unknown>;
+              return { ...ex, eachSide: null };
             }),
           };
         }

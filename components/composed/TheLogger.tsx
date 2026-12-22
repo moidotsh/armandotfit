@@ -54,7 +54,7 @@ import {
   PRESS_DIP,
   PRESS_DIP_PLATE,
 } from '../../constants';
-import { totalLoadKg, type LoadBasis } from '../../services';
+import { totalLoadKg, volumeLoadKg, type LoadBasis } from '../../services';
 import {
   joinFacts,
   weightStep,
@@ -111,6 +111,11 @@ export interface TheLoggerProps {
   lifterUnit?: WeightUnit;
   /** Load basis for the weight figure ('total' | 'per-side'). */
   loadBasis?: LoadBasis;
+  /** run 20a - the station's sides when a rep is done on each side: the
+   *  caption names it with the lift's word and ends in the volume load
+   *  of one rep (`30 lb per hand, each leg, 120 lb a rep`). Absent (or
+   *  `eachSide: false`) the caption is exactly as before. */
+  side?: LoggerSideCaption | null;
   /** d25 — the way in from the gym floor. `canFixPastSets` is true when
    *  the setup sheet's "Fix past sets" button would show (the setup is
    *  per hand and has logged rows in history); then the helper line ends
@@ -307,6 +312,25 @@ function ExpressionField({
   );
 }
 
+/** Run 20a - the station's sides as the caption needs them: the fact
+ *  (a rep is done on each side) and the lift's word for it. */
+export interface LoggerSideCaption {
+  eachSide: boolean;
+  side: 'each leg' | 'each arm' | 'each side';
+}
+
+/** Run 20a - the volume load of one rep in the display unit, through the
+ *  app's formatter (whole pounds, one decimal in kilograms): the held
+ *  load, both sides counted (`volumeLoadKg`). */
+export function loggerRepFigure(
+  unit: WeightUnit,
+  loadBasis: LoadBasis,
+  weight: number,
+): number {
+  const kg = volumeLoadKg(fromDisplayWeight(weight, unit), loadBasis, true);
+  return roundDisplayWeight(toDisplayWeight(kg, unit));
+}
+
 /**
  * The caption under the weight figure (d22): `{unit} per hand` on a
  * per-side station — never "per side", which reads as the working leg
@@ -314,12 +338,27 @@ function ExpressionField({
  * weight set on a per-hand station the total is said out loud, computed
  * at read from the armed figure (`totalLoadKg`, shown in the display
  * unit): `{unit} per hand, {total} {unit} total`.
+ *
+ * Run 20a: when the station is each-side the caption says so, with the
+ * lift's word, and its last figure is the volume load of one rep (both
+ * sides counted, `volumeLoadKg`): `{unit} per hand, each leg, {rep} {unit}
+ * a rep` on a per-hand station, `{unit}, each leg, {rep} {unit} a rep` on
+ * a total one. Without a typed weight the word still names the side:
+ * `{unit} per hand, each leg`. A station that is not each-side prints
+ * exactly what it printed before.
  */
 export function loggerBasisCaption(
   unit: WeightUnit,
   loadBasis: LoadBasis,
   weight: number | null,
+  side?: LoggerSideCaption | null,
 ): string {
+  if (side?.eachSide) {
+    const typed = weight == null ? '' : `, ${loggerRepFigure(unit, loadBasis, weight)} ${unit} a rep`;
+    return loadBasis === 'per-side'
+      ? `${unit} per hand, ${side.side}${typed}`
+      : `${unit}, ${side.side}${typed}`;
+  }
   if (loadBasis !== 'per-side') return `${unit} total`;
   if (weight == null) return `${unit} per hand`;
   const totalKg = totalLoadKg(fromDisplayWeight(weight, unit), 'per-side');
@@ -333,20 +372,25 @@ export function loggerBasisCaption(
  * run 18 - the second figure of the caption: the lifter's own unit once,
  * after an equals sign, when the station's unit is not the lifter's. The
  * figure converted is the caption's own (the total on a per-hand station,
- * the typed figure on a total station), through the app's formatter (whole
- * pounds, one decimal in kilograms). Null when the two units agree or
- * nothing is typed - then nothing is added, exactly as before.
+ * the typed figure on a total station; run 20a: the one-rep volume load
+ * on an each-side station), through the app's formatter (whole pounds,
+ * one decimal in kilograms). Null when the two units agree or nothing
+ * is typed - then nothing is added, exactly as before.
  */
 export function loggerLifterFigure(
   unit: WeightUnit,
   loadBasis: LoadBasis,
   weight: number | null,
   lifterUnit: WeightUnit,
+  side?: LoggerSideCaption | null,
 ): string | null {
   if (weight == null || lifterUnit === unit) return null;
-  const typedKg = fromDisplayWeight(weight, unit);
-  const totalKg = loadBasis === 'per-side' ? totalLoadKg(typedKg, 'per-side') : typedKg;
-  const figure = roundForUnit(toDisplayWeight(totalKg, lifterUnit), lifterUnit);
+  const figureKg = side?.eachSide
+    ? volumeLoadKg(fromDisplayWeight(weight, unit), loadBasis, true)
+    : loadBasis === 'per-side'
+      ? totalLoadKg(fromDisplayWeight(weight, unit), 'per-side')
+      : fromDisplayWeight(weight, unit);
+  const figure = roundForUnit(toDisplayWeight(figureKg, lifterUnit), lifterUnit);
   return ` = ${figure} ${lifterUnit}`;
 }
 
@@ -360,17 +404,19 @@ function roundForUnit(value: number, unit: WeightUnit): number {
 /** run 18 - the caption as one line: the station's caption, then the
  *  lifter's figure when there is one. On the small phone the per-hand
  *  caption drops only the word `total` (`lb per hand, 120 lb = 54.4 kg`),
- *  so the line stays whole; the figure it converts does not change. */
+ *  so the line stays whole; the figure it converts does not change. Run
+ *  20a: an each-side caption has no `total` word to drop and stays whole. */
 export function loggerCaption(
   unit: WeightUnit,
   loadBasis: LoadBasis,
   weight: number | null,
   lifterUnit: WeightUnit = unit,
   compact = false,
+  side?: LoggerSideCaption | null,
 ): { text: string; lifterFigure: string | null } {
-  const lifterFigure = loggerLifterFigure(unit, loadBasis, weight, lifterUnit);
-  let station = loggerBasisCaption(unit, loadBasis, weight);
-  if (lifterFigure && compact && loadBasis === 'per-side') {
+  const lifterFigure = loggerLifterFigure(unit, loadBasis, weight, lifterUnit, side);
+  let station = loggerBasisCaption(unit, loadBasis, weight, side);
+  if (lifterFigure && compact && loadBasis === 'per-side' && !side?.eachSide) {
     const totalKg = totalLoadKg(fromDisplayWeight(weight!, unit), 'per-side');
     const total = roundDisplayWeight(toDisplayWeight(totalKg, unit));
     station = `${unit} per hand, ${total} ${unit}`;
@@ -445,6 +491,7 @@ export function TheLogger({
   unit = 'kg',
   lifterUnit,
   loadBasis = 'total',
+  side = null,
   canFixPastSets = false,
   onFixPastSets,
   twoImplements = false,
@@ -513,8 +560,9 @@ export function TheLogger({
   const repsText = reps == null ? '—' : String(Math.max(0, Math.round(reps)));
 
   // run 18 - the caption: the station's unit first, the lifter's own
-  // figure once after an equals sign when the two differ.
-  const caption = loggerCaption(unit, loadBasis, weight, lifterUnit ?? unit, compact);
+  // figure once after an equals sign when the two differ. Run 20a: an
+  // each-side station says so and ends in the one-rep volume load.
+  const caption = loggerCaption(unit, loadBasis, weight, lifterUnit ?? unit, compact, side);
   const resolvedBasisCaption = caption.text;
   const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
   const basisWords = loadBasis === 'per-side' ? `${unitWords} per hand` : unitWords;

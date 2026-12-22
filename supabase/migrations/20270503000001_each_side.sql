@@ -1,0 +1,35 @@
+-- 20270503000001_each_side.sql
+-- EACH SIDE - a rep is done on each side, per logged lift.
+--
+-- WHY: Owner-sanctioned on 2026-12-22 ("do whatever just make sure its
+-- done"). The owner's example: Bulgarian Split Squats holding a 30 lb
+-- dumbbell - the volume of a rep is 30 x 2 (two hands) x 2 (two legs) =
+-- 120 lb, or 30 x 1 (one hand) x 2 (two legs) = 60 lb; the load basis
+-- alone cannot say it, because the basis doubles the hands once and
+-- the legs' factor does not exist. One nullable column on
+-- public.logged_exercises:
+--   - each_side boolean - true when a rep of that lift is done on each
+--     side (each leg, each arm); the volume doubles the moved load.
+--
+-- Strength does not change (decision): the estimated one-rep max,
+-- records and the plan keep comparing the held load
+-- (totalLoadKg(weight, load_basis)), as today. Only volume and tonnage
+-- count both sides, through the one helper volumeLoadKg.
+--
+-- The default is the lift's: a row with a NULL each_side resolves
+-- through defaultEachSide - true when the catalog family ends in
+-- '-unilateral' or the slug says one-arm, single-arm, one-leg or
+-- single-leg (read from the catalog as it is, never written to it); else
+-- false. Existing rows are NULL and read by that rule - past volume of
+-- unilateral lifts doubles, which is the owner's arithmetic - and no
+-- row is rewritten. Every new row writes its resolved value explicitly,
+-- never null - that is how the next session knows the setup's sides.
+--
+-- No data backfill. No grants change (the new column rides
+-- public.logged_exercises privileges, following the
+-- 20270502000000_setup_model.sql precedent), no CHECK constraint, and
+-- no rewrite of the greenslate file. Reversing this migration is
+-- dropping one column.
+
+alter table public.logged_exercises
+  add column if not exists each_side boolean;

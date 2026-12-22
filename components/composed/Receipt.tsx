@@ -31,6 +31,7 @@ import { queryKeys } from '../../lib/react-query';
 import { navigateToRegister, navigateToWorkoutDetail, safeGoBack } from '../../navigation';
 import {
   COPY_MULTIPLY,
+  resolveEachSide,
   resolveLiveSlots,
   setVolumeKg,
   WorkoutService,
@@ -74,6 +75,9 @@ export interface ReceiptBlockInput {
    *  rows saved before the unit was carried, and the block then reads in
    *  the lifter's own unit). Storage stays kg. */
   loadUnit?: WeightUnit | null;
+  /** Run 20a - the stored sides fact (true: a rep on each side; null on
+   *  older rows, and the lift's default decides the block's tonnage). */
+  eachSide?: boolean | null;
   tags?: ReadonlyArray<string> | null;
   sets: ReadonlyArray<{
     weight: number | null;
@@ -238,7 +242,9 @@ export function deriveReceiptBlock(args: {
   };
 }
 
-/** Pure session tonnage in storage kg through the one load accessor (`setVolumeKg`). */
+/** Pure session tonnage in storage kg through the one load accessor (`setVolumeKg`).
+ *  Run 20a: a lift done on each side counts both - the block's stored sides
+ *  fact, else the lift's default (`resolveEachSide`). */
 export function deriveReceiptTonnageKg(
   exercises: ReadonlyArray<ReceiptBlockInput>,
   bodyweightKg: number | null,
@@ -255,9 +261,10 @@ export function deriveReceiptTonnageKg(
       tags: ex.tags,
       sets: [],
     });
+    const eachSide = resolveEachSide(ex.eachSide ?? null, entry);
     return (
       total +
-      ex.sets.reduce((acc, s) => acc + setVolumeKg(s, basis, effectiveBw), 0)
+      ex.sets.reduce((acc, s) => acc + setVolumeKg(s, basis, effectiveBw, eachSide), 0)
     );
   }, 0);
 }
@@ -459,8 +466,9 @@ export function Receipt({ id }: ReceiptProps) {
         setupLabel: rowSetupLabel(ex),
         loadBasis: rowLoadBasis(ex),
         // The continued station is the same equipment: the unit this lift
-        // was typed in carries to it (run 19).
+        // was typed in carries to it (run 19), and so do its sides (20a).
         loadUnit: ex.loadUnit ?? null,
+        eachSide: ex.eachSide ?? null,
         targetRx: slot ? rxLabel(slot) : null,
         sets: ex.sets.map((s) => ({ weight: s.weight, reps: s.reps })),
       };

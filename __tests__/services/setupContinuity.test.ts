@@ -49,6 +49,7 @@ function block(overrides: Partial<DraftExercise> & { localId: string }): DraftEx
     setupLabel: null,
     loadBasis: 'total',
     loadUnit: null,
+    eachSide: null,
     targetRx: '3 × 8–10',
     rating: null,
     note: null,

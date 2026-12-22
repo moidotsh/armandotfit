@@ -24,12 +24,12 @@ const SESSION: SessionWithDetails = {
   exercises: [
     {
       id: 'ex-ps', sessionId: 'sess-1', exerciseId: 'ex-1', exerciseName: 'Bulgarian Split Squat', position: 1,
-      tags: [], setupLabel: null, loadBasis: 'per-side', loadUnit: null, note: null, rating: null,
+      tags: [], setupLabel: null, loadBasis: 'per-side', loadUnit: null, eachSide: null, note: null, rating: null,
       sets: [{ id: 'set-ps', loggedExerciseId: 'ex-ps', position: 1, reps: 10, weight: fromDisplayWeight(30, 'lb'), note: null }],
     },
     {
       id: 'ex-t', sessionId: 'sess-1', exerciseId: 'ex-2', exerciseName: 'Lat Pulldown', position: 2,
-      tags: [], setupLabel: null, loadBasis: 'total', loadUnit: null, note: null, rating: null,
+      tags: [], setupLabel: null, loadBasis: 'total', loadUnit: null, eachSide: null, note: null, rating: null,
       sets: [{ id: 'set-t', loggedExerciseId: 'ex-t', position: 1, reps: 10, weight: fromDisplayWeight(100, 'lb'), note: null }],
     },
   ],

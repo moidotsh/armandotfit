@@ -58,6 +58,8 @@ export interface LoggedExerciseRow {
   setup_label?: string | null;
   load_basis?: string | null;
   load_unit?: string | null;
+  /** Run 20a - true when a rep is done on each side; null on older rows. */
+  each_side?: boolean | null;
   note: string | null;
   rating: string | null;
   /** Embedded join from the nested select (exercises.name). */
@@ -72,6 +74,7 @@ export interface LoggedExerciseInsertRow {
   setup_label: string | null;
   load_basis: LoadBasis | null;
   load_unit: WeightUnit | null;
+  each_side: boolean | null;
   note: string | null;
   rating?: LoggedExercise['rating'];
 }
@@ -1459,6 +1462,13 @@ export function toLoadUnit(raw: string | null | undefined): WeightUnit | null {
   return null;
 }
 
+/** Run 20a - the stored sides fact: true or false exactly as the column
+ *  has it, else null (a row saved before the column). The lift's default
+ *  is resolved in the service layer (`defaultEachSide`), never here. */
+export function toEachSide(raw: boolean | null | undefined): boolean | null {
+  return typeof raw === 'boolean' ? raw : null;
+}
+
 /**
  * Pure row-selection helper for `relabelSetup` (unit-tested without a DB).
  * Compares each row's resolved setup label against normalized `oldLabel`
@@ -1696,6 +1706,7 @@ export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
     setupLabel: row.setup_label ?? null,
     loadBasis: toLoadBasis(row.load_basis),
     loadUnit: toLoadUnit(row.load_unit),
+    eachSide: toEachSide(row.each_side),
     note: row.note,
     rating: (row.rating as LoggedExercise['rating']) ?? null,
   };
@@ -1707,7 +1718,9 @@ export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
  *   NULL for both columns and preserves `tags` so it reads as a legacy row.
  * - New-shape DTO: writes normalized `setup_label` (null when absent or
  *   empty), `load_basis` ('total' when absent), `load_unit` (the DTO's
- *   unit, or null for a caller that does not know it), and `tags: []`.
+ *   unit, or null for a caller that does not know it), `each_side` (the
+ *   DTO's resolved sides, run 20a; null for a caller that does not know
+ *   it), and `tags: []`.
  */
 export function toLoggedExerciseInsert(
   sessionId: string,
@@ -1725,6 +1738,7 @@ export function toLoggedExerciseInsert(
     setup_label: isLegacyDto ? null : normalizeSetupLabel(input.setupLabel),
     load_basis: isLegacyDto ? null : (toLoadBasis(input.loadBasis) ?? 'total'),
     load_unit: isLegacyDto ? null : toLoadUnit(input.loadUnit),
+    each_side: isLegacyDto ? null : (input.eachSide ?? null),
     note: input.note ?? null,
     // Spread-omitted when unrated: the column rides the
     // 20270410000000 migration and only rated rows touch it.

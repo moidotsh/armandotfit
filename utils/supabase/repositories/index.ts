@@ -9,6 +9,7 @@ export {
   toLoggedExercise,
   toLoggedExerciseInsert,
   toLoadUnit,
+  toEachSide,
   selectRelabelRowIds,
   selectRelabelSnapshotRows,
   toSnapshotRow,

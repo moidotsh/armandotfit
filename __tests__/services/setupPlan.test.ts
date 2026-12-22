@@ -725,6 +725,7 @@ describe('setupPlan - two cable stations isolation, setup list, and records', ()
       lastRating: 'right',
       basis: 'total',
       unit: null,
+      eachSide: null,
       recordTotalKg: DUAL_KG,
     });
     expect(list[1]).toEqual({
@@ -737,6 +738,7 @@ describe('setupPlan - two cable stations isolation, setup list, and records', ()
       lastRating: 'heavy',
       basis: 'total',
       unit: null,
+      eachSide: null,
       recordTotalKg: SINGLE_KG,
     });
 

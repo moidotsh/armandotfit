@@ -308,17 +308,71 @@ describe('workoutStore draft persistence', () => {
     expect(s.isSessionActive).toBe(true);
     expect(s.draft?.exercises).toHaveLength(2);
     for (const [i, ex] of s.draft!.exercises.entries()) {
-      // The one new field: null, not chosen.
+      // The two fields added since v3: null, not chosen.
       expect(ex.loadUnit).toBeNull();
+      expect(ex.eachSide).toBeNull();
       // Nothing else of the exercise moved.
-      const { loadUnit: _added, ...rest } = ex;
+      const { loadUnit: _added, eachSide: _sides, ...rest } = ex;
       expect(rest).toEqual(v3.state.draft.exercises[i]);
     }
-    // The rest of the draft is untouched, and the blob now reads v4.
+    // The rest of the draft is untouched, and the blob now reads v5.
     expect(s.draft?.date).toBe(v3.state.draft.date);
     expect(s.draft?.notes).toBe('today felt strong');
     expect(s.draft?.day).toBe(2);
-    expect(readStored().version).toBe(4);
+    expect(readStored().version).toBe(5);
+  });
+
+  it('a v4 blob migrates to v5: every exercise gains eachSide null and nothing else of it changes (20a-each-side-data)', async () => {
+    const v4Exercise = {
+      localId: 'ex-bss',
+      exerciseSlug: 'bulgarian-split-squat',
+      exerciseName: 'Bulgarian Split Squat',
+      position: 1,
+      authoredLabel: null,
+      setupLabel: null,
+      loadBasis: 'per-side',
+      loadUnit: 'lb',
+      setupTouched: true,
+      targetRx: '2 × 8–10',
+      rating: null,
+      note: null,
+      sets: [{ localId: 'set-1', position: 1, reps: 10, weight: 13.6078, note: null }],
+    };
+    const v4 = {
+      state: {
+        draft: {
+          date: '2026-12-22T08:00:00.000Z',
+          program: { kind: 'edition', split: 'twoADay' },
+          day: 2,
+          adHoc: false,
+          sessionMode: 'pm',
+          notes: null,
+          exercises: [v4Exercise, { ...v4Exercise, localId: 'ex-2', position: 2, loadUnit: null, loadBasis: 'total' }],
+          cardio: [],
+        },
+        sessionStartedAt: '2026-12-22T08:00:00.000Z',
+        isSessionActive: true,
+        selectedExerciseLocalId: 'ex-bss',
+      },
+      version: 4,
+    };
+    window.localStorage.setItem(KEY, JSON.stringify(v4));
+    vi.resetModules();
+    const { useWorkoutStore: freshStore } = await import(
+      '../../stores/workoutStore'
+    );
+    await Promise.resolve();
+    const s = freshStore.getState();
+    expect(s.draft?.exercises).toHaveLength(2);
+    for (const [i, ex] of s.draft!.exercises.entries()) {
+      // The one new field: null, not chosen - even on a unilateral lift
+      // (the station resolves the lift's default; the draft never does).
+      expect(ex.eachSide).toBeNull();
+      // Nothing else of the exercise moved: the chosen unit included.
+      const { eachSide: _added, ...rest } = ex;
+      expect(rest).toEqual(v4.state.draft.exercises[i]);
+    }
+    expect(readStored().version).toBe(5);
   });
 
   it('resetSession clears the persisted session', async () => {

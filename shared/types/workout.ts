@@ -47,6 +47,12 @@ export interface LoggedExercise {
    *  ('lb' | 'kg'; null on rows saved before the unit was carried, and
    *  the station then reads in the lifter's own unit). Storage stays kg. */
   loadUnit: WeightUnit | null;
+  /** EACH SIDE (run 20a): true when a rep of this lift is done on each
+   *  side (each leg, each arm), so its volume counts both sides. Null on
+   *  rows saved before the column: the lift's default decides
+   *  (`defaultEachSide`), and no row is rewritten. Strength never reads
+   *  it - only volume does. */
+  eachSide: boolean | null;
   note: string | null;
   /** THE PROGRESSION RATING — the station's verdict on its weight
    *  (light / right / heavy; the notebook's + ✓ −). Drives the
@@ -133,6 +139,10 @@ export interface LoggedExerciseInputDTO {
   loadBasis?: LoadBasis | null;
   /** The unit the lifter typed in; null when the caller does not know it. */
   loadUnit?: WeightUnit | null;
+  /** Run 20a - the station's resolved sides (true: a rep on each side,
+   *  volume counts both). The save writes the effective value, never
+   *  null; null only when the caller does not know it. */
+  eachSide?: boolean | null;
   note?: string | null;
   /** The progression rating (light / right / heavy); omit when unrated. */
   rating?: EffortRating | null;

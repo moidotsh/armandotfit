@@ -291,6 +291,7 @@ describe('deriveReceiptBlock - the block reads in the unit the lift was typed in
       setupLabel: 'incline bench',
       loadBasis: 'per-side',
       loadUnit: null,
+      eachSide: null,
       sets: [{ weight: 14, reps: 10 }],
     };
     const legacy = deriveReceiptBlock({ exercise: noUnit, unit: 'kg', priorRecordKg: new Map() });

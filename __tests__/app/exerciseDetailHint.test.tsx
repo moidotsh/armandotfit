@@ -139,6 +139,7 @@ function makeSession(args: {
         setupLabel: args.setupLabel,
         loadBasis: 'total',
         loadUnit: null,
+        eachSide: null,
         note: null,
         rating: 'right',
         sets: Array.from({ length: setsCount }, (_, idx) => ({

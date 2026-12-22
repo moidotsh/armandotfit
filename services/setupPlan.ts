@@ -22,7 +22,10 @@ import {
   setupKey,
   stepInTotalKg,
   totalLoadKg,
+  resolveEachSide,
   type LoadBasis,
+  type SideExercise,
+  type SideWord,
 } from './loadBasis';
 import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises';
 import type { ProgramSlotOverride, WeightUnit } from '../shared/types';
@@ -55,6 +58,9 @@ export interface PlanExerciseRow {
   loadBasis?: string | null;
   /** The stored equipment unit ('lb' | 'kg'; null or absent on older rows). */
   loadUnit?: string | null;
+  /** Run 20a - the stored sides fact (true: a rep on each side; null or
+   *  absent on older rows, and the lift's default then decides). */
+  eachSide?: boolean | null;
   tags?: ReadonlyArray<string> | null;
   rating?: string | null;
   sets: ReadonlyArray<PlanSet>;
@@ -80,6 +86,10 @@ export interface SetupSummary {
    *  none of its rows carries one, and the station then reads in the
    *  lifter's own unit (resolveStationUnit). */
   unit: WeightUnit | null;
+  /** Run 20a - the sides fact of the setup's most recent row (true /
+   *  false); null when none of its rows carries one, and the station
+   *  then resolves the lift's default (resolveEachSide). */
+  eachSide: boolean | null;
   recordTotalKg: number | null;
 }
 
@@ -170,6 +180,11 @@ export interface StationCopyInput {
   unit: 'lb' | 'kg';
   targetSets: number | null;
   loadBasis: LoadBasis;
+  /** Run 20a - the station's sides, when a rep is done on each side:
+   *  the caption gains the lift's word after `per hand` / `total`
+   *  (`lb per hand, each leg`). Absent or not each-side: the caption is
+   *  exactly as before. */
+  side?: { eachSide: boolean; side: SideWord } | null;
   nowMs: number;
   planPrefix?: string;
 }
@@ -292,6 +307,23 @@ export function rowLoadUnit(row: PlanExerciseRow): WeightUnit | null {
   return null;
 }
 
+/** Run 20a - a row's stored sides fact: true or false exactly as the
+ *  column has it, else null (a row saved before it). */
+export function rowEachSideValue(row: PlanExerciseRow): boolean | null {
+  return typeof row.eachSide === 'boolean' ? row.eachSide : null;
+}
+
+/** Run 20a - a row's sides by the rule (history reads by it): the stored
+ *  `each_side`, else the lift's default (`defaultEachSide`). A legacy
+ *  row on a unilateral lift resolves each-side; on a bilateral lift,
+ *  not. No row is rewritten. */
+export function rowEachSide(
+  row: PlanExerciseRow,
+  exercise: SideExercise | null | undefined,
+): boolean {
+  return resolveEachSide(rowEachSideValue(row), exercise);
+}
+
 /** The station unit, resolved once per station: the setup's own unit
  *  (the unit of its most recent row), else the lifter's. */
 export function resolveStationUnit(
@@ -399,6 +431,7 @@ export function deriveSetupList(
       const key = setupKey(row.exerciseName, label);
       const basis = rowLoadBasis(row);
       const unit = rowLoadUnit(row);
+      const eachSide = rowEachSideValue(row);
       const hasSets = row.sets.length > 0;
       const rating = parseRating(row.rating);
 
@@ -415,6 +448,7 @@ export function deriveSetupList(
             lastRating: rating,
             basis,
             unit,
+            eachSide,
             recordTotalKg: null,
           },
           lastSeq: seq,
@@ -426,6 +460,7 @@ export function deriveSetupList(
       entry.summary.lastAt = session.startedAt;
       entry.summary.basis = basis;
       entry.summary.unit = unit;
+      entry.summary.eachSide = eachSide;
       entry.lastSeq = seq;
 
       if (hasSets) {
@@ -857,8 +892,10 @@ function formatProgressionReason(
 
 export function buildStationCopy(input: StationCopyInput): StationCopy {
   const setupLine = normalizeSetupLabel(input.setupLabel);
-  const basisCaption =
-    input.loadBasis === 'per-side' ? `${input.unit} per hand` : `${input.unit} total`;
+  const basisWords = input.loadBasis === 'per-side' ? `${input.unit} per hand` : `${input.unit} total`;
+  const basisCaption = input.side?.eachSide
+    ? `${basisWords}, ${input.side.side}`
+    : basisWords;
   const tone = toneForReason(input.today.reason);
 
   const lastLine = input.last

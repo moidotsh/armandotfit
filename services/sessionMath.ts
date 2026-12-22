@@ -4,7 +4,7 @@
 // history at read time. Display-facing formatting lives here too so
 // every surface formats identically.
 
-import { totalLoadKg, type LoadBasis } from './loadBasis';
+import { totalLoadKg, volumeLoadKg, type LoadBasis } from './loadBasis';
 
 /** Epley estimated 1RM — the comparison figure for best-set ranking. */
 export function e1rm(weight: number, reps: number): number {
@@ -19,19 +19,23 @@ export function isSetFilled(set: { reps: number | null; weight: number | null })
 
 /**
  * Tonnage of one filled set in kg (0 when unfilled), routed through the
- * one load accessor (`totalLoadKg`). When `bodyweightEffectiveKg` is
- * given, it rides additively on top of the loaded weight (one body lifts,
- * however many limbs carry iron).
+ * one volume load accessor (`volumeLoadKg`, run 20a). When
+ * `bodyweightEffectiveKg` is given, it rides additively on top of the
+ * loaded weight (one body lifts, however many limbs carry iron). When
+ * `eachSide` is true the lift is done on each side and the moved load
+ * counts both: the held load plus the bodyweight, doubled. Strength
+ * (`e1rm`, records, the plan) never passes this way.
  */
 export function setVolumeKg(
   set: { reps: number | null; weight: number | null },
   basis: LoadBasis,
   bodyweightEffectiveKg?: number,
+  eachSide = false,
 ): number {
   if (!isSetFilled(set)) return 0;
   // ADDITIVE — the bodyweight component (factor × bodyweight) rides
   // ON TOP of any loaded weight (a plate on back extensions).
-  const load = totalLoadKg(set.weight ?? 0, basis) + (bodyweightEffectiveKg ?? 0);
+  const load = volumeLoadKg(set.weight ?? 0, basis, eachSide, bodyweightEffectiveKg);
   return (set.reps as number) * load;
 }
 

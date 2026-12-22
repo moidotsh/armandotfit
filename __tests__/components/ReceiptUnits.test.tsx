@@ -28,12 +28,12 @@ function makeSession(loadUnit: WeightUnit | null): SessionWithDetails {
     exercises: [
       {
         id: 'ex-curl', sessionId: 'sess-1', exerciseId: 'ex-1', exerciseName: 'Dumbbell Curl', position: 1,
-        tags: [], setupLabel: 'incline bench', loadBasis: 'per-side', loadUnit, note: null, rating: null,
+        tags: [], setupLabel: 'incline bench', loadBasis: 'per-side', loadUnit, eachSide: null, note: null, rating: null,
         sets: [{ id: 'set-curl', loggedExerciseId: 'ex-curl', position: 1, reps: 10, weight: fromDisplayWeight(30, 'lb'), note: null }],
       },
       {
         id: 'ex-lat', sessionId: 'sess-1', exerciseId: 'ex-2', exerciseName: 'Lat Pulldown', position: 2,
-        tags: [], setupLabel: null, loadBasis: 'total', loadUnit, note: null, rating: null,
+        tags: [], setupLabel: null, loadBasis: 'total', loadUnit, eachSide: null, note: null, rating: null,
         sets: [{ id: 'set-lat', loggedExerciseId: 'ex-lat', position: 1, reps: 10, weight: fromDisplayWeight(300, 'lb'), note: null }],
       },
     ],

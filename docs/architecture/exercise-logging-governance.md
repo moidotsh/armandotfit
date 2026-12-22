@@ -99,7 +99,9 @@ the rack and picked from the lifter's own list (`deriveSetupList` in
   `tags: []`. The `tags` column stays as raw history and is never
   written with content again. `logged_exercises.load_unit text`
   (migration `20270503000000_equipment_unit.sql`) is the third nullable
-  column, under the unit law below.
+  column, under the unit law below;
+   `logged_exercises.each_side boolean` (migration `20270503000001_each_side.sql`)
+   is the fourth, under the sides law below.
 - **Defaults at session start (`resolveDefaultSetup` in
   `services/setupPlan.ts`):**
   1. the program slot's pinned setup (`ProgramSlotOverride.setupLabel`,
@@ -147,6 +149,47 @@ the rack and picked from the lifter's own list (`deriveSetupList` in
   the one the lifter chose on the station (`DraftExercise.loadUnit`),
   else the station's - that is how the next session knows the setup's
   unit.
+- **The sides law (2026-12-22, owner decision: "do whatever just make
+  sure its done"):** a second independent fact per setup - **a rep is
+  done on each side.** The owner's example: Bulgarian Split Squats
+  holding a 30 lb dumbbell - a rep is 30 x 2 (two hands) x 2 (two legs) =
+  120 lb, or 30 x 1 (one hand) x 2 = 60 lb. The load basis alone cannot
+  say it: it doubles the hands once, and the legs' factor did not exist.
+  `logged_exercises.each_side boolean`, nullable (migration
+  `20270503000001_each_side.sql`: no CHECK constraint, no grants change,
+  no backfill, reversal is dropping one column), holds the fact.
+  **The default is the lift's.** `defaultEachSide` in
+  `services/loadBasis.ts` is true when the catalog family ends in
+  `-unilateral` OR the slug contains `one-arm`, `single-arm`, `one-leg`
+  or `single-leg` (`EACH_SIDE_SLUG_FRAGMENTS` - the hundreds of imported
+  unilateral lifts carry a generic family and say it only in the slug);
+  else false. The catalog is read as it is and never written to. A row's
+  value is its stored `each_side`, else the default (`rowEachSide`); a
+  setup's value is its most recent row's stored value
+  (`SetupSummary.eachSide`, null when none), else the default
+  (`resolveEachSide(setupValue, exercise)`). **Strength keeps the held
+  load.** The estimated one-rep max, records and the plan compare on
+  `totalLoadKg(weight, load_basis)`, as before - nothing there reads the
+  sides. **Volume counts both sides.** Every volume or tonnage figure
+  (a session's live tonnage, the receipt's total, Home's "moved" figure,
+  Analytics weekly volume, THE BALANCE, the muscle share, WEEKLY WORK)
+  moves the load through the one helper `volumeLoadKg(weightKg, basis,
+  eachSide, bodyweightEffectiveKg?)`: the held load plus the effective
+  bodyweight when the lift adds bodyweight, times two when the lift is
+  done on each side. **History reads by the rule.** Existing rows carry
+  a null and resolve to the lift's default, so past volume of unilateral
+  lifts doubles - the owner's arithmetic - and no row is rewritten. **The
+  words follow the lift.** `sideWord(exercise)` says `each leg`, `each
+  arm` or `each side`; the logger's caption (`loggerBasisCaption`) on an
+  each-side station reads `30 lb per hand, each leg, 120 lb a rep` or
+  `60 lb, each leg, 120 lb a rep` (the last figure is the volume load of
+  one rep, converted to the lifter's unit by run 18's second figure when
+  the units differ), and the station copy's caption gains the word after
+  `per hand` or `total` (`lb per hand, each leg`). A lift that is not
+  each-side prints exactly what it printed before. Every new row writes
+  the station's effective value, never null. The control on the SETUP
+  sheet is run 20b; until then the draft carries `eachSide: null` and the
+  station resolves it.
 - **Switching setup mid-session:** with zero sets logged,
   `setDraftExerciseSetup` changes the station in place; with one or more
   sets logged, `insertSetupBlockAfter` starts a new station block

@@ -20,6 +20,7 @@ function makeSummary(
     lastRating: 'right',
     basis: 'total',
     unit: null,
+    eachSide: null,
     recordTotalKg: 60,
   };
 }

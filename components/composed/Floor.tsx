@@ -88,6 +88,8 @@ import {
   deriveSetupList,
   deriveSetupRecords,
   resolveStationUnit,
+  resolveEachSide,
+  sideWord,
   buildStationCopy,
   boardRowLabel,
   COPY_MIDDOT,
@@ -736,6 +738,25 @@ export function Floor() {
     return resolveStationUnit(exercise.loadUnit ?? setupUnit, unit);
   }, [movementSetups, exercise?.exerciseName, exercise?.setupLabel, exercise?.loadUnit, unit]);
 
+  // THE STATION'S SIDES (run 20a) - resolved once per station: the value
+  // chosen on the station (none until run 20b), else the setup's most
+  // recent row's stored fact, else the lift's default from the catalog.
+  // The caption names it with the lift's word (`sideWord`) and the live
+  // tonnage counts both sides; the plan and the records never read it.
+  const stationEachSide = useMemo(() => {
+    if (!exercise) return false;
+    const key = setupKey(exercise.exerciseName, exercise.setupLabel);
+    const setupValue = movementSetups.find((item) => item.key === key)?.eachSide ?? null;
+    return resolveEachSide(exercise.eachSide ?? setupValue, plateEntry);
+  }, [movementSetups, exercise?.exerciseName, exercise?.setupLabel, exercise?.eachSide, plateEntry]);
+  const stationSideWord = useMemo(
+    () => (plateEntry ? sideWord(plateEntry) : 'each side'),
+    [plateEntry],
+  );
+  const stationSide = stationEachSide
+    ? { eachSide: true, side: stationSideWord }
+    : null;
+
   const toArmed = (kg: number | null) =>
     kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, stationUnit));
 
@@ -798,6 +819,7 @@ export function Floor() {
       unit: stationUnit,
       targetSets: targetSets > 0 ? targetSets : null,
       loadBasis: targetExercise.loadBasis,
+      side: stationSide,
       nowMs: Date.now(),
     });
 
@@ -805,7 +827,7 @@ export function Floor() {
     if (!exercise || !plan) return null;
     return buildCopyForPlan(plan, exercise);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercise?.setupLabel, exercise?.loadBasis, plan, stationUnit, targetSets]);
+  }, [exercise?.setupLabel, exercise?.loadBasis, plan, stationUnit, targetSets, stationSide]);
 
   // Projected next-session prescription once the station has a rating and
   // at least one filled set, derived through the one plan ladder.
@@ -2413,6 +2435,7 @@ export function Floor() {
             reps={armed.reps}
             kickerTarget={stationCopy?.kickerTarget ?? null}
             loadBasis={exercise.loadBasis}
+            side={stationSide}
             rest={restLine}
             suggestArm={suggestArm}
             unit={stationUnit}

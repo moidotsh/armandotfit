@@ -1222,3 +1222,90 @@ describe('TheLogger - run 18 the dock speaks the station\'s unit, and the captio
     expect(bare.container.querySelector('[testid="b-basis-caption-lifter"]')).toBeNull();
   });
 });
+
+describe('TheLogger - run 20a an each-side station says so, with the lift\'s word, and ends in the one-rep volume load', () => {
+  const leg = { eachSide: true, side: 'each leg' as const };
+  const arm = { eachSide: true, side: 'each arm' as const };
+
+  it('pure: "30 lb per hand, each leg, 120 lb a rep" and "60 lb, each leg, 120 lb a rep"; the owner\'s example, both ways', () => {
+    expect(loggerBasisCaption('lb', 'per-side', 30, leg)).toBe('lb per hand, each leg, 120 lb a rep');
+    expect(loggerBasisCaption('lb', 'total', 60, leg)).toBe('lb, each leg, 120 lb a rep');
+    // One hand's 30 lb, each leg: 60 a rep.
+    expect(loggerBasisCaption('lb', 'total', 30, leg)).toBe('lb, each leg, 60 lb a rep');
+    // The word alone when nothing is typed.
+    expect(loggerBasisCaption('lb', 'per-side', null, leg)).toBe('lb per hand, each leg');
+    expect(loggerBasisCaption('kg', 'total', null, leg)).toBe('kg, each leg');
+    // Kilograms through the app's formatter: 27.5 kg per hand, each arm, is 110 kg a rep.
+    expect(loggerBasisCaption('kg', 'per-side', 27.5, arm)).toBe('kg per hand, each arm, 110 kg a rep');
+  });
+
+  it('pure: each arm on a one-arm row, each side when the lift names neither', () => {
+    // 30 lb per hand, each arm: 60 held, 120 lb a rep.
+    expect(loggerBasisCaption('lb', 'per-side', 30, arm)).toBe('lb per hand, each arm, 120 lb a rep');
+    expect(loggerBasisCaption('lb', 'per-side', 30, { eachSide: true, side: 'each side' })).toBe(
+      'lb per hand, each side, 120 lb a rep',
+    );
+  });
+
+  it('pure: the caption of a bilateral lift is unchanged word for word (no side, or eachSide false)', () => {
+    for (const [basis, weight, expected] of [
+      ['per-side', null, 'lb per hand'],
+      ['per-side', 60, 'lb per hand, 120 lb total'],
+      ['total', 60, 'lb total'],
+      ['total', null, 'kg total'],
+    ] as const) {
+      const unit = basis === 'total' && weight === null ? 'kg' : 'lb';
+      expect(loggerBasisCaption(unit, basis, weight, null)).toBe(expected);
+      expect(loggerBasisCaption(unit, basis, weight, undefined)).toBe(expected);
+      expect(loggerBasisCaption(unit, basis, weight, { eachSide: false, side: 'each leg' })).toBe(expected);
+    }
+  });
+
+  it('pure: run 18\'s second figure converts the last figure - the one-rep load - and the small phone drops nothing', () => {
+    // 30 lb per hand, each leg: 120 lb a rep, 54.4 kg.
+    expect(loggerLifterFigure('lb', 'per-side', 30, 'kg', leg)).toBe(' = 54.4 kg');
+    expect(loggerCaption('lb', 'per-side', 30, 'kg', false, leg)).toEqual({
+      text: 'lb per hand, each leg, 120 lb a rep = 54.4 kg',
+      lifterFigure: ' = 54.4 kg',
+    });
+    // On a total station: 60 lb, each leg, 120 lb a rep = 54.4 kg.
+    expect(loggerCaption('lb', 'total', 60, 'kg', false, leg).text).toBe('lb, each leg, 120 lb a rep = 54.4 kg');
+    // The other way round: 27.2 kg, each leg, is 54.4 kg a rep, 120 lb.
+    expect(loggerCaption('kg', 'total', 27.2, 'lb', false, leg).text).toBe('kg, each leg, 54.4 kg a rep = 120 lb');
+    // Nothing typed: no figure to convert.
+    expect(loggerCaption('lb', 'per-side', null, 'kg', false, leg).text).toBe('lb per hand, each leg');
+    // The units agree: no second figure.
+    expect(loggerCaption('lb', 'per-side', 30, 'lb', false, leg).text).toBe('lb per hand, each leg, 120 lb a rep');
+    // The small phone has no "total" word to drop here: the line stays whole.
+    expect(loggerCaption('lb', 'per-side', 30, 'kg', true, leg).text).toBe('lb per hand, each leg, 120 lb a rep = 54.4 kg');
+  });
+
+  it('rendered: the caption slot reads the each-side caption and the lifter figure sits in the muted ink', () => {
+    const { container } = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          weight={30}
+          unit="lb"
+          lifterUnit="kg"
+          loadBasis="per-side"
+          side={leg}
+          testID="e"
+        />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="e-basis-caption"]')?.textContent).toBe(
+      'lb per hand, each leg, 120 lb a rep = 54.4 kg',
+    );
+    expect(container.querySelector('[testid="e-basis-caption-lifter"]')?.textContent).toBe(' = 54.4 kg');
+  });
+
+  it('rendered: without the side prop the dock is exactly the run 18 dock', () => {
+    const bare = render(
+      <Wrap>
+        <TheLogger {...base} weight={30} unit="lb" loadBasis="per-side" testID="b" />
+      </Wrap>,
+    );
+    expect(bare.container.querySelector('[testid="b-basis-caption"]')?.textContent).toBe('lb per hand, 60 lb total');
+  });
+});

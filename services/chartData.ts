@@ -8,7 +8,8 @@
 //     never mix on one line; legacy rows join through `rowSetupLabel`.
 //   • THE MUSCLE SHARE & WEEKLY TONNAGE — volume routed through the one
 //     load accessor (`setVolumeKg` / `totalLoadKg`) with each row's own
-//     `rowLoadBasis(row)`.
+//     `rowLoadBasis(row)`, and doubled for a lift done on each side
+//     (run 20a: `rowEachSide` - the stored fact, else the lift's default).
 //   • THE LIBRARY INDEX & NUMBERS — setup-name search matching and each
 //     movement's most recent setup figure + basis.
 
@@ -28,18 +29,33 @@ import {
 } from '../utils';
 import {
   fromTotalLoadKg,
+  resolveEachSide,
   setupKey,
   totalLoadKg,
   type LoadBasis,
 } from './loadBasis';
 import { effectiveE1rmKg } from './progressionService';
 import { setVolumeKg } from './sessionMath';
-import { rowLoadBasis, rowLoadUnit, rowSetupLabel, type PlanSession } from './setupPlan';
+import {
+  rowEachSide,
+  rowLoadBasis,
+  rowLoadUnit,
+  rowSetupLabel,
+  type PlanExerciseRow,
+  type PlanSession,
+} from './setupPlan';
 
 /** Catalog identity joins by NAME (lowercased) — the data-spine rule. */
 const CATALOG_BY_NAME = new Map(
   SYSTEM_EXERCISES.map((e) => [e.name.toLowerCase(), e] as const),
 );
+
+/** Run 20a - the sides a row's volume counts: its stored `each_side`,
+ *  else the lift's default read from the catalog (an unknown lift is
+ *  bilateral). Strength never passes here. */
+function volumeEachSide(ex: PlanExerciseRow): boolean {
+  return rowEachSide(ex, CATALOG_BY_NAME.get(ex.exerciseName.trim().toLowerCase()));
+}
 
 /** Display label used when a setup has no free label (`setupLabel === null`). */
 export const PLAIN_SETUP_LABEL = 'Plain';
@@ -255,7 +271,14 @@ export function deriveMuscleShare(
       if (!entry) continue;
       const basis = rowLoadBasis(ex);
       const volume = ex.sets.reduce(
-        (n, s) => n + setVolumeKg({ reps: s.reps ?? null, weight: s.weight ?? null }, basis),
+        (n, s) =>
+          n +
+          setVolumeKg(
+            { reps: s.reps ?? null, weight: s.weight ?? null },
+            basis,
+            undefined,
+            volumeEachSide(ex),
+          ),
         0,
       );
       if (volume <= 0) continue;
@@ -352,7 +375,14 @@ export function deriveExerciseVolumeByWeek(
       if (excluded?.has(sig)) continue;
       const basis = rowLoadBasis(ex);
       const volume = ex.sets.reduce(
-        (n, s) => n + setVolumeKg({ reps: s.reps ?? null, weight: s.weight ?? null }, basis),
+        (n, s) =>
+          n +
+          setVolumeKg(
+            { reps: s.reps ?? null, weight: s.weight ?? null },
+            basis,
+            undefined,
+            volumeEachSide(ex),
+          ),
         0,
       );
       const key = weekKey(session.startedAt);
@@ -529,6 +559,7 @@ export function deriveWeeklyTonnage(
               { reps: set.reps ?? null, weight: set.weight ?? null },
               basis,
               effectiveBw,
+              volumeEachSide(ex),
             ),
           0,
         )
@@ -687,7 +718,14 @@ export function deriveWeeklyGroupVolume(
       if (!entry) continue;
       const basis = rowLoadBasis(ex);
       const volume = ex.sets.reduce(
-        (n, s) => n + setVolumeKg({ reps: s.reps ?? null, weight: s.weight ?? null }, basis),
+        (n, s) =>
+          n +
+          setVolumeKg(
+            { reps: s.reps ?? null, weight: s.weight ?? null },
+            basis,
+            undefined,
+            volumeEachSide(ex),
+          ),
         0,
       );
       if (volume <= 0) continue;

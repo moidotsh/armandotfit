@@ -73,6 +73,7 @@ function makeSession(args: {
         setupLabel: 'incline bench',
         loadBasis: 'per-side',
         loadUnit: args.loadUnit,
+        eachSide: null,
         note: null,
         rating: 'right',
         sets: Array.from({ length: 2 }, (_, idx) => ({
