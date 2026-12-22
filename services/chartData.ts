@@ -34,7 +34,7 @@ import {
 } from './loadBasis';
 import { effectiveE1rmKg } from './progressionService';
 import { setVolumeKg } from './sessionMath';
-import { rowLoadBasis, rowSetupLabel, type PlanSession } from './setupPlan';
+import { rowLoadBasis, rowLoadUnit, rowSetupLabel, type PlanSession } from './setupPlan';
 
 /** Catalog identity joins by NAME (lowercased) — the data-spine rule. */
 const CATALOG_BY_NAME = new Map(
@@ -106,6 +106,10 @@ export interface TrajectoryPoint {
   setupLabel: string | null;
   /** Load basis of this block ('total' | 'per-side'). */
   loadBasis: LoadBasis;
+  /** The unit this block was typed in ('lb' | 'kg'; null on rows saved
+   *  before the unit was carried, and the lift then reads in the lifter's
+   *  own unit). Each past lift reads in its own unit; nothing is rewritten. */
+  loadUnit: WeightUnit | null;
   /** Stable setup key: `setupKey(exerciseName, setupLabel)`. */
   signature: string;
 }
@@ -185,6 +189,7 @@ export function deriveTrajectory(
         sets: ex.sets.length,
         setupLabel,
         loadBasis,
+        loadUnit: rowLoadUnit(ex),
         signature,
       };
       points.push(point);

@@ -667,3 +667,55 @@ describe('volume unification (D9): one load accessor across sessionMath and char
     expect(deriveWeeklyGroupVolume(history, 4)[0]?.byGroup.back).toBe(300);
   });
 });
+
+// 19-units-views: a trajectory point carries the unit its row was typed in.
+describe('deriveTrajectory - each point carries its loadUnit (19-units-views)', () => {
+  /** One "incline bench" Dumbbell Curl block typed in `loadUnit` (null =
+   *  saved before the unit was carried); `weightKg` is the stored figure. */
+  function curlSession(
+    iso: string,
+    loadUnit: 'lb' | 'kg' | null,
+    weightKg: number,
+    reps: number,
+  ): SessionWithDetails {
+    const base = session(iso, 'Dumbbell Curl', [], [{ weight: weightKg, reps }], {
+      setupLabel: 'incline bench',
+      loadBasis: 'per-side',
+    }) as SessionWithDetails;
+    return {
+      ...base,
+      exercises: [{ ...base.exercises[0], loadUnit }],
+    } as unknown as SessionWithDetails;
+  }
+
+  it('carries the row unit on each point and null on a row saved before the unit was', () => {
+    const t = deriveTrajectory(
+      [
+        curlSession('2026-12-01T10:00:00Z', 'lb', fromDisplayWeight(25, 'lb'), 10),
+        curlSession('2026-12-03T10:00:00Z', null, 12.5, 10),
+        curlSession('2026-12-05T10:00:00Z', 'kg', 12.5, 12),
+      ],
+      'Dumbbell Curl',
+    );
+    expect(t.points.map((p) => p.loadUnit)).toEqual(['lb', null, 'kg']);
+    expect(t.groups).toHaveLength(1);
+    expect(t.groups[0].points.map((p) => p.loadUnit)).toEqual(['lb', null, 'kg']);
+    // The storage figures are untouched: the unit is a label, never a conversion.
+    expect(t.points[0].totalWeightKg).toBeCloseTo(2 * fromDisplayWeight(25, 'lb'), 8);
+    expect(t.points[1].totalWeightKg).toBe(25);
+    expect(t.points[2].totalWeightKg).toBe(25);
+  });
+
+  it('keeps the estimated one-rep max of every point in storage kilograms', () => {
+    const t = deriveTrajectory(
+      [curlSession('2026-12-05T10:00:00Z', 'lb', fromDisplayWeight(30, 'lb'), 10)],
+      'Dumbbell Curl',
+    );
+    const kgPoint = deriveTrajectory(
+      [curlSession('2026-12-05T10:00:00Z', 'kg', fromDisplayWeight(30, 'lb'), 10)],
+      'Dumbbell Curl',
+    );
+    // Same kilogram figure, different label: the same estimate.
+    expect(t.points[0].e1rmKg).toBeCloseTo(kgPoint.points[0].e1rmKg, 8);
+  });
+});

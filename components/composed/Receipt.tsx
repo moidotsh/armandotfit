@@ -70,6 +70,10 @@ export interface ReceiptBlockInput {
   exerciseName: string;
   setupLabel?: string | null;
   loadBasis?: string | null;
+  /** The unit this lift was typed in ('lb' | 'kg'; null or absent on
+   *  rows saved before the unit was carried, and the block then reads in
+   *  the lifter's own unit). Storage stays kg. */
+  loadUnit?: WeightUnit | null;
   tags?: ReadonlyArray<string> | null;
   sets: ReadonlyArray<{
     weight: number | null;
@@ -90,6 +94,9 @@ export interface ReceiptDerivedBlock {
   key: string;
   setupLabel: string | null;
   loadBasis: LoadBasis;
+  /** The unit the block's figures and caption speak: the row's own unit,
+   *  else the lifter's (run 19). Sums never change unit. */
+  unit: WeightUnit;
   basisCaption: string;
   hasRecord: boolean;
   sets: ReceiptDerivedSet[];
@@ -171,7 +178,11 @@ export function deriveReceiptBlock(args: {
   const setupLabel = rowSetupLabel(rowMeta);
   const loadBasis = rowLoadBasis(rowMeta);
   const key = setupKey(exercise.exerciseName, setupLabel);
-  const basisCaption = formatBasisCaption(loadBasis, unit);
+  // Each past lift reads in its own unit (run 19, D4): the row's unit,
+  // else the lifter's. The caption names it through the same unit; when
+  // the two agree the block is exactly as it was.
+  const figureUnit = exercise.loadUnit ?? unit;
+  const basisCaption = formatBasisCaption(loadBasis, figureUnit);
   const priorBestTotalKg = priorRecordKg.get(key) ?? 0;
 
   let bestTotalKg = 0;
@@ -189,7 +200,7 @@ export function deriveReceiptBlock(args: {
     const setTotalKg = hasLoad ? totalLoadKg(s.weight!, loadBasis) : 0;
     const isRecord = hasLoad && priorBestTotalKg > 0 && setTotalKg > priorBestTotalKg;
     const reps = s.reps ?? 0;
-    const displayWeight = String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, unit)));
+    const displayWeight = String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, figureUnit)));
     const figure = hasBodyweight
       ? hasLoad
         ? `a+${displayWeight} ${COPY_MULTIPLY} ${reps}`
@@ -220,6 +231,7 @@ export function deriveReceiptBlock(args: {
     key,
     setupLabel,
     loadBasis,
+    unit: figureUnit,
     basisCaption,
     hasRecord,
     sets,
@@ -283,6 +295,10 @@ export function Receipt({ id }: ReceiptProps) {
      *  (d22: "Weight per hand" or "Weight total"), so the number being
      *  edited is never mistaken for the other reading. */
     loadBasis: LoadBasis;
+    /** The unit the block's figures speak (the row's own unit, else the
+     *  lifter's): the field shows it and both saves convert from it, so
+     *  the number edited is the number the receipt printed (run 19). */
+    unit: WeightUnit;
     weight: string;
     reps: string;
   } | null>(null);
@@ -312,7 +328,7 @@ export function Receipt({ id }: ReceiptProps) {
         const reps = parseInt(cur.reps, 10);
         if (Number.isFinite(reps) && reps > 0) {
           const weightKg = cur.weight.trim()
-            ? unit === 'lb'
+            ? cur.unit === 'lb'
               ? parseFloat(cur.weight) / 2.20462
               : parseFloat(cur.weight)
             : null;
@@ -339,7 +355,7 @@ export function Receipt({ id }: ReceiptProps) {
     const reps = parseInt(editingSet.reps, 10);
     if (!Number.isFinite(reps) || reps <= 0) return;
     const weightKg = editingSet.weight.trim()
-      ? unit === 'lb'
+      ? editingSet.unit === 'lb'
         ? parseFloat(editingSet.weight) / 2.20462
         : parseFloat(editingSet.weight)
       : null;
@@ -442,6 +458,9 @@ export function Receipt({ id }: ReceiptProps) {
           slot?.exercise ?? SYSTEM_EXERCISES.find((e) => e.name === ex.exerciseName)?.slug ?? '',
         setupLabel: rowSetupLabel(ex),
         loadBasis: rowLoadBasis(ex),
+        // The continued station is the same equipment: the unit this lift
+        // was typed in carries to it (run 19).
+        loadUnit: ex.loadUnit ?? null,
         targetRx: slot ? rxLabel(slot) : null,
         sets: ex.sets.map((s) => ({ weight: s.weight, reps: s.reps })),
       };
@@ -492,9 +511,10 @@ export function Receipt({ id }: ReceiptProps) {
                 exerciseName: ex.exerciseName || 'Exercise',
                 position: s.position,
                 loadBasis: block.loadBasis,
+                unit: block.unit,
                 weight:
                   s.weight != null
-                    ? String(roundDisplayWeight(toDisplayWeight(s.weight, unit)))
+                    ? String(roundDisplayWeight(toDisplayWeight(s.weight, block.unit)))
                     : '',
                 reps: String(s.reps ?? ''),
               }),
@@ -739,10 +759,10 @@ export function Receipt({ id }: ReceiptProps) {
                   <TextInput
                     value={editingSet.weight}
                     onChangeText={(v) => setEditingSet({ ...editingSet, weight: v })}
-                    placeholder={weightUnitLabel(unit)}
+                    placeholder={weightUnitLabel(editingSet.unit)}
                     placeholderTextColor={colors.textSecondary}
                     keyboardType="numeric"
-                    accessibilityLabel={`Weight in ${weightUnitLabel(unit)}`}
+                    accessibilityLabel={`Weight in ${weightUnitLabel(editingSet.unit)}`}
                     onFocus={() => setEditFieldFocus('weight')}
                     onBlur={() =>
                       setEditFieldFocus((prev) => (prev === 'weight' ? null : prev))

@@ -93,8 +93,15 @@ import {
   CARDIO_STATIONS,
 } from '../shared/exercises/cardio';
 import type { LoggedCardio } from '../shared/types';
-import { toDisplayWeight, roundDisplayWeight, joinFacts } from '../utils';
+import { toDisplayWeight, roundDisplayWeight, joinFacts, type WeightUnit } from '../utils';
 import type { ExerciseKey } from '../shared/exercises';
+
+/** The unit word a figure names (run 19, D1 and D2): only when the
+ *  figure's unit is not the lifter's own, after the figure, one space
+ *  before it. A lifter whose setups speak the lifter's unit sees nothing. */
+function unitWord(figureUnit: WeightUnit, lifterUnit: WeightUnit): string {
+  return figureUnit === lifterUnit ? '' : ` ${figureUnit}`;
+}
 
 /** Format the quiet split-history plain-lift count line (Setup Continuity, Run C). */
 export function formatPlainLiftHintCount(
@@ -175,18 +182,24 @@ export default function ExerciseDetailScreen() {
     return trajectory.groups[0];
   }, [trajectory, selectedSetupKey]);
 
-  // THE NUMBER TO BEAT — the selected setup's most recent top set.
+  // THE NUMBER TO BEAT - the selected setup's most recent top set.
   // Digits only (never an 's' suffix); per-side basis rides the caption.
+  // The last lift reads in the unit it was typed in (run 19): the
+  // point's own unit, else the lifter's; the unit word follows the
+  // figure only when the two differ.
   const lastTime = useMemo(() => {
     if (!activeGroup || activeGroup.points.length === 0) return null;
     const latest = activeGroup.points[activeGroup.points.length - 1];
+    const figureUnit = latest.loadUnit ?? unit;
     const displayKg = fromTotalLoadKg(latest.totalWeightKg, activeGroup.loadBasis);
     return {
-      weight: roundDisplayWeight(toDisplayWeight(displayKg, unit)),
+      weight: roundDisplayWeight(toDisplayWeight(displayKg, figureUnit)),
       reps: latest.reps,
       sets: latest.sets,
       setupLabel: activeGroup.setupLabel,
       loadBasis: activeGroup.loadBasis,
+      figureUnit,
+      unitWord: unitWord(figureUnit, unit),
       when: new Date(latest.at).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
@@ -446,7 +459,7 @@ export default function ExerciseDetailScreen() {
               lastTime ? (
                 <>
                   <RegisterLine
-                    label={`${lastTime.weight} × ${lastTime.reps}`}
+                    label={`${lastTime.weight} × ${lastTime.reps}${lastTime.unitWord}`}
                     labelTone="record"
                     figure={lastTime.when}
                     figureTone="muted"
@@ -455,7 +468,7 @@ export default function ExerciseDetailScreen() {
                   <Text style={[styles.typeLine, { color: colors.textMuted }]} testID="entry-last-caption">
                     {joinFacts([
                       lastTime.setupLabel,
-                      lastTime.loadBasis === 'per-side' ? `${unit} per hand` : null,
+                      lastTime.loadBasis === 'per-side' ? `${lastTime.figureUnit} per hand` : null,
                       `${lastTime.sets} set${lastTime.sets === 1 ? '' : 's'} last time`,
                       typeLabel || null,
                     ])}
@@ -594,19 +607,23 @@ export default function ExerciseDetailScreen() {
                     </Text>
                   );
                 })() : null}
+                {/* Each session line reads in the unit that lift was typed
+                    in (the point's own unit, else the lifter's) and names
+                    the unit only when it differs (D1, D4). */}
                 {[...visiblePoints].reverse().map((p, i) => {
                   const d = new Date(p.at).toLocaleDateString(undefined, {
                     month: 'short',
                     day: 'numeric',
                   });
+                  const figureUnit = p.loadUnit ?? unit;
                   const w = roundDisplayWeight(
-                    toDisplayWeight(fromTotalLoadKg(p.totalWeightKg, activeGroup.loadBasis), unit),
+                    toDisplayWeight(fromTotalLoadKg(p.totalWeightKg, activeGroup.loadBasis), figureUnit),
                   );
                   return (
                     <RegisterLine
                       key={`${p.at}-${i}`}
                       label={d}
-                      figure={`${w} × ${p.reps}`}
+                      figure={`${w} × ${p.reps}${unitWord(figureUnit, unit)}`}
                       testID={`entry-trajectory-line-${p.at}`}
                     />
                   );

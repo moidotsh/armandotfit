@@ -232,6 +232,135 @@ describe('deriveReceiptBlock — label, digits-only figure, caption, per-setup r
   });
 });
 
+describe('deriveReceiptBlock - the block reads in the unit the lift was typed in (19-units-views)', () => {
+  it('prints a pound block for a kilogram lifter in pounds: lb per hand, or lb on a total block', () => {
+    const perHand = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Dumbbell Curl',
+        setupLabel: 'incline bench',
+        loadBasis: 'per-side',
+        loadUnit: 'lb',
+        sets: [
+          { weight: fromDisplayWeight(30, 'lb'), reps: 10 },
+          { weight: fromDisplayWeight(30, 'lb'), reps: 9 },
+        ],
+      },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+    });
+    expect(perHand.unit).toBe('lb');
+    expect(perHand.basisCaption).toBe('lb per hand');
+    expect(perHand.sets.map((s) => s.figure)).toEqual(['30 × 10', '30 × 9']);
+    expect(perHand.sets[0].primary).toBe('30');
+    expect(perHand.sets[0].secondary).toBe('× 10');
+
+    const total = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Lat Pulldown',
+        setupLabel: 'dual pulley',
+        loadBasis: 'total',
+        loadUnit: 'lb',
+        sets: [{ weight: fromDisplayWeight(300, 'lb'), reps: 10 }],
+      },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+    });
+    expect(total.unit).toBe('lb');
+    expect(total.basisCaption).toBe('lb');
+    expect(total.sets[0].figure).toBe('300 × 10');
+  });
+
+  it('is exactly as before when the row unit is the lifter unit, and when a row carries no unit (control)', () => {
+    const sameUnit = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Dumbbell Curl',
+        setupLabel: 'incline bench',
+        loadBasis: 'per-side',
+        loadUnit: 'kg',
+        sets: [{ weight: 14, reps: 10 }],
+      },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+    });
+    expect(sameUnit.unit).toBe('kg');
+    expect(sameUnit.basisCaption).toBe('kg per hand');
+    expect(sameUnit.sets[0].figure).toBe('14 × 10');
+
+    const noUnit: Parameters<typeof deriveReceiptBlock>[0]['exercise'] = {
+      exerciseName: 'Dumbbell Curl',
+      setupLabel: 'incline bench',
+      loadBasis: 'per-side',
+      loadUnit: null,
+      sets: [{ weight: 14, reps: 10 }],
+    };
+    const legacy = deriveReceiptBlock({ exercise: noUnit, unit: 'kg', priorRecordKg: new Map() });
+    expect(legacy.unit).toBe('kg');
+    expect(legacy.basisCaption).toBe('kg per hand');
+    expect(legacy.sets[0].figure).toBe('14 × 10');
+
+    const absent = deriveReceiptBlock({
+      exercise: { ...noUnit, loadUnit: undefined },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+    });
+    expect(absent.basisCaption).toBe('kg per hand');
+  });
+
+  it('reads two blocks of one lift, typed in two units, each in its own unit (D4)', () => {
+    const pounds = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Dumbbell Curl',
+        setupLabel: 'incline bench',
+        loadBasis: 'per-side',
+        loadUnit: 'lb',
+        sets: [{ weight: fromDisplayWeight(30, 'lb'), reps: 10 }],
+      },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+    });
+    const kilos = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Dumbbell Curl',
+        setupLabel: 'incline bench',
+        loadBasis: 'per-side',
+        loadUnit: 'kg',
+        sets: [{ weight: 12.5, reps: 10 }],
+      },
+      unit: 'kg',
+      priorRecordKg: new Map(),
+    });
+    expect(pounds.sets[0].figure).toBe('30 × 10');
+    expect(pounds.basisCaption).toBe('lb per hand');
+    expect(kilos.sets[0].figure).toBe('12.5 × 10');
+    expect(kilos.basisCaption).toBe('kg per hand');
+  });
+
+  it('keeps the record comparison in storage kilograms whatever unit the block prints', () => {
+    // The prior record of this setup is 54 kg of TOTAL load (both hands):
+    // 59 lb per hand is 53.5 kg, 60 lb per hand is 54.4 kg.
+    const prior = new Map<string, number>([[setupKey('Dumbbell Curl', 'incline bench'), 54]]);
+    const block = deriveReceiptBlock({
+      exercise: {
+        exerciseName: 'Dumbbell Curl',
+        setupLabel: 'incline bench',
+        loadBasis: 'per-side',
+        loadUnit: 'lb',
+        sets: [
+          { weight: fromDisplayWeight(59, 'lb'), reps: 10 }, // 53.5 kg total: under
+          { weight: fromDisplayWeight(60, 'lb'), reps: 8 }, // 54.4 kg total: over
+        ],
+      },
+      unit: 'kg',
+      priorRecordKg: prior,
+    });
+    expect(block.sets[0].figure).toBe('59 × 10');
+    expect(block.sets[0].isRecord).toBe(false);
+    expect(block.sets[1].figure).toBe('60 × 8');
+    expect(block.sets[1].isRecord).toBe(true);
+    expect(block.hasRecord).toBe(true);
+  });
+});
+
 describe('deriveReceiptTonnageKg — unified load accessor', () => {
   it('doubles per-side iron and keeps bodyweight additive', () => {
     const tonnage = deriveReceiptTonnageKg(

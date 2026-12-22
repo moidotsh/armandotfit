@@ -65,6 +65,9 @@ import {
   liveSlotKey,
   prescribeSlot,
   resolveLiveSlots,
+  deriveSetupList,
+  resolveStationUnit,
+  setupKey,
 } from '../services';
 import {
   useSplitPreferenceStore,
@@ -80,9 +83,48 @@ import {
   useActivityLog,
   useHydrated,
 } from '../hooks';
-import { formatLongDate, joinFacts, sessionWindowWord } from '../utils';
+import {
+  formatLongDate,
+  joinFacts,
+  sessionWindowWord,
+  weightUnitLabel,
+  type WeightUnit,
+} from '../utils';
 
 const RECENT_COUNT = 3;
+
+type Prescription = ReturnType<typeof prescribeSlot>;
+
+/**
+ * The row's prescription in the setup's own unit (run 19, D1): the unit of
+ * the setup's most recent row, else the lifter's - the resolution the
+ * station itself uses (resolveStationUnit). The slot is prescribed again
+ * in that unit so the figure, the step words and the per-side caption all
+ * agree; when the two units agree the row is exactly as it was.
+ */
+function prescribeInSetupUnit(
+  args: Parameters<typeof prescribeSlot>[0],
+): { rx: Prescription; stationUnit: WeightUnit } {
+  const rx = prescribeSlot(args);
+  const setupUnit =
+    deriveSetupList(args.sessions, args.slot.exerciseName).find(
+      (item) => item.key === setupKey(args.slot.exerciseName, rx.setupLabel),
+    )?.unit ?? null;
+  const stationUnit = resolveStationUnit(setupUnit, args.unit);
+  if (stationUnit === args.unit) return { rx, stationUnit };
+  return { rx: prescribeSlot({ ...args, unit: stationUnit }), stationUnit };
+}
+
+/**
+ * The row's figure as printed: the plan figure in the setup's unit, the
+ * unit word after it only when that unit is not the lifter's (D2: the
+ * app's own `lb` / `kg`, one space, no parentheses). A figure with no
+ * load (the range alone) names no unit.
+ */
+function planRowFigure(figure: string, figureMuted: boolean, stationUnit: WeightUnit, lifterUnit: WeightUnit): string {
+  if (figureMuted || stationUnit === lifterUnit) return figure;
+  return `${figure} ${weightUnitLabel(stationUnit)}`;
+}
 
 export default function HomeScreen() {
   const { colors } = useAppTheme();
@@ -160,15 +202,16 @@ export default function HomeScreen() {
     ]);
   }, [suggestedSlots]);
 
-  // The prescription rows — per-setup plan derivation (the same
+  // The prescription rows - per-setup plan derivation (the same
   // precedence, load basis, rep ladder, and deload rules that arm
-  // the Floor). Unset setups carry their range alone, muted.
+  // the Floor), each in its setup's own unit. Unset setups carry
+  // their range alone, muted.
   const prescriptions = useMemo(
     () =>
       suggestedSlots.map((slot, i) => {
         const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
         const name = entry?.name ?? slot.exercise;
-        return prescribeSlot({
+        const { rx, stationUnit } = prescribeInSetupUnit({
           slot: {
             exerciseSlug: slot.exercise,
             exerciseName: name,
@@ -187,6 +230,10 @@ export default function HomeScreen() {
           unit,
           deload,
         });
+        return {
+          rx,
+          figure: planRowFigure(rx.figure, rx.figureMuted, stationUnit, unit),
+        };
       }),
     [
       suggestedSlots,
@@ -252,13 +299,13 @@ export default function HomeScreen() {
           suggestedSlots.map((slot, i) => {
             const entry = SYSTEM_EXERCISES_BY_SLUG[slot.exercise];
             const name = entry?.name ?? slot.exercise;
-            const rx = prescriptions[i];
+            const { rx, figure } = prescriptions[i];
             const isNoHistory = forceNoHistory || !rx.copy.todayReason;
             const metaText = isNoHistory ? 'No history yet' : rx.copy.todayReason;
             const a11y = [
               name,
               rx.setupLabel,
-              rx.figure,
+              figure,
               rx.loadBasis === 'per-side' ? rx.copy.basisCaption : null,
               metaText,
             ]
@@ -302,7 +349,7 @@ export default function HomeScreen() {
                     testID={`home-board-figure-${i}`}
                     numberOfLines={1}
                   >
-                    {rx.figure}
+                    {figure}
                   </Text>
                   {rx.loadBasis === 'per-side' ? (
                     <Text
