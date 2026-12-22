@@ -316,11 +316,11 @@ describe('workoutStore draft persistence', () => {
       expect(rest).toEqual(v3.state.draft.exercises[i]);
     }
     // The rest of the draft is untouched, and the blob now reads the
-    // latest version (v6: train together's serverSessionId).
+    // latest version (v7: train together's partnerSessionId).
     expect(s.draft?.date).toBe(v3.state.draft.date);
     expect(s.draft?.notes).toBe('today felt strong');
     expect(s.draft?.day).toBe(2);
-    expect(readStored().version).toBe(6);
+    expect(readStored().version).toBe(7);
   });
 
   it('a v4 blob migrates to v5: every exercise gains eachSide null and nothing else of it changes (20a-each-side-data)', async () => {
@@ -373,7 +373,7 @@ describe('workoutStore draft persistence', () => {
       const { eachSide: _added, ...rest } = ex;
       expect(rest).toEqual(v4.state.draft.exercises[i]);
     }
-    expect(readStored().version).toBe(6);
+    expect(readStored().version).toBe(7);
   });
 
   it('resetSession clears the persisted session', async () => {

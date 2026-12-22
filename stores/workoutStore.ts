@@ -172,6 +172,15 @@ export interface DraftSession {
    * always writes it.
    */
   serverSessionId?: string | null;
+  /**
+   * TRAIN TOGETHER (P2, owner decision 2026-12-22): the partner's
+   * RUNNING session attached to the workout screen - the one the dock's
+   * switch logs into on the partner's side. Set by the way in (P3),
+   * cleared when the partner's session ends (after the typed sets are
+   * flushed). Null = no switch on the Floor. Optional only so fixtures
+   * built before it stay valid; the store always writes it.
+   */
+  partnerSessionId?: string | null;
 }
 
 /** True when the draft holds no logged work (no set, no cardio
@@ -413,6 +422,17 @@ interface WorkoutState {
    * session the phone has dropped. A failure offline is queued.
    */
   closeServerSession: (draft: DraftSession) => Promise<void>;
+  /**
+   * TRAIN TOGETHER (P2): attach the partner's running session to the
+   * draft - the Floor shows the switch while it is set and the
+   * partner's session runs. The partner's session is never written
+   * from here; only lifts, sets and lift fields go through P1's
+   * methods.
+   */
+  attachPartnerSession: (sessionId: string) => void;
+  /** TRAIN TOGETHER (P2): the switch leaves (the partner's session
+   *  ended, or the lifter let go of it). */
+  detachPartnerSession: () => void;
 }
 
 const newLocalId = (): string =>
@@ -488,6 +508,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           exercises: [],
           cardio: [],
           serverSessionId: null,
+          partnerSessionId: null,
         };
         set({
           draft,
@@ -552,6 +573,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             rows: [],
           })),
           serverSessionId: null,
+          partnerSessionId: null,
         };
         set({
           draft,
@@ -1272,6 +1294,20 @@ export const useWorkoutStore = create<WorkoutState>()(
         // Offline: the end waits behind the queued save, in order.
         sessionSaveQueue.enqueueSessionEnd(sessionId);
       },
+
+      // TRAIN TOGETHER (P2) - the attached state. Only the draft's own
+      // field moves; nothing is written to the partner's session here.
+      attachPartnerSession: (sessionId) => {
+        const draft = get().draft;
+        if (!draft || draft.partnerSessionId === sessionId) return;
+        set({ draft: { ...draft, partnerSessionId: sessionId } });
+      },
+
+      detachPartnerSession: () => {
+        const draft = get().draft;
+        if (!draft || draft.partnerSessionId == null) return;
+        set({ draft: { ...draft, partnerSessionId: null } });
+      },
     }),
     {
       name: 'armandotfit:session-draft',
@@ -1289,7 +1325,11 @@ export const useWorkoutStore = create<WorkoutState>()(
       // v6: DraftSession gains serverSessionId (train together, P1: the
       // server row of a session started on the server); every older
       // draft loads null - no row until the save, as before.
-      version: 6,
+      // v7: DraftSession gains partnerSessionId (train together, P2: the
+      // partner's running session attached to the workout screen, the
+      // one the dock's switch logs into); every older draft loads null -
+      // no switch on the Floor, as before.
+      version: 7,
       migrate: (persisted, fromVersion) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const state = persisted as Record<string, unknown>;
@@ -1376,6 +1416,11 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (fromVersion < 6) {
           // Only the new field is added; nothing else of the draft moves.
           draft = { ...draft, serverSessionId: null };
+        }
+
+        if (fromVersion < 7) {
+          // Only the new field is added; nothing else of the draft moves.
+          draft = { ...draft, partnerSessionId: null };
         }
 
         return {

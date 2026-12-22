@@ -61,7 +61,7 @@ import {
   navigateToWorkoutDetail,
   replaceWithHome,
 } from '../../navigation';
-import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit } from '../../hooks';
+import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit, usePartnerSession } from '../../hooks';
 import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts, logger, type WeightUnit } from '../../utils';
 import {
   useAuthStore,
@@ -98,6 +98,9 @@ import {
   convertLoadForBasis,
   fromTotalLoadKg,
   rangeLabel,
+  rowSetupLabel,
+  rowLoadBasis,
+  defaultLoadBasis,
   setupKey,
   totalLoadKg,
   currentStationIndex,
@@ -105,8 +108,12 @@ import {
   type BoardRowItem,
   type LoadBasis,
   type PlanResult,
+  type PartnerSetLogArgs,
+  type StationCopy,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
+import type { EffortRating, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
+import { useSyncExternalStore } from 'react';
 import { plateOffsetFor } from '../../shared/exercises/plateOffsets';
 import {
   nextDefaultSessionMode,
@@ -117,7 +124,7 @@ import {
   PRESS_DIP,
   paperToothStyle
 } from '../../constants';
-import { TheLogger, basisSwitchNote, type RestLine } from './TheLogger';
+import { TheLogger, basisSwitchNote, WHO_PARTNER_FALLBACK_TEXT, type RestLine } from './TheLogger';
 import { TheCardioDock } from './TheCardioDock';
 import {
   CARDIO_STATIONS,
@@ -156,6 +163,21 @@ import { NextStation } from './NextStation';
 interface Armed {
   weight: number | null;
   reps: number | null;
+}
+
+/** PREDICTIVE ARMING - the field the recent sets were actually changing:
+ *  reps held while weight moved -> weight; weight held while reps moved
+ *  -> reps. Two-set lookback; default weight. Shared by both sides of
+ *  the station (the signed-in lifter's sets, the partner's). */
+export function suggestArmFor(
+  sets: ReadonlyArray<{ weight: number | null; reps: number | null }>,
+): 'weight' | 'reps' {
+  if (sets.length < 2) return 'weight';
+  const a = sets[sets.length - 2];
+  const b = sets[sets.length - 1];
+  if (a.reps === b.reps && a.weight !== b.weight) return 'weight';
+  if (a.weight === b.weight && a.reps !== b.reps) return 'reps';
+  return 'weight';
 }
 
 type PendingStationRemove =
@@ -248,6 +270,8 @@ function injectPlateKeyframes() {
   document.head.appendChild(style);
 }
 
+/** TRAIN TOGETHER (P2) - her queued sets on her side of the set row. */
+export const PARTNER_SYNCING_TEXT = 'syncing';
 const COMPACT_HEIGHT_BREAKPOINT = 667;
 const COMPACT_TITLE_SIZE = 26;
 const COMPACT_TITLE_LINE_HEIGHT = 28;
@@ -354,6 +378,8 @@ export function Floor() {
   const appendDraftSlots = useWorkoutStore((s) => s.appendDraftSlots);
   const setDraftExerciseRating = useWorkoutStore((s) => s.setDraftExerciseRating);
   const draftSession = useWorkoutStore((s) => s.draft);
+  const attachPartnerSession = useWorkoutStore((s) => s.attachPartnerSession);
+  const detachPartnerSession = useWorkoutStore((s) => s.detachPartnerSession);
   const programEdition = useSplitPreferenceStore((s) => s.edition);
   const setSplitPreference = useSplitPreferenceStore((s) => s.setPreference);
   const programOverrides = useProgramOverrideStore((s) => s.overrides);
@@ -829,6 +855,217 @@ export function Floor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise?.setupLabel, exercise?.loadBasis, plan, stationUnit, targetSets, stationSide]);
 
+  // ── THE PARTNER'S SIDE OF THE STATION (TRAIN TOGETHER, P2) ─────────────
+  // One station, two lifters. The switch shows while the partner's
+  // running session is attached (DraftSession.partnerSessionId, set by the
+  // way in) and runs; on her side every fact is HERS, read from her rows
+  // and never copied (D2): her unit (her today row's, else her setup's
+  // most recent row's, else her profile's), her setup's basis and sides
+  // (her today lift, else her setup's most recent row, else the lift's
+  // defaults), her plan (derivePlan over her history). Nothing of hers
+  // enters the draft; nothing of the signed-in lifter's enters her write.
+  const partner = usePartnerSession();
+  const partnerAttachedId = draftSession?.partnerSessionId ?? null;
+  const partnerAttached = partnerAttachedId != null;
+  // Attached: the partner's running session is the one the draft holds.
+  // The switch shows only then; on her side (`onPartnerSide`) the dock
+  // is hers. Every station opens on You.
+  const [whoByStation, setWhoByStation] = useState<Record<string, 'you' | 'partner'>>({});
+  const [partnerRatingPending, setPartnerRatingPending] = useState<Record<string, EffortRating | null>>({});
+  const partnerRunning =
+    partnerAttached && partner.known && partner.session != null && partner.session.id === partnerAttachedId;
+  const attached = partnerAttached && partnerRunning;
+  const who: 'you' | 'partner' =
+    attached && exercise ? (whoByStation[exercise.localId] ?? 'you') : 'you';
+  const onPartnerSide = attached && who === 'partner';
+  const partnerName = partner.name ?? WHO_PARTNER_FALLBACK_TEXT;
+  const activeLocalIdForPartner = exercise?.localId ?? '';
+  const movementName = exercise?.exerciseName.trim().toLowerCase() ?? '';
+
+  const partnerLiftsToday: LoggedExerciseWithSets[] = useMemo(
+    () =>
+      partnerAttached && exercise && partner.session
+        ? partner.session.exercises.filter(
+            (lift) => lift.exerciseName.trim().toLowerCase() === movementName,
+          )
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [partnerAttached, partner.session, movementName],
+  );
+  const partnerSetups = useMemo(
+    () => (partnerAttached && exercise ? deriveSetupList(partner.history, exercise.exerciseName) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [partnerAttached, partner.history, movementName],
+  );
+  // The setup facts chosen on her side of the SETUP sheet, per station;
+  // absent, her today lift decides, else her history, else the station.
+  const [partnerSetupChoice, setPartnerSetupChoice] = useState<
+    Record<string, { setupLabel: string | null; loadBasis: LoadBasis; eachSide: boolean }>
+  >({});
+
+  const partnerStation = useMemo(() => {
+    if (!partnerAttached || !exercise) return null;
+    const choice = partnerSetupChoice[activeLocalIdForPartner];
+    const todayLifts = partnerLiftsToday;
+    const latestToday = todayLifts[todayLifts.length - 1] ?? null;
+    const recentSummary = partnerSetups[0] ?? null;
+    const setupLabel =
+      choice?.setupLabel !== undefined
+        ? choice.setupLabel
+        : latestToday
+          ? rowSetupLabel(latestToday)
+          : (recentSummary?.label ?? exercise.setupLabel);
+    const forLabel = partnerSetups.find((item) => item.key === setupKey(exercise.exerciseName, setupLabel)) ?? null;
+    const todayForLabel = todayLifts.find((lift) => rowSetupLabel(lift) === setupLabel) ?? null;
+    const loadBasis: LoadBasis =
+      choice?.loadBasis ??
+      (todayForLabel
+        ? rowLoadBasis(todayForLabel)
+        : (forLabel?.basis ??
+          defaultLoadBasis({
+            slug: plateEntry?.slug ?? exercise.exerciseSlug,
+            name: exercise.exerciseName,
+            modality: plateEntry?.modality ?? '',
+          })));
+    const unit = resolveStationUnit(
+      todayForLabel?.loadUnit ?? forLabel?.unit ?? null,
+      partner.unit,
+    );
+    const eachSide = resolveEachSide(
+      choice?.eachSide ?? todayForLabel?.eachSide ?? forLabel?.eachSide ?? null,
+      plateEntry,
+    );
+    return { setupLabel, loadBasis, unit, eachSide, lift: todayForLabel };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerAttached, partnerSetupChoice, partnerLiftsToday, partnerSetups, partner.unit, activeLocalIdForPartner, plateEntry]);
+
+  const partnerUnit = partnerStation?.unit ?? partner.unit;
+  const partnerStepKg = fromDisplayWeight(weightStep(partnerUnit), partnerUnit);
+  const partnerSide = partnerStation?.eachSide
+    ? { eachSide: true, side: stationSideWord }
+    : null;
+  const toPartnerArmed = (kg: number | null) =>
+    kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, partnerUnit));
+  const formatPartnerWeight = (kg: number | null): string | null =>
+    kg == null ? null : String(roundDisplayWeight(toDisplayWeight(kg, partnerUnit)));
+
+  const partnerPlan = useMemo(() => {
+    if (!partnerAttached || !exercise || !partnerStation) return null;
+    return derivePlan({
+      sessions: partner.history,
+      exerciseName: exercise.exerciseName,
+      setupLabel: partnerStation.setupLabel,
+      loadBasis: partnerStation.loadBasis,
+      originRange,
+      stepKg: partnerStepKg,
+      deload: false,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerAttached, partner.history, partnerStation, originRange[0], originRange[1], partnerStepKg]);
+
+  const buildPartnerCopy = (targetPlan: PlanResult): StationCopy =>
+    buildStationCopy({
+      setupLabel: partnerStation?.setupLabel ?? null,
+      last: targetPlan.last
+        ? {
+            weightDisplay: formatPartnerWeight(targetPlan.last.weightKg) ?? '-',
+            reps: targetPlan.last.reps,
+            range: targetPlan.last.range,
+            rating: targetPlan.last.rating,
+            at: targetPlan.last.at,
+          }
+        : null,
+      today: {
+        weightDisplay: formatPartnerWeight(targetPlan.today.weightKg),
+        range: targetPlan.today.range,
+        reason: targetPlan.today.reason,
+        prevRange: targetPlan.today.prevRange,
+      },
+      stepDisplay: String(weightStep(partnerUnit)),
+      unit: partnerUnit,
+      targetSets: targetSets > 0 ? targetSets : null,
+      loadBasis: partnerStation?.loadBasis ?? 'total',
+      side: partnerSide,
+      nowMs: Date.now(),
+    });
+
+  const partnerStationCopy = useMemo(
+    () => (partnerAttached && partnerPlan ? buildPartnerCopy(partnerPlan) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [partnerAttached, partnerPlan, partnerUnit, targetSets, partnerSide],
+  );
+
+  // The station lines' partner figures: hers, in her unit, the unit named
+  // when it differs from the signed-in lifter's (run 19's rule); a lift
+  // she does not have today reads `Tina not today` on both rows.
+  const partnerUnitWord = partnerUnit !== stationUnit ? ` ${partnerUnit}` : '';
+  const partnerLines = useMemo(() => {
+    if (!partnerAttached || !exercise || !partnerPlan) return null;
+    if (partnerLiftsToday.length === 0) return { name: partnerName, last: null, today: null };
+    const last = partnerPlan.last;
+    const todayRange = partnerPlan.today.reason === 'deload'
+      ? String(partnerPlan.today.range[0])
+      : rangeLabel(partnerPlan.today.range);
+    return {
+      name: partnerName,
+      last: last
+        ? `${formatPartnerWeight(last.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${last.reps}`
+        : null,
+      today: partnerPlan.today.reason === 'first_time'
+        ? `${targetSets > 0 ? targetSets : '-'} ${COPY_MULTIPLY} ${todayRange}`
+        : `${formatPartnerWeight(partnerPlan.today.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${todayRange}`,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerAttached, partnerPlan, partnerLiftsToday.length, partnerName, partnerUnitWord, targetSets]);
+
+  // Her sets today for this lift (her running session's rows), plus the
+  // ones the phone queued for her (D6: shown as pending, `syncing`).
+  const partnerPendingCount = useSyncExternalStore(
+    (onChange) => sessionSaveQueue.subscribe(onChange),
+    () =>
+      partnerAttachedId == null
+        ? 0
+        : sessionSaveQueue
+            .getAll()
+            .filter((item) => item.kind === 'partner-set' && item.args.sessionId === partnerAttachedId).length,
+    () => 0,
+  );
+  const partnerPendingSets = useMemo<PartnerSetLogArgs[]>(() => {
+    if (partnerAttachedId == null || !exercise || !partnerStation) return [];
+    return sessionSaveQueue
+      .getAll()
+      .filter(
+        (item): item is Extract<typeof item, { kind: 'partner-set' }> =>
+          item.kind === 'partner-set' &&
+          item.args.sessionId === partnerAttachedId &&
+          item.args.exercise.exerciseName === exercise.exerciseName &&
+          (item.args.setup.setupLabel ?? null) === partnerStation.setupLabel,
+      )
+      .map((item) => item.args);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerPendingCount, partnerAttachedId, partnerStation, movementName]);
+  const partnerLoggedSets = partnerStation?.lift?.sets ?? [];
+  const partnerSetCount = partnerLoggedSets.length + partnerPendingSets.length;
+  const partnerSetDue = targetSets > 0 && partnerSetCount < targetSets;
+  const partnerSetItems = useMemo(() => {
+    const logged = partnerLoggedSets.map((set) => ({
+      localId: set.id,
+      position: set.position,
+      displayWeight: formatPartnerWeight(set.weight) ?? '0',
+      reps: set.reps,
+      isRecord: false,
+    }));
+    const pending = partnerPendingSets.map((args, i) => ({
+      localId: `pending-${i}-${args.set.reps}`,
+      position: logged.length + i + 1,
+      displayWeight: formatPartnerWeight(args.set.weight ?? 0) ?? '0',
+      reps: args.set.reps,
+      isRecord: false,
+    }));
+    return [...logged, ...pending];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerLoggedSets, partnerPendingSets, partnerUnit]);
+
   // Projected next-session prescription once the station has a rating and
   // at least one filled set, derived through the one plan ladder.
   const nextStationCopy = useMemo(() => {
@@ -867,6 +1104,35 @@ export function Floor() {
     stationUnit,
     targetSets,
   ]);
+
+  // Her Next time line: her block (her rating and her filled sets today)
+  // through the one plan ladder, over her history.
+  const partnerNextCopy = useMemo(() => {
+    const lift = partnerStation?.lift;
+    const rating = lift?.rating ?? partnerRatingPending[activeLocalIdForPartner] ?? null;
+    if (!partnerAttached || !exercise || !partnerStation || !rating) return null;
+    const filledSets = partnerLoggedSets.filter((set) => set.weight != null && set.reps != null);
+    if (filledSets.length === 0) return null;
+    const projectedRaw = derivePlanWithCurrentBlock({
+      sessions: partner.history,
+      currentBlock: {
+        exerciseName: exercise.exerciseName,
+        setupLabel: partnerStation.setupLabel,
+        loadBasis: partnerStation.loadBasis,
+        rating,
+        sets: filledSets,
+      },
+      exerciseName: exercise.exerciseName,
+      setupLabel: partnerStation.setupLabel,
+      loadBasis: partnerStation.loadBasis,
+      originRange,
+      stepKg: partnerStepKg,
+      deload: false,
+    });
+    if (projectedRaw.today.reason === 'first_time') return null;
+    return buildPartnerCopy(projectedRaw);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerAttached, partnerStation, partner.history, partnerLoggedSets, partnerRatingPending, partnerStepKg]);
 
   // The armed set for the current station: whatever the user manually set
   // (kept until setup or basis changes), else carry-forward from this
@@ -1282,13 +1548,14 @@ export function Floor() {
   // rep-ing out). Two-set lookback; default weight.
   const suggestArm: 'weight' | 'reps' = useMemo(() => {
     const sets = exercise?.sets ?? [];
-    if (sets.length < 2) return 'weight';
-    const a = sets[sets.length - 2];
-    const b = sets[sets.length - 1];
-    if (a.reps === b.reps && a.weight !== b.weight) return 'weight';
-    if (a.weight === b.weight && a.reps !== b.reps) return 'reps';
-    return 'weight';
+    return suggestArmFor(sets);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise]);
+  const suggestPartnerArm: 'weight' | 'reps' = useMemo(
+    () => suggestArmFor(partnerLoggedSets),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [partnerLoggedSets],
+  );
 
   const isBodyweight =
     plateEntry?.modality === 'floor' &&
@@ -1317,6 +1584,17 @@ export function Floor() {
     return '';
   }, [plan, targetRepsLow, targetRepsHigh]);
 
+  // The active side's words: her target range and her Next time line on
+  // her side of the switch, the signed-in lifter's on You.
+  const activeSuggestArm = onPartnerSide ? suggestPartnerArm : suggestArm;
+  const activeTargetRangeText = useMemo(() => {
+    if (!onPartnerSide || !partnerPlan) return targetRangeText;
+    return partnerPlan.today.reason === 'deload'
+      ? String(partnerPlan.today.range[0])
+      : rangeLabel(partnerPlan.today.range);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onPartnerSide, partnerPlan, targetRangeText]);
+  const activeNextCopy = onPartnerSide ? partnerNextCopy : nextStationCopy;
   // run 18b - the station's logged set rows speak the station unit (the
   // setup's, else the lifter's), through the dock's own formatter, once
   // from kilograms. No unit word: the dock above names it (D1). With the
@@ -1584,6 +1862,178 @@ export function Floor() {
     // bare 'Rest …' in the same render.
     restPrevRef.current = { active: true, settled: false };
     setAnnouncement(`Set logged — ${armed.weight ?? 0} ${stationUnit} × ${armed.reps} · rest started`);
+    // TRAIN TOGETHER (P2): after a set on You, the dock flips to the
+    // partner when she has a set due on this station.
+    flipAfterLog('you');
+  };
+
+  // ── THE SWITCH (TRAIN TOGETHER, P2) ───────────────────────────────────
+  // Whose set the dock logs, per station; every station opens on You. A
+  // flip by hand is honoured on that station until the next set (the
+  // auto-flip after a set stands down once); the set after it flips
+  // again by the rule.
+  const manualFlipRef = useRef<Record<string, boolean>>({});
+  const [armedByPartner, setArmedByExercisePartner] = useState<Record<string, Armed>>({});
+
+  // The partner's session ended: the switch leaves, what was typed for
+  // her is flushed first (the queue's partner sets), the state clears.
+  // The partner's session is never ended from here.
+  useEffect(() => {
+    if (!partnerAttachedId || !partner.known) return;
+    if (partner.session != null && partner.session.id === partnerAttachedId) return;
+    void sessionSaveQueue.flush();
+    detachPartnerSession();
+  }, [partnerAttachedId, partner.known, partner.session, detachPartnerSession]);
+
+  const handleSelectWho = (next: 'you' | 'partner') => {
+    if (!exercise || !attached || next === who) return;
+    manualFlipRef.current[exercise.localId] = true;
+    setWhoByStation((prev) => ({ ...prev, [exercise.localId]: next }));
+  };
+
+  const flipAfterLog = (side: 'you' | 'partner') => {
+    const key = activeLocalIdForPartner;
+    if (!attached || !key) return;
+    const wasManual = manualFlipRef.current[key] === true;
+    manualFlipRef.current[key] = false;
+    if (wasManual) return;
+    const liveCount =
+      useWorkoutStore.getState().draft?.exercises.find((item) => item.localId === key)?.sets.length ?? 0;
+    const youDue = targetSets > 0 && liveCount < targetSets;
+    if (side === 'you' && partnerSetDue) {
+      setWhoByStation((prev) => ({ ...prev, [key]: 'partner' }));
+    } else if (side === 'partner' && youDue) {
+      setWhoByStation((prev) => ({ ...prev, [key]: 'you' }));
+    }
+  };
+
+  // Her armed set: what was typed on her side of this station, else her
+  // last set today, else her plan's figure - in her unit, which the
+  // typed figure crosses through at log time (the one boundary).
+  const partnerArmed: Armed = useMemo(() => {
+    const explicit = armedByPartner[activeLocalIdForPartner];
+    if (explicit) return explicit;
+    const lastSet = partnerLoggedSets.length > 0 ? partnerLoggedSets[partnerLoggedSets.length - 1] : null;
+    if (lastSet) return { weight: toPartnerArmed(lastSet.weight), reps: lastSet.reps };
+    if (partnerPlan) return { weight: toPartnerArmed(partnerPlan.today.weightKg), reps: partnerPlan.today.reps };
+    return { weight: null, reps: targetRepsLow };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [armedByPartner, activeLocalIdForPartner, partnerLoggedSets, partnerPlan, partnerUnit, targetRepsLow]);
+  const setPartnerArmed = (next: Armed) => {
+    setArmedByExercisePartner((prev) => ({ ...prev, [activeLocalIdForPartner]: next }));
+  };
+
+  const setPartnerStation = (patch: { setupLabel?: string | null; loadBasis?: LoadBasis; eachSide?: boolean }) => {
+    if (!partnerStation) return;
+    const next = {
+      setupLabel: patch.setupLabel ?? partnerStation.setupLabel,
+      loadBasis: patch.loadBasis ?? partnerStation.loadBasis,
+      eachSide: patch.eachSide ?? partnerStation.eachSide,
+    };
+    setPartnerSetupChoice((prev) => ({ ...prev, [activeLocalIdForPartner]: next }));
+  };
+
+  // The SETUP sheet on her side: her station facts for the write (they go
+  // into the lift row the partner write creates); no history is written.
+  const handlePartnerSelectSetup = (next: { setupLabel: string | null; loadBasis: LoadBasis }) => {
+    setPartnerSetupChoice((prev) => ({
+      ...prev,
+      [activeLocalIdForPartner]: { setupLabel: next.setupLabel, loadBasis: next.loadBasis, eachSide: partnerStation?.eachSide ?? false },
+    }));
+    setArmedByExercisePartner((prev) => {
+      if (!(activeLocalIdForPartner in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[activeLocalIdForPartner];
+      return copy;
+    });
+  };
+  const handlePartnerChangeBasis = (nextBasis: LoadBasis) => {
+    if (!partnerStation || nextBasis === partnerStation.loadBasis) return;
+    if (partnerArmed.weight != null) {
+      const converted = convertLoadForBasis(partnerArmed.weight, partnerStation.loadBasis, nextBasis);
+      setPartnerArmed({ weight: converted, reps: partnerArmed.reps });
+    }
+    setPartnerStation({ loadBasis: nextBasis });
+  };
+  const handlePartnerChangeEachSide = (nextEachSide: boolean) => {
+    if (!partnerStation || nextEachSide === partnerStation.eachSide) return;
+    setPartnerStation({ eachSide: nextEachSide });
+  };
+
+  // Logging on her side: P1's write path, into her running session only -
+  // the exercise, her setup facts and the set (kg, crossed at this one
+  // boundary through her unit). Nothing reaches the signed-in lifter's
+  // session; the rest clock is the bench's one clock.
+  const handlePartnerLog = async () => {
+    if (!exercise || !attached || !partnerStation || !partnerAttachedId) return;
+    if (partnerArmed.reps == null) {
+      showToast('error', 'Set the reps first');
+      return;
+    }
+    const stationKey = activeLocalIdForPartner;
+    const rating = partnerRatingPending[stationKey] ?? null;
+    const res = await WorkoutService.logSetForPartner(
+      partnerAttachedId,
+      { exerciseName: exercise.exerciseName },
+      {
+        setupLabel: partnerStation.setupLabel,
+        loadBasis: partnerStation.loadBasis,
+        loadUnit: partnerUnit,
+        eachSide: partnerStation.eachSide,
+      },
+      { weight: fromDisplayWeight(partnerArmed.weight ?? 0, partnerUnit), reps: partnerArmed.reps },
+      rating,
+    );
+    if (!res.success) {
+      // A write the database refused is reported (P1's contract), in the
+      // Floor's own existing words - never queued, never dropped.
+      setSessionError('Save failed');
+      return;
+    }
+    if (!res.data.queued) setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: null }));
+    setArmedByExercisePartner((prev) => ({
+      ...prev,
+      [stationKey]: { weight: partnerArmed.weight ?? 0, reps: partnerArmed.reps },
+    }));
+    hapticImpactLight();
+    restClock.startRest();
+    restPrevRef.current = { active: true, settled: false };
+    setAnnouncement(
+      `Set logged for ${partnerName} — ${partnerArmed.weight ?? 0} ${partnerUnit} × ${partnerArmed.reps} · rest started`,
+    );
+    void partner.refresh();
+    // After her set, back to You when a set is due there.
+    flipAfterLog('partner');
+  };
+
+  // The feel rating on her side: updateLiftFields carries it on her lift;
+  // with no lift yet (her sets are queued) it rides the next set write.
+  const partnerRating = partnerStation?.lift?.rating ?? partnerRatingPending[activeLocalIdForPartner] ?? null;
+  const handlePartnerRate = async (rating: EffortRating) => {
+    const stationKey = activeLocalIdForPartner;
+    const lift = partnerStation?.lift;
+    if (!lift) {
+      setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: rating }));
+      return;
+    }
+    const res = await WorkoutService.updateLiftFields(lift.id, { rating });
+    if (!res.success) {
+      setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: rating }));
+      return;
+    }
+    setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: null }));
+    void partner.refresh();
+  };
+
+  // The dock's helper line action on her side: switches HER station's
+  // basis the same way (the typed figure converts, no block, no history,
+  // and no Floor note: the note's UNDO is the signed-in lifter's).
+  const handleSwitchBasisForDock = (nextBasis: LoadBasis) => {
+    if (onPartnerSide) {
+      handlePartnerChangeBasis(nextBasis);
+      return;
+    }
+    handleSwitchBasisFromDock(nextBasis);
   };
 
   const handleSave = () => {
@@ -2004,6 +2454,7 @@ export function Floor() {
                   copy={stationCopy}
                   setupLabel={exercise.setupLabel}
                   onPressSetup={() => setSetupSheetOpen(true)}
+                  partner={attached ? partnerLines : null}
                   testID="stage-station-lines"
                 />
               ) : null}
@@ -2271,14 +2722,24 @@ export function Floor() {
                   cell, "Add set", once the plan is reached — d24), and muted
                   planned cells. */}
               <StationSets
-                sets={stationSetItems}
+                sets={onPartnerSide ? partnerSetItems : stationSetItems}
                 plannedSets={targetSets}
-                targetRange={targetRangeText}
-                unit={stationUnit}
+                targetRange={activeTargetRangeText}
+                unit={onPartnerSide ? partnerUnit : stationUnit}
                 bodyweight={isBodyweight}
                 onRemove={openSetRemoveDialog}
                 testIDPrefix="stage-set"
               />
+              {/* Her queued sets (D6): pending on her side, never blocking
+                  the bench - the set row says so under the strip. */}
+              {onPartnerSide && partnerPendingSets.length > 0 ? (
+                <Text
+                  style={[styles.countLabel, { color: colors.textMuted }]}
+                  testID="stage-set-syncing"
+                >
+                  {PARTNER_SYNCING_TEXT}
+                </Text>
+              ) : null}
 
               {/* THE VERDICT — renders once the station has a logged set:
                   question over three 60px cells (glyph + word); while every
@@ -2287,14 +2748,21 @@ export function Floor() {
                   How did the weight feel?" (d24); chosen cell fills red and a
                   ruled Next time line replaces the question when the plan can
                   project next session (sentence fallback otherwise). */}
-              {exercise.sets.length > 0 ? (
+              {(onPartnerSide ? partnerSetCount > 0 : exercise.sets.length > 0) ? (
                 <View ref={ratingRowRef}>
                   <VerdictRow
-                    rating={exercise.rating}
+                    rating={onPartnerSide ? partnerRating : exercise.rating}
                     bodyweight={isBodyweight}
-                    nextCopy={nextStationCopy}
-                    onRate={(r) => setDraftExerciseRating(exercise.localId, r)}
-                    complete={stationComplete}
+                    nextCopy={activeNextCopy}
+                    onRate={(r) => {
+                      if (onPartnerSide) void handlePartnerRate(r);
+                      else setDraftExerciseRating(exercise.localId, r);
+                    }}
+                    complete={
+                      onPartnerSide
+                        ? targetSets > 0 && partnerSetCount >= targetSets
+                        : stationComplete
+                    }
                     plannedSets={targetSets}
                     testID={`stage-rating-${exercise.localId}`}
                   />
@@ -2447,26 +2915,35 @@ export function Floor() {
           />
         ) : exercise ? (
           <TheLogger
-            setNumber={exercise.sets.length + 1}
+            setNumber={(onPartnerSide ? partnerSetCount : exercise.sets.length) + 1}
             plannedSets={targetSets > 0 ? targetSets : null}
-            rated={exercise.rating != null}
+            rated={onPartnerSide ? partnerRating != null : exercise.rating != null}
             bodyweight={isBodyweight}
-            weight={armed.weight}
-            reps={armed.reps}
-            kickerTarget={stationCopy?.kickerTarget ?? null}
-            loadBasis={exercise.loadBasis}
-            side={stationSide}
+            weight={onPartnerSide ? partnerArmed.weight : armed.weight}
+            reps={onPartnerSide ? partnerArmed.reps : armed.reps}
+            kickerTarget={(onPartnerSide ? partnerStationCopy : stationCopy)?.kickerTarget ?? null}
+            loadBasis={onPartnerSide ? (partnerStation?.loadBasis ?? exercise.loadBasis) : exercise.loadBasis}
+            side={onPartnerSide ? partnerSide : stationSide}
             rest={restLine}
-            suggestArm={suggestArm}
-            unit={stationUnit}
-            lifterUnit={unit}
-            canFixPastSets={canFixPastSets}
+            suggestArm={activeSuggestArm}
+            unit={onPartnerSide ? partnerUnit : stationUnit}
+            lifterUnit={onPartnerSide ? partner.unit : unit}
+            canFixPastSets={onPartnerSide ? false : canFixPastSets}
             onFixPastSets={openFixPastSets}
             twoImplements={twoImplements}
-            onSwitchBasis={handleSwitchBasisFromDock}
-            onLog={handleLog}
-            onChangeWeight={(weight) => setArmed({ ...armed, weight })}
-            onChangeReps={(reps) => setArmed({ ...armed, reps })}
+            onSwitchBasis={handleSwitchBasisForDock}
+            who={
+              attached
+                ? { partner: partnerName, selected: who, onSelect: handleSelectWho }
+                : null
+            }
+            onLog={onPartnerSide ? () => void handlePartnerLog() : handleLog}
+            onChangeWeight={(weight) =>
+              onPartnerSide ? setPartnerArmed({ ...partnerArmed, weight }) : setArmed({ ...armed, weight })
+            }
+            onChangeReps={(reps) =>
+              onPartnerSide ? setPartnerArmed({ ...partnerArmed, reps }) : setArmed({ ...armed, reps })
+            }
             testID="armed-set"
           />
         ) : null}
@@ -2755,27 +3232,33 @@ export function Floor() {
             onOpenChange={setSetupSheetOpen}
             exerciseName={exercise.exerciseName}
             modality={plateEntry?.modality}
-            currentSetupLabel={exercise.setupLabel}
-            currentLoadBasis={exercise.loadBasis}
-            armedWeight={armed.weight}
-            currentLoadUnit={stationUnit}
+            currentSetupLabel={onPartnerSide ? (partnerStation?.setupLabel ?? null) : exercise.setupLabel}
+            currentLoadBasis={onPartnerSide ? (partnerStation?.loadBasis ?? 'total') : exercise.loadBasis}
+            armedWeight={onPartnerSide ? partnerArmed.weight : armed.weight}
+            currentLoadUnit={onPartnerSide ? partnerUnit : stationUnit}
             note={exercise.note}
-            setups={movementSetups}
-            unit={unit}
-            loggedSetsCount={exercise.sets.length}
-            movementLoggedSetsCount={movementLoggedSetsCount}
-            isAuthenticated={isAuthenticated}
+            setups={onPartnerSide ? partnerSetups : movementSetups}
+            unit={onPartnerSide ? partner.unit : unit}
+            loggedSetsCount={onPartnerSide ? partnerSetCount : exercise.sets.length}
+            movementLoggedSetsCount={
+              onPartnerSide
+                ? partnerLiftsToday.reduce((sum, lift) => sum + lift.sets.length, 0)
+                : movementLoggedSetsCount
+            }
+            // Her side: the sheet edits her station facts for the write
+            // only - no first-setup relabel, no history written.
+            isAuthenticated={onPartnerSide ? false : isAuthenticated}
             isOnline={isOnline}
-            onSelectSetup={handleSelectSetup}
+            onSelectSetup={onPartnerSide ? handlePartnerSelectSetup : handleSelectSetup}
             onFirstSetupRelabeled={handleFirstSetupRelabeled}
             onOfflineFirstSetup={handleOfflineFirstSetup}
-            onChangeLoadBasis={handleChangeLoadBasis}
+            onChangeLoadBasis={onPartnerSide ? handlePartnerChangeBasis : handleChangeLoadBasis}
             onChangeLoadUnit={handleChangeLoadUnit}
-            currentEachSide={stationEachSide}
+            currentEachSide={onPartnerSide ? (partnerStation?.eachSide ?? false) : stationEachSide}
             sideWord={stationSideWord}
-            onChangeEachSide={handleChangeEachSide}
+            onChangeEachSide={onPartnerSide ? handlePartnerChangeEachSide : handleChangeEachSide}
             onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
-            onFixPastSets={openFixPastSets}
+            onFixPastSets={onPartnerSide ? undefined : openFixPastSets}
             testID="stage-setup-sheet"
           />
         ) : null}

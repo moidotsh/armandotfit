@@ -220,10 +220,12 @@ describe('workoutStore - train together (P1)', () => {
     const draft = freshStore.getState().draft;
     expect(draft?.serverSessionId).toBeNull();
     expect(draft).toHaveProperty('serverSessionId');
-    // Nothing else of the draft moved.
-    const { serverSessionId: _added, ...rest } = draft!;
+    // Nothing else of the draft moved (partnerSessionId, P2's field,
+    // defaults null the same way and is read by its own test).
+    expect(draft?.partnerSessionId).toBeNull();
+    const { serverSessionId: _added, partnerSessionId: _p2, ...rest } = draft!;
     expect(rest).toEqual(v5.state.draft);
     const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as { version?: number };
-    expect(stored.version).toBe(6);
+    expect(stored.version).toBe(7);
   });
 });

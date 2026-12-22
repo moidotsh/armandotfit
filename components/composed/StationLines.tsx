@@ -8,6 +8,14 @@
 // when the plan moves, textSecondary when holding or first time).
 // Stays side by side at every width (10px gap under 390); figures never
 // truncate.
+//
+// TRAIN TOGETHER (P2, owner decision 2026-12-22): with a partner's
+// session attached and running, both lifters sit on the same rows -
+// `Last time  300 x 10 | Tina 136 x 10`, `Today  300 x 10-12 | Tina 136 x
+// 10-12` - the partner's figures in the partner's unit, named when it
+// differs from the signed-in lifter's (run 19's rule, done by the
+// caller), and `Tina not today` for a lift the partner does not have
+// today. The partner's name comes from getUserFacts, never invented.
 
 import React from 'react';
 import {
@@ -31,13 +39,38 @@ export interface StationLinesProps {
   setupLabel: string | null;
   /** Opens SetupSheet for this station. */
   onPressSetup: () => void;
+  /** TRAIN TOGETHER (P2) - the partner's figures on the same rows; absent,
+   *  the lines are exactly as before. `last` / `today` are the partner's
+   *  figure strings in her unit (null = `not today`). */
+  partner?: StationLinesPartner | null;
   testID?: string;
 }
+
+export interface StationLinesPartner {
+  /** The partner's display name (getUserFacts). */
+  name: string;
+  /** Her `Last time` figure (`136 x 10`), or null when the lift is not
+   *  in her session today. */
+  last: string | null;
+  /** Her `Today` figure (`136 x 10-12`), or null when the lift is not
+   *  in her session today. */
+  today: string | null;
+}
+
+/** `Tina 136 x 10`, or `Tina not today`. */
+export function partnerFigureLine(partner: StationLinesPartner, figure: string | null): string {
+  return figure == null ? `${partner.name} ${PARTNER_NOT_TODAY_TEXT}` : `${partner.name} ${figure}`;
+}
+
+/** The partner's words when the lift is not in her session today. */
+export const PARTNER_NOT_TODAY_TEXT = 'not today';
+const PARTNER_RULE = '|';
 
 export function StationLines({
   copy,
   setupLabel,
   onPressSetup,
+  partner = null,
   testID,
 }: StationLinesProps) {
   const { colors } = useAppTheme();
@@ -97,6 +130,17 @@ export function StationLines({
             ]}
           >
             {hasHistory ? copy.lastFigure : 'No history yet'}
+            {partner ? (
+              <>
+                {` ${PARTNER_RULE} `}
+                <Text
+                  style={[styles.columnFigure, { color: colors.textSecondary }]}
+                  testID={`${tid}-last-partner`}
+                >
+                  {partnerFigureLine(partner, partner.last)}
+                </Text>
+              </>
+            ) : null}
           </Text>
           {hasHistory && copy.lastNote ? (
             <Text style={[styles.columnNote, { color: colors.textSecondary }]}>
@@ -111,6 +155,17 @@ export function StationLines({
           </Text>
           <Text style={[styles.columnFigure, { color: colors.text }]}>
             {copy.todayFigure}
+            {partner ? (
+              <>
+                {` ${PARTNER_RULE} `}
+                <Text
+                  style={[styles.columnFigure, { color: colors.textSecondary }]}
+                  testID={`${tid}-plan-partner`}
+                >
+                  {partnerFigureLine(partner, partner.today)}
+                </Text>
+              </>
+            ) : null}
           </Text>
           <Text
             style={[
