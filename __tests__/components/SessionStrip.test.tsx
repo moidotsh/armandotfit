@@ -67,6 +67,7 @@ describe('SessionStrip — THE TIMETABLE ticker', () => {
             authoredLabel: null,
             setupLabel: null,
             loadBasis: 'total',
+            loadUnit: null,
             targetRx: '3 × 10–15',
             rating: null,
             note: null,

@@ -8,6 +8,7 @@ export {
   normalizeSetupLabel,
   toLoggedExercise,
   toLoggedExerciseInsert,
+  toLoadUnit,
   selectRelabelRowIds,
   selectRelabelSnapshotRows,
   toSnapshotRow,

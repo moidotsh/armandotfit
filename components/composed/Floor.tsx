@@ -87,6 +87,7 @@ import {
   applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
+  resolveStationUnit,
   buildStationCopy,
   boardRowLabel,
   COPY_MIDDOT,
@@ -290,10 +291,10 @@ export function Floor() {
 
   // THE WEIGHT UNIT — the display conversion (storage stays kg; the
   // armed values live in DISPLAY units and cross the store boundary
-  // through fromDisplayWeight at log time).
+  // through fromDisplayWeight at log time). This is the LIFTER's unit;
+  // a station's own unit (its setup's, else this one) is resolved once
+  // per station below, beside the setup summaries the sheet lists.
   const unit = useWeightUnit();
-  const toArmed = (kg: number | null) =>
-    kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, unit));
 
   // Session lifecycle + stats + full 200-session cached history.
   const {
@@ -715,7 +716,29 @@ export function Floor() {
   // ── THE SETUP PLAN (per-setup replay over the full 200-session cache) ──
   // Weight, rep range, last-session line, and arming all derive from one
   // source of truth (`derivePlan` + `buildStationCopy`).
-  const stepKg = fromDisplayWeight(weightStep(unit), unit);
+
+  // All setups for the current movement (feeds SetupSheet).
+  const movementSetups = useMemo(
+    () => (exercise ? deriveSetupList(history, exercise.exerciseName) : []),
+    [history, exercise?.exerciseName],
+  );
+
+  // THE STATION UNIT - resolved once per station, from the setup
+  // summaries the sheet lists: the setup's own unit (the unit printed on
+  // its equipment, the unit of its most recent row), else the lifter's.
+  // Every figure and every step of this station converts through it;
+  // the plan itself keeps working in kilograms and total load.
+  const stationUnit = useMemo(() => {
+    if (!exercise) return unit;
+    const key = setupKey(exercise.exerciseName, exercise.setupLabel);
+    const setupUnit = movementSetups.find((item) => item.key === key)?.unit ?? null;
+    return resolveStationUnit(setupUnit, unit);
+  }, [movementSetups, exercise?.exerciseName, exercise?.setupLabel, unit]);
+
+  const toArmed = (kg: number | null) =>
+    kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, stationUnit));
+
+  const stepKg = fromDisplayWeight(weightStep(stationUnit), stationUnit);
   const originRange: readonly [number, number] = [
     targetRepsLow ?? 8,
     targetRepsHigh ?? 10,
@@ -747,7 +770,7 @@ export function Floor() {
   );
 
   const formatDisplayWeight = (kg: number | null): string | null =>
-    kg == null ? null : String(roundDisplayWeight(toDisplayWeight(kg, unit)));
+    kg == null ? null : String(roundDisplayWeight(toDisplayWeight(kg, stationUnit)));
 
   const buildCopyForPlan = (
     targetPlan: PlanResult,
@@ -770,8 +793,8 @@ export function Floor() {
         reason: targetPlan.today.reason,
         prevRange: targetPlan.today.prevRange,
       },
-      stepDisplay: String(weightStep(unit)),
-      unit,
+      stepDisplay: String(weightStep(stationUnit)),
+      unit: stationUnit,
       targetSets: targetSets > 0 ? targetSets : null,
       loadBasis: targetExercise.loadBasis,
       nowMs: Date.now(),
@@ -781,7 +804,7 @@ export function Floor() {
     if (!exercise || !plan) return null;
     return buildCopyForPlan(plan, exercise);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercise?.setupLabel, exercise?.loadBasis, plan, unit, targetSets]);
+  }, [exercise?.setupLabel, exercise?.loadBasis, plan, stationUnit, targetSets]);
 
   // Projected next-session prescription once the station has a rating and
   // at least one filled set, derived through the one plan ladder.
@@ -818,15 +841,9 @@ export function Floor() {
     originRange[1],
     stepKg,
     deload,
-    unit,
+    stationUnit,
     targetSets,
   ]);
-
-  // All setups for the current movement (feeds SetupSheet).
-  const movementSetups = useMemo(
-    () => (exercise ? deriveSetupList(history, exercise.exerciseName) : []),
-    [history, exercise?.exerciseName],
-  );
 
   // The armed set for the current station: whatever the user manually set
   // (kept until setup or basis changes), else carry-forward from this
@@ -846,7 +863,7 @@ export function Floor() {
     }
     return { weight: null, reps: targetRepsLow };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [armedByExercise, exercise, plan, targetRepsLow, unit]);
+  }, [armedByExercise, exercise, plan, targetRepsLow, stationUnit]);
 
   const setArmed = (next: Armed) => {
     if (!exercise) return;
@@ -1468,10 +1485,11 @@ export function Floor() {
     }
     // A logged set is a done set: weight null → 0 (bodyweight), and
     // the DISPLAY units cross into storage kilograms HERE — the one
-    // conversion boundary on the Floor. The armed values CARRY — the
-    // next set defaults to what just worked.
+    // conversion boundary on the Floor, in the STATION's unit (the
+    // figure the lifter typed is the figure on the equipment). The
+    // armed values CARRY — the next set defaults to what just worked.
     addSetToDraft(exercise.localId, {
-      weight: fromDisplayWeight(armed.weight ?? 0, unit),
+      weight: fromDisplayWeight(armed.weight ?? 0, stationUnit),
       reps: armed.reps,
     });
     setArmedByExercise((prev) => ({
@@ -1488,11 +1506,11 @@ export function Floor() {
     // transition effect below doesn't overwrite this message with a
     // bare 'Rest …' in the same render.
     restPrevRef.current = { active: true, settled: false };
-    setAnnouncement(`Set logged — ${armed.weight ?? 0} ${unit} × ${armed.reps} · rest started`);
+    setAnnouncement(`Set logged — ${armed.weight ?? 0} ${stationUnit} × ${armed.reps} · rest started`);
   };
 
   const handleSave = () => {
-    const dto = toLogSessionDTO();
+    const dto = toLogSessionDTO({ lifterUnit: unit, sessions: history });
     if (!dto) {
       setFinishOpen(false);
       return;

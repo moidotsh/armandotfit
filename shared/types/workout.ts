@@ -15,6 +15,7 @@
 
 import type { ID } from './api';
 import type { CardioStationKey } from '../exercises/cardio';
+import type { WeightUnit } from './profile';
 
 /** Training session header. AM and PM are two separate rows. */
 export interface TrainingSession {
@@ -42,6 +43,10 @@ export interface LoggedExercise {
   setupLabel: string | null;
   /** Stored load basis ('total' | 'per-side'; null on legacy rows -> derive from tags). */
   loadBasis: LoadBasis | null;
+  /** The unit printed on the equipment, the one the lifter typed in
+   *  ('lb' | 'kg'; null on rows saved before the unit was carried, and
+   *  the station then reads in the lifter's own unit). Storage stays kg. */
+  loadUnit: WeightUnit | null;
   note: string | null;
   /** THE PROGRESSION RATING — the station's verdict on its weight
    *  (light / right / heavy; the notebook's + ✓ −). Drives the
@@ -126,6 +131,8 @@ export interface LoggedExerciseInputDTO {
   tags?: string[];
   setupLabel?: string | null;
   loadBasis?: LoadBasis | null;
+  /** The unit the lifter typed in; null when the caller does not know it. */
+  loadUnit?: WeightUnit | null;
   note?: string | null;
   /** The progression rating (light / right / heavy); omit when unrated. */
   rating?: EffortRating | null;

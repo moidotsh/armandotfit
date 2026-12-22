@@ -65,13 +65,7 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     ).not.toContain('createdAt');
   });
 
-  it('setup_model migration sorts last and holds only two nullable add-column statements (D1, D6)', () => {
-    const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
-    const files = readdirSync(migrationsDir)
-      .filter((f) => f.endsWith('.sql'))
-      .sort();
-    expect(files[files.length - 1]).toBe('20270502000000_setup_model.sql');
-
+  it('setup_model migration holds only two nullable add-column statements (D1, D6)', () => {
     const sql = read('supabase/migrations/20270502000000_setup_model.sql');
     expect(sql).toContain('2026-12-12');
     expect(sql).toContain('D1');
@@ -89,6 +83,39 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
       'alter table public.logged_exercises add column if not exists setup_label text',
       'alter table public.logged_exercises add column if not exists load_basis text',
     ]);
+  });
+
+  it('equipment_unit migration sorts last, after setup_model, and holds exactly one nullable add-column (17-units-data)', () => {
+    const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files[files.length - 2]).toBe('20270502000000_setup_model.sql');
+    expect(files[files.length - 1]).toBe('20270503000000_equipment_unit.sql');
+
+    const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
+    // The header carries the owner's sanction and the three refusals.
+    expect(sql).toContain('2026-12-22');
+    expect(sql).toContain('No grants change');
+    expect(sql).toContain('no CHECK constraint');
+    expect(sql).toContain('No data backfill');
+    expect(sql).toContain('Reversing');
+    expect(sql).not.toMatch(/grant\s/i);
+
+    // Strip comment lines; exactly ONE ADD COLUMN IF NOT EXISTS statement remains.
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim().replace(/\s+/g, ' '))
+      .filter((s) => s.length > 0);
+
+    expect(statements).toEqual([
+      'alter table public.logged_exercises add column if not exists load_unit text',
+    ]);
+    expect(sql.match(/alter table/gi)).toHaveLength(1);
+    expect(sql.match(/add column if not exists/gi)).toHaveLength(1);
   });
 
   it('verify-live-schema.ts pins rating, setup_label, and load_basis on logged_exercises (D11)', () => {
@@ -139,6 +166,7 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
       tags: [],
       setupLabel: 'dual pulley',
       loadBasis: sameBasis,
+      loadUnit: null,
       note: null,
       rating: null,
     };

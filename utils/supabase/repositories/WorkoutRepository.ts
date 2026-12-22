@@ -30,6 +30,7 @@ import type {
   SessionUpdateDTO,
   SessionWithDetails,
   TrainingSession,
+  WeightUnit,
 } from '../../../shared/types';
 import type { CardioStationKey } from '../../../shared/exercises/cardio';
 import { normalizeSetupLabel } from '../../../shared/utils';
@@ -56,6 +57,7 @@ export interface LoggedExerciseRow {
   tags: string[] | null;
   setup_label?: string | null;
   load_basis?: string | null;
+  load_unit?: string | null;
   note: string | null;
   rating: string | null;
   /** Embedded join from the nested select (exercises.name). */
@@ -69,6 +71,7 @@ export interface LoggedExerciseInsertRow {
   tags: string[];
   setup_label: string | null;
   load_basis: LoadBasis | null;
+  load_unit: WeightUnit | null;
   note: string | null;
   rating?: LoggedExercise['rating'];
 }
@@ -1448,6 +1451,14 @@ function toLoadBasis(raw: string | null | undefined): LoadBasis | null {
   return null;
 }
 
+/** The stored equipment unit: 'lb' or 'kg', else null (a row saved
+ *  before the column, or anything but the vocabulary). Vocabulary lives
+ *  in TS (WeightUnit), never a CHECK constraint. */
+export function toLoadUnit(raw: string | null | undefined): WeightUnit | null {
+  if (raw === 'lb' || raw === 'kg') return raw;
+  return null;
+}
+
 /**
  * Pure row-selection helper for `relabelSetup` (unit-tested without a DB).
  * Compares each row's resolved setup label against normalized `oldLabel`
@@ -1684,6 +1695,7 @@ export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
     tags: row.tags ?? [],
     setupLabel: row.setup_label ?? null,
     loadBasis: toLoadBasis(row.load_basis),
+    loadUnit: toLoadUnit(row.load_unit),
     note: row.note,
     rating: (row.rating as LoggedExercise['rating']) ?? null,
   };
@@ -1694,7 +1706,8 @@ export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
  * - Old-shape DTO (neither `setupLabel` nor `loadBasis` present): saves
  *   NULL for both columns and preserves `tags` so it reads as a legacy row.
  * - New-shape DTO: writes normalized `setup_label` (null when absent or
- *   empty), `load_basis` ('total' when absent), and `tags: []`.
+ *   empty), `load_basis` ('total' when absent), `load_unit` (the DTO's
+ *   unit, or null for a caller that does not know it), and `tags: []`.
  */
 export function toLoggedExerciseInsert(
   sessionId: string,
@@ -1711,6 +1724,7 @@ export function toLoggedExerciseInsert(
     tags: isLegacyDto ? (input.tags ?? []) : [],
     setup_label: isLegacyDto ? null : normalizeSetupLabel(input.setupLabel),
     load_basis: isLegacyDto ? null : (toLoadBasis(input.loadBasis) ?? 'total'),
+    load_unit: isLegacyDto ? null : toLoadUnit(input.loadUnit),
     note: input.note ?? null,
     // Spread-omitted when unrated: the column rides the
     // 20270410000000 migration and only rated rows touch it.

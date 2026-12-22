@@ -11,6 +11,7 @@ import {
   selectRelabelRowIds,
   toLoggedExercise,
   toLoggedExerciseInsert,
+  toLoadUnit,
   workoutRepository,
   type LoggedExerciseRow,
   type RelabelCandidateRow,
@@ -61,6 +62,7 @@ describe('toLoggedExercise — raw column mapping (D2)', () => {
       tags: [],
       setupLabel: 'dual pulley',
       loadBasis: 'per-side',
+      loadUnit: null,
       note: 'pin 7',
       rating: 'light',
     });
@@ -111,6 +113,50 @@ describe('toLoggedExercise — raw column mapping (D2)', () => {
   });
 });
 
+describe('load_unit - the equipment unit round trip (17-units-data)', () => {
+  it('writes load_unit on a new row and reads it back through toLoggedExercise', () => {
+    const row = toLoggedExerciseInsert('s-1', 'ex-1', {
+      exerciseName: 'Dumbbell Curl',
+      position: 1,
+      setupLabel: 'incline bench',
+      loadBasis: 'per-side',
+      loadUnit: 'lb',
+      sets: [{ reps: 10, weight: 12.246976 }],
+    });
+    expect(row.load_unit).toBe('lb');
+
+    // What the wire hands back after the insert: the column reads as the unit.
+    const mapped = toLoggedExercise(makeRow({ ...row, id: 'le-1', rating: null }));
+    expect(mapped.loadUnit).toBe('lb');
+    expect(toLoggedExerciseInsert('s-1', 'ex-1', {
+      exerciseName: 'Dumbbell Curl', position: 1, setupLabel: null, loadUnit: 'kg', sets: [],
+    }).load_unit).toBe('kg');
+  });
+
+  it('a row without the column reads null, and anything but lb or kg reads null', () => {
+    expect(toLoggedExercise(makeRow({ load_unit: undefined })).loadUnit).toBeNull();
+    expect(toLoggedExercise(makeRow({ load_unit: null })).loadUnit).toBeNull();
+    expect(toLoggedExercise(makeRow({ load_unit: 'LB' })).loadUnit).toBeNull();
+    expect(toLoggedExercise(makeRow({ load_unit: 'stone' })).loadUnit).toBeNull();
+    expect(toLoadUnit('lb')).toBe('lb');
+    expect(toLoadUnit('kg')).toBe('kg');
+    expect(toLoadUnit('lbs')).toBeNull();
+    expect(toLoadUnit(null)).toBeNull();
+    expect(toLoadUnit(undefined)).toBeNull();
+  });
+
+  it('a new-shape DTO with no unit writes null (the caller does not know it); a legacy DTO writes null too', () => {
+    const newShape = toLoggedExerciseInsert('s-1', 'ex-1', {
+      exerciseName: 'Lat Pulldown', position: 1, setupLabel: null, loadBasis: 'total', sets: [],
+    });
+    expect(newShape.load_unit).toBeNull();
+    const legacy = toLoggedExerciseInsert('s-1', 'ex-1', {
+      exerciseName: 'Lat Pulldown', position: 1, tags: ['per-arm'], sets: [{ reps: 8, weight: 40 }],
+    });
+    expect(legacy.load_unit).toBeNull();
+  });
+});
+
 describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
   it('writes normalized setup_label, explicit load_basis, and empty tags for new rows', () => {
     const dto: LoggedExerciseInputDTO = {
@@ -131,6 +177,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       tags: [],
       setup_label: 'incline bench',
       load_basis: 'per-side',
+      load_unit: null,
       note: '30 deg',
       rating: 'right',
     });
@@ -152,6 +199,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       tags: [],
       setup_label: null,
       load_basis: 'total',
+      load_unit: null,
       note: null,
     });
     expect('rating' in row).toBe(false);
@@ -187,6 +235,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       tags: ['dual-pulley', 'per-arm'],
       setup_label: null,
       load_basis: null,
+      load_unit: null,
       note: null,
     });
     expect('rating' in row).toBe(false);

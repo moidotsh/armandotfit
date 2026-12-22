@@ -97,7 +97,9 @@ the rack and picked from the lifter's own list (`deriveSetupList` in
   `services/setupPlan.ts` (backed by `legacySetupFromTags` and
   `legacyBasisFromTags` in `services/loadBasis.ts`). New rows write
   `tags: []`. The `tags` column stays as raw history and is never
-  written with content again.
+  written with content again. `logged_exercises.load_unit text`
+  (migration `20270503000000_equipment_unit.sql`) is the third nullable
+  column, under the unit law below.
 - **Defaults at session start (`resolveDefaultSetup` in
   `services/setupPlan.ts`):**
   1. the program slot's pinned setup (`ProgramSlotOverride.setupLabel`,
@@ -119,6 +121,32 @@ the rack and picked from the lifter's own list (`deriveSetupList` in
   (`hydrateFromSplit`) and is corrected when late history arrives if the
   lifter has not touched it (`reconcileUntouchedSetups` in
   `stores/workoutStore.ts`).
+- **The unit law (2026-12-22, owner decision: each setup carries the unit
+  printed on the equipment):** `logged_exercises.load_unit text`,
+  nullable (migration `20270503000000_equipment_unit.sql`: no CHECK
+  constraint, no grants change, no backfill), holds `'lb'` or `'kg'`
+  (`WeightUnit`) - the unit the lifter typed in for that lift.
+  **The unit belongs to the setup.** It is read through `rowLoadUnit`
+  (the stored value or null; nothing is derived from tags and nothing
+  is read from the catalog), and a setup's unit is the unit of its most
+  recent row (`SetupSummary.unit`, set in `deriveSetupList` exactly
+  where its basis is). **It defaults to the lifter's.** A setup with no
+  unit - every setup, until a lifter chooses one on the station - reads
+  in `users.weight_unit` through `resolveStationUnit(setup.unit,
+  lifterUnit)` in `services/setupPlan.ts`, so a lifter whose equipment
+  speaks the lifter's unit sees nothing new. **History is read in each
+  row's own unit.** The station resolves its unit once, from the setup
+  summaries the setup sheet lists, and every figure and step of that
+  station converts through it: the step (`weightStep(stationUnit)`), Last
+  time, Today and the Next time line, and the typed figure crossing into
+  storage (`fromDisplayWeight(typed, stationUnit)`). The plan itself
+  (`derivePlan`) keeps working in kilograms and total load, and no set
+  weight is ever rewritten. **Sums are the lifter's.** Volume, records,
+  Analytics and the estimated one-rep max stay in the lifter's unit, as
+  before. Every new row writes its resolved unit explicitly, never null:
+  the one the lifter chose on the station (`DraftExercise.loadUnit`),
+  else the station's - that is how the next session knows the setup's
+  unit.
 - **Switching setup mid-session:** with zero sets logged,
   `setDraftExerciseSetup` changes the station in place; with one or more
   sets logged, `insertSetupBlockAfter` starts a new station block

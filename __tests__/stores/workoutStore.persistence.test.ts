@@ -262,6 +262,65 @@ describe('workoutStore draft persistence', () => {
     expect(s.draft?.exercises[2]).not.toHaveProperty('tags');
   });
 
+  it('a v3 blob migrates to v4: every exercise gains loadUnit null and nothing else of it changes (17-units-data)', async () => {
+    const v3Exercise = {
+      localId: 'ex-lat',
+      exerciseSlug: 'lat-pulldown',
+      exerciseName: 'Lat Pulldown',
+      position: 1,
+      authoredLabel: 'underhand, lat bar',
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      setupTouched: true,
+      targetRx: '3 × 8–10',
+      rating: 'light',
+      note: 'pin 7',
+      sets: [
+        { localId: 'set-1', position: 1, reps: 10, weight: 61.235, note: null },
+        { localId: 'set-2', position: 2, reps: 10, weight: 61.235, note: 'last one grindy' },
+      ],
+    };
+    const v3 = {
+      state: {
+        draft: {
+          date: '2026-12-22T08:00:00.000Z',
+          program: { kind: 'edition', split: 'twoADay' },
+          day: 2,
+          adHoc: false,
+          sessionMode: 'pm',
+          notes: 'today felt strong',
+          exercises: [v3Exercise, { ...v3Exercise, localId: 'ex-2', position: 2, setupLabel: null, loadBasis: 'per-side' }],
+          cardio: [],
+        },
+        sessionStartedAt: '2026-12-22T08:00:00.000Z',
+        isSessionActive: true,
+        selectedExerciseLocalId: 'ex-lat',
+      },
+      version: 3,
+    };
+    window.localStorage.setItem(KEY, JSON.stringify(v3));
+    vi.resetModules();
+    const { useWorkoutStore: freshStore } = await import(
+      '../../stores/workoutStore'
+    );
+    await Promise.resolve();
+    const s = freshStore.getState();
+    expect(s.isSessionActive).toBe(true);
+    expect(s.draft?.exercises).toHaveLength(2);
+    for (const [i, ex] of s.draft!.exercises.entries()) {
+      // The one new field: null, not chosen.
+      expect(ex.loadUnit).toBeNull();
+      // Nothing else of the exercise moved.
+      const { loadUnit: _added, ...rest } = ex;
+      expect(rest).toEqual(v3.state.draft.exercises[i]);
+    }
+    // The rest of the draft is untouched, and the blob now reads v4.
+    expect(s.draft?.date).toBe(v3.state.draft.date);
+    expect(s.draft?.notes).toBe('today felt strong');
+    expect(s.draft?.day).toBe(2);
+    expect(readStored().version).toBe(4);
+  });
+
   it('resetSession clears the persisted session', async () => {
     startAndLog();
     useWorkoutStore.getState().resetSession();

@@ -134,6 +134,8 @@ export {
   COPY_MIDDOT,
   rowSetupLabel,
   rowLoadBasis,
+  rowLoadUnit,
+  resolveStationUnit,
   deriveSetupList,
   resolveDefaultSetup,
   derivePlan,

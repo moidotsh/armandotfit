@@ -1,0 +1,32 @@
+-- 20270503000000_equipment_unit.sql
+-- THE EQUIPMENT UNIT - the unit printed on the equipment, per logged lift.
+--
+-- WHY: Owner-sanctioned on 2026-12-22 ("just do it all."). Each setup
+-- carries the unit printed on the equipment: a Canadian gym speaks both
+-- kg and lb (pound dumbbells, cable plates stepping 2.3 kg / 5 lb) and
+-- the lifter may prefer either. The figure the lifter types is the
+-- figure on the equipment, and the figure a returning view leads with
+-- is that same figure. One nullable column on public.logged_exercises:
+--   - load_unit text: 'lb' or 'kg' - the unit the lifter typed in for
+--     that lift (vocabulary lives in TS as WeightUnit, never a CHECK
+--     constraint - the greenslate law).
+--
+-- Storage never changes (decision): a set's weight stays in kilograms
+-- and converts at the station's one boundary, so no weight is rewritten
+-- and no rounding rule moves. A setup's unit is the unit of its most
+-- recent row (deriveSetupList, where its basis is set); a row without
+-- the column reads null and a setup without a unit resolves to the
+-- lifter's own unit (resolveStationUnit), so a lifter whose equipment
+-- speaks the lifter's unit sees nothing new. Every new row writes its
+-- resolved unit explicitly, never null - that is how the next session
+-- knows the setup's unit.
+--
+-- No data backfill: existing rows keep the column NULL and nothing is
+-- written into history; each past lift is read in its own unit.
+-- No grants change (the new column rides public.logged_exercises
+-- privileges, following the 20270502000000_setup_model.sql precedent),
+-- no CHECK constraint, and no rewrite of the greenslate file. Reversing
+-- this migration is dropping one column.
+
+alter table public.logged_exercises
+  add column if not exists load_unit text;

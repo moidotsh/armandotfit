@@ -506,6 +506,7 @@ function makeSessionDetailsHistory(
           tags: [],
           setupLabel,
           loadBasis: 'total',
+          loadUnit: null,
           rating: 'right',
           note: null,
           sets: [
@@ -564,6 +565,7 @@ function makeLatPulldownDraft(sets: DraftExercise['sets'] = []): DraftExercise {
     authoredLabel: null,
     setupLabel: null,
     loadBasis: 'total',
+    loadUnit: null,
     setupTouched: false,
     targetRx: '4×8–10',
     rating: null,
@@ -1635,6 +1637,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
             tags: [],
             setupLabel: null,
             loadBasis: basis,
+            loadUnit: null,
             rating: 'right',
             note: null,
             sets: [
@@ -1663,6 +1666,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     authoredLabel: null,
     setupLabel: null,
     loadBasis: 'per-side',
+    loadUnit: null,
     setupTouched: true,
     targetRx: '2×8–10',
     rating: null,

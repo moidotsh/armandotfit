@@ -6,6 +6,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { getSlotsForDay } from '../../shared/exercises/splits';
+import type { PlanSession } from '../../services';
 
 describe('workoutStore', () => {
   beforeEach(() => {
@@ -75,7 +76,7 @@ describe('workoutStore', () => {
     expect(useWorkoutStore.getState().draft!.exercises[0].rating).toBeNull();
     useWorkoutStore.getState().setDraftExerciseRating(localId, 'heavy');
     useWorkoutStore.getState().addSetToDraft(localId, { reps: 8, weight: 180 });
-    const dto = useWorkoutStore.getState().toLogSessionDTO();
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
     expect(dto!.exercises[0].rating).toBe('heavy');
   });
 
@@ -89,7 +90,7 @@ describe('workoutStore', () => {
     useWorkoutStore.getState().addSetToDraft(localId, { reps: 8, weight: 180 });
     useWorkoutStore.getState().addSetToDraft(localId, { reps: 8, weight: null });
 
-    const dto = useWorkoutStore.getState().toLogSessionDTO();
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
     expect(dto).not.toBeNull();
     expect(dto!.splitDay).toBe(1);
     expect(dto!.exercises).toHaveLength(1);
@@ -97,6 +98,68 @@ describe('workoutStore', () => {
     expect(dto!.exercises[0].loadBasis).toBe('per-side');
     expect(dto!.exercises[0].tags).toBeUndefined();
     expect(dto!.exercises[0].sets).toEqual([{ reps: 8, weight: 180, note: null }]);
+  });
+
+  it('toLogSessionDTO writes the resolved unit - the lifter\'s when none was chosen, the chosen one otherwise, never null (17-units-data)', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    // A station with no unit anywhere: plain Leg Press.
+    useWorkoutStore.getState().addExerciseToDraft({ exerciseName: 'Leg Press' });
+    // A station whose setup's rows are in pounds (the lifter chose nothing here).
+    useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Dumbbell Curl',
+      setupLabel: 'incline bench',
+      loadBasis: 'per-side',
+    });
+    // A station where the lifter chose the unit by hand.
+    const chosen = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Lat Pulldown',
+      setupLabel: 'dual pulley',
+    });
+    useWorkoutStore.setState((s) => ({
+      draft: s.draft
+        ? {
+            ...s.draft,
+            exercises: s.draft.exercises.map((e) =>
+              e.localId === chosen ? { ...e, loadUnit: 'lb' as const } : e,
+            ),
+          }
+        : s.draft,
+    }));
+
+    // History: the incline-bench curl was last typed in pounds.
+    const sessions: ReadonlyArray<PlanSession> = [
+      {
+        startedAt: '2026-12-01T10:00:00Z',
+        exercises: [
+          {
+            exerciseName: 'Dumbbell Curl',
+            setupLabel: 'incline bench',
+            loadBasis: 'per-side',
+            loadUnit: 'lb',
+            rating: 'right',
+            sets: [{ weight: 11.3398, reps: 10 }],
+          },
+        ],
+      },
+    ];
+
+    // A kilogram lifter: plain -> kg (the lifter's), pound setup -> lb
+    // (the setup's), chosen -> lb (the chosen one).
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg', sessions });
+    expect(dto!.exercises.map((e) => [e.exerciseName, e.loadUnit])).toEqual([
+      ['Leg Press', 'kg'],
+      ['Dumbbell Curl', 'lb'],
+      ['Lat Pulldown', 'lb'],
+    ]);
+
+    // A pound lifter with no history: every un-chosen station is lb.
+    const lbDto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'lb' });
+    expect(lbDto!.exercises.every((e) => e.loadUnit === 'lb')).toBe(true);
+
+    // Never null, on either lifter.
+    const kgDto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
+    expect(kgDto!.exercises.every((e) => e.loadUnit === 'kg' || e.loadUnit === 'lb')).toBe(true);
+    expect(kgDto!.exercises.some((e) => e.loadUnit == null)).toBe(false);
   });
 
   it('setDraftExerciseSetup updates label and load basis in place on an empty station', () => {
@@ -254,7 +317,7 @@ describe('workoutStore', () => {
     });
     useWorkoutStore.getState().addSetToDraft(localId, { reps: 15, weight: 20 });
 
-    const dto = useWorkoutStore.getState().toLogSessionDTO();
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
     expect(dto).not.toBeNull();
     expect(dto!.splitDay).toBeNull();
     expect(dto!.exercises[0].exerciseName).toBe('Cable Wood Chop');
@@ -327,7 +390,7 @@ describe('workoutStore', () => {
     useWorkoutStore.getState().removeCardioRow(loop, draft.cardio[1].rows[0].localId);
     expect(useWorkoutStore.getState().draft!.cardio[1].rows).toHaveLength(0);
 
-    const dto = useWorkoutStore.getState().toLogSessionDTO();
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
     expect(dto!.cardio).toHaveLength(1);
     expect(dto!.cardio![0]).toEqual({
       station: 'treadmill',
@@ -395,7 +458,7 @@ describe('workoutStore', () => {
       // Clock crosses midnight to Sunday 13 December, 00:25 local before saving.
       vi.setSystemTime(new Date(2026, 11, 13, 0, 25, 0));
 
-      const dto = useWorkoutStore.getState().toLogSessionDTO();
+      const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
       expect(dto).not.toBeNull();
       const savedAt = new Date(dto!.startedAt);
       expect(savedAt.getFullYear()).toBe(2026);

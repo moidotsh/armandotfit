@@ -45,6 +45,7 @@ import type {
   LogSessionDTO,
   PreferredSplit,
   ProgramSlotOverride,
+  WeightUnit,
 } from '../shared/types';
 import type { ProgramEdition, ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
 import type { LoadBasisChangeMode } from '../utils/supabase/repositories';
@@ -52,6 +53,7 @@ import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
 import {
   defaultLoadBasis,
+  deriveSetupList,
   legacyBasisFromTags,
   legacySetupFromTags,
   liveSlotKey,
@@ -60,12 +62,15 @@ import {
   programWindows,
   resolveDefaultSetup,
   resolveLiveSlots,
+  resolveStationUnit,
+  setupKey,
   relabelDraftSetupWithIds,
   restoreDraftSetupByIds,
   rebaseDraftSetupLoadBasis,
   restoreDraftSetupLoadBasis,
   type DraftLoadBasisBlockSnapshot,
   type PlanSession,
+  type SetupSummary,
 } from '../services';
 
 /** Client-only draft set (no server id yet). */
@@ -93,6 +98,11 @@ export interface DraftExercise {
   setupLabel: string | null;
   /** Stored load basis ('total' or 'per-side'). */
   loadBasis: LoadBasis;
+  /** The unit printed on the equipment ('lb' or 'kg'). Null until the
+   *  lifter chooses one on the station: the station then reads in the
+   *  setup's own unit, else the lifter's, and the save writes that
+   *  resolved unit - a new row never saves null. */
+  loadUnit: WeightUnit | null;
   /** True once the lifter chose setup/basis by hand (or seeded from a
    *  continued session), so late-arriving history never overwrites it. */
   setupTouched?: boolean;
@@ -214,6 +224,7 @@ interface WorkoutState {
       exerciseSlug: string;
       setupLabel?: string | null;
       loadBasis?: LoadBasis;
+      loadUnit?: WeightUnit | null;
       targetRx: string | null;
       sets?: Array<{ weight: number | null; reps: number }>;
     }>;
@@ -325,7 +336,13 @@ interface WorkoutState {
     sessions?: ReadonlyArray<PlanSession>,
   ) => void;
   setDraftExerciseNote: (exerciseLocalId: string, note: string | null) => void;
-  toLogSessionDTO: () => LogSessionDTO | null;
+  /** The draft as a save payload. The lifter's unit resolves every
+   *  station that carries no chosen one; the cached history gives each
+   *  of those the unit of its setup's most recent row. */
+  toLogSessionDTO: (args: {
+    lifterUnit: WeightUnit;
+    sessions?: ReadonlyArray<PlanSession>;
+  }) => LogSessionDTO | null;
   resetSession: () => void;
 }
 
@@ -430,6 +447,8 @@ export const useWorkoutStore = create<WorkoutState>()(
             authoredLabel: null,
             setupLabel: normalizeSetupLabel(e.setupLabel),
             loadBasis: normalizeLoadBasis(e.loadBasis),
+            // The continued station is the same equipment: its unit carries.
+            loadUnit: e.loadUnit ?? null,
             setupTouched: true,
             targetRx: e.targetRx,
             rating: null,
@@ -490,6 +509,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             exercise.loadBasis !== undefined
               ? normalizeLoadBasis(exercise.loadBasis)
               : resolved.loadBasis,
+          loadUnit: null,
           ...(exercise.setupLabel !== undefined || exercise.loadBasis !== undefined
             ? { setupTouched: true }
             : {}),
@@ -622,6 +642,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             authoredLabel,
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
+            loadUnit: null,
             targetRx: rxLabel(slot),
             rating: null,
             note: null,
@@ -663,6 +684,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             authoredLabel,
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
+            loadUnit: null,
             targetRx: rxLabel(slot),
             rating: null,
             note: null,
@@ -788,6 +810,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           authoredLabel: source.authoredLabel,
           setupLabel: normalizeSetupLabel(setup.setupLabel),
           loadBasis: normalizeLoadBasis(setup.loadBasis),
+          loadUnit: null,
           setupTouched: true,
           targetRx: source.targetRx,
           rating: null,
@@ -1011,26 +1034,41 @@ export const useWorkoutStore = create<WorkoutState>()(
         });
       },
 
-      toLogSessionDTO: (): LogSessionDTO | null => {
+      toLogSessionDTO: ({ lifterUnit, sessions }) => {
         const draft = get().draft;
         if (!draft) return null;
         // Only sets with both reps + weight filled are logged — a row IS a
         // completed set, so half-filled rows are dropped, not saved as nulls.
         // Setup label and load basis carry; no legacy tags are sent.
-        const exercises: LoggedExerciseInputDTO[] = draft.exercises.map((e) => ({
-          exerciseName: e.exerciseName,
-          position: e.position,
-          setupLabel: e.setupLabel,
-          loadBasis: e.loadBasis,
-          note: e.note,
-          rating: e.rating,
-          sets: e.sets
-            .filter(
-              (s): s is DraftSet & { reps: number; weight: number } =>
-                s.reps !== null && s.weight !== null
-            )
-            .map((s) => ({ reps: s.reps, weight: s.weight, note: s.note })),
-        }));
+        // THE UNIT: the one the lifter chose on the station, else the
+        // station's resolved unit - its setup's (the most recent row's,
+        // read from the cached history), else the lifter's own. A new row
+        // never saves null: that is how the next session knows the unit.
+        const setupLists = new Map<string, SetupSummary[]>();
+        const exercises: LoggedExerciseInputDTO[] = draft.exercises.map((e) => {
+          let setups = setupLists.get(e.exerciseName);
+          if (!setups) {
+            setups = deriveSetupList(sessions ?? [], e.exerciseName);
+            setupLists.set(e.exerciseName, setups);
+          }
+          const key = setupKey(e.exerciseName, e.setupLabel);
+          const setupUnit = setups.find((item) => item.key === key)?.unit ?? null;
+          return {
+            exerciseName: e.exerciseName,
+            position: e.position,
+            setupLabel: e.setupLabel,
+            loadBasis: e.loadBasis,
+            loadUnit: e.loadUnit ?? resolveStationUnit(setupUnit, lifterUnit),
+            note: e.note,
+            rating: e.rating,
+            sets: e.sets
+              .filter(
+                (s): s is DraftSet & { reps: number; weight: number } =>
+                  s.reps !== null && s.weight !== null
+              )
+              .map((s) => ({ reps: s.reps, weight: s.weight, note: s.note })),
+          };
+        });
         // Cardio sittings flatten station → rows, order preserved.
         const cardio = draft.cardio.flatMap((c) =>
           c.rows.map((r) => ({
@@ -1069,7 +1107,10 @@ export const useWorkoutStore = create<WorkoutState>()(
       // legacy tags (basis from SIDES tags ONLY — never catalog default —
       // so a mid-session reload never doubles an already-logged weight).
       // v3: DraftExercise drops tags and gains authoredLabel lifted from tags.
-      version: 3,
+      // v4: DraftExercise gains loadUnit (the unit printed on the
+      // equipment); every older exercise loads null - not chosen, so the
+      // station reads in the setup's unit, else the lifter's.
+      version: 4,
       migrate: (persisted, fromVersion) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const state = persisted as Record<string, unknown>;
@@ -1125,6 +1166,18 @@ export const useWorkoutStore = create<WorkoutState>()(
                 ...rest,
                 authoredLabel,
               };
+            }),
+          };
+        }
+
+        if (fromVersion < 4 && Array.isArray(draft.exercises)) {
+          // Only the new field is added; nothing else of the draft moves.
+          draft = {
+            ...draft,
+            exercises: draft.exercises.map((rawEx) => {
+              if (!rawEx || typeof rawEx !== 'object') return rawEx;
+              const ex = rawEx as Record<string, unknown>;
+              return { ...ex, loadUnit: null };
             }),
           };
         }

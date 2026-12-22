@@ -55,6 +55,7 @@ function genSession(rand: () => number, dayOffset: number): SessionWithDetails {
       tags,
       setupLabel: null,
       loadBasis: null,
+      loadUnit: null,
       rating: null,
       note: null,
       exerciseName: CATALOG_NAMES[Math.floor(rand() * CATALOG_NAMES.length)]!,

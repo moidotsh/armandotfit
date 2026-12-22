@@ -165,7 +165,7 @@ describe('SplitSelectionScreen — after-midnight session day dialog', () => {
     expect(router.push).toHaveBeenCalledWith('/workout-detail');
 
     // Saved started_at is Saturday 12 December at 23:59 local time (hour 23 -> Evening).
-    const dto = useWorkoutStore.getState().toLogSessionDTO();
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
     expect(dto).not.toBeNull();
     const savedAt = new Date(dto!.startedAt);
     expect(savedAt.getFullYear()).toBe(2026);
@@ -198,7 +198,7 @@ describe('SplitSelectionScreen — after-midnight session day dialog', () => {
     expect(useWorkoutStore.getState().isSessionActive).toBe(true);
     expect(router.push).toHaveBeenCalledWith('/workout-detail');
 
-    const dto = useWorkoutStore.getState().toLogSessionDTO();
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
     expect(dto?.startedAt).toBe(fixedNow.toISOString());
     expect(useWorkoutStore.getState().sessionStartedAt).toBe(fixedNow.toISOString());
   });
@@ -265,7 +265,7 @@ describe('SplitSelectionScreen — after-midnight session day dialog', () => {
       fireEvent.click(yesterdayRow!);
     });
 
-    const savedAt = new Date(useWorkoutStore.getState().toLogSessionDTO()!.startedAt);
+    const savedAt = new Date(useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' })!.startedAt);
     expect(savedAt.getFullYear()).toBe(2026);
     expect(savedAt.getMonth()).toBe(11);
     expect(savedAt.getDate()).toBe(31);

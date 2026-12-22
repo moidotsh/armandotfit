@@ -19,6 +19,7 @@ function makeSummary(
     lastReps: 10,
     lastRating: 'right',
     basis: 'total',
+    unit: null,
     recordTotalKg: 60,
   };
 }

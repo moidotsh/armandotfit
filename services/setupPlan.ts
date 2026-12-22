@@ -53,6 +53,8 @@ export interface PlanExerciseRow {
   exerciseName: string;
   setupLabel?: string | null;
   loadBasis?: string | null;
+  /** The stored equipment unit ('lb' | 'kg'; null or absent on older rows). */
+  loadUnit?: string | null;
   tags?: ReadonlyArray<string> | null;
   rating?: string | null;
   sets: ReadonlyArray<PlanSet>;
@@ -74,6 +76,10 @@ export interface SetupSummary {
   lastReps: number;
   lastRating: EffortRating | null;
   basis: LoadBasis;
+  /** The unit of the setup's most recent row ('lb' | 'kg'); null when
+   *  none of its rows carries one, and the station then reads in the
+   *  lifter's own unit (resolveStationUnit). */
+  unit: WeightUnit | null;
   recordTotalKg: number | null;
 }
 
@@ -278,6 +284,23 @@ export function rowLoadBasis(row: PlanExerciseRow): LoadBasis {
   return legacyBasisFromTags(row.tags);
 }
 
+/** A row's equipment unit: the stored `loadUnit` when it is the
+ *  vocabulary ('lb' | 'kg'), else null. No legacy fallback and nothing
+ *  read from the catalog - null means the lifter's own unit. */
+export function rowLoadUnit(row: PlanExerciseRow): WeightUnit | null {
+  if (row.loadUnit === 'lb' || row.loadUnit === 'kg') return row.loadUnit;
+  return null;
+}
+
+/** The station unit, resolved once per station: the setup's own unit
+ *  (the unit of its most recent row), else the lifter's. */
+export function resolveStationUnit(
+  setupUnit: WeightUnit | null,
+  lifterUnit: WeightUnit,
+): WeightUnit {
+  return setupUnit ?? lifterUnit;
+}
+
 // ── Internal helpers ────────────────────────────────────────────────────
 
 function parseRating(rating: string | null | undefined): EffortRating | null {
@@ -375,6 +398,7 @@ export function deriveSetupList(
       const label = rowSetupLabel(row);
       const key = setupKey(row.exerciseName, label);
       const basis = rowLoadBasis(row);
+      const unit = rowLoadUnit(row);
       const hasSets = row.sets.length > 0;
       const rating = parseRating(row.rating);
 
@@ -390,6 +414,7 @@ export function deriveSetupList(
             lastReps: 0,
             lastRating: rating,
             basis,
+            unit,
             recordTotalKg: null,
           },
           lastSeq: seq,
@@ -400,6 +425,7 @@ export function deriveSetupList(
       entry.summary.label = label;
       entry.summary.lastAt = session.startedAt;
       entry.summary.basis = basis;
+      entry.summary.unit = unit;
       entry.lastSeq = seq;
 
       if (hasSets) {

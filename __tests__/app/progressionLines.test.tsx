@@ -80,6 +80,7 @@ function makeSession(args: {
         tags: [],
         setupLabel: args.setupLabel,
         loadBasis: args.loadBasis ?? 'total',
+        loadUnit: null,
         rating: null,
         note: null,
         sets: [
