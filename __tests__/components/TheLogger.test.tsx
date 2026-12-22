@@ -21,6 +21,8 @@ import {
   BASIS_NOTE_BOTH_HANDS_TEXT,
   BASIS_NOTE_ONE_HAND_TEXT,
   loggerBasisCaption,
+  loggerLifterFigure,
+  loggerCaption,
   loggerBasisHint,
   basisSwitchNote,
   loggerDockHeight,
@@ -860,5 +862,131 @@ describe('TheLogger — run 16 the helper line ends in the action when the host 
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('TheLogger - run 18 the dock speaks the station\'s unit, and the caption carries the lifter\'s once', () => {
+  it('pure: the second figure after an equals sign through the app\'s formatter (the total on a per-hand station), nothing when the units agree or nothing is typed; the small phone drops "total"', () => {
+    // A pound station for a kilogram lifter: 60 lb per hand is 120 lb total, 54.4 kg.
+    expect(loggerLifterFigure('lb', 'per-side', 60, 'kg')).toBe(' = 54.4 kg');
+    expect(loggerCaption('lb', 'per-side', 60, 'kg')).toEqual({
+      text: 'lb per hand, 120 lb total = 54.4 kg',
+      lifterFigure: ' = 54.4 kg',
+    });
+    // On a total station the typed figure converts: 60 lb is 27.2 kg.
+    expect(loggerCaption('lb', 'total', 60, 'kg')).toEqual({
+      text: 'lb total = 27.2 kg',
+      lifterFigure: ' = 27.2 kg',
+    });
+    // The other way round: 27.2 kg for a pound lifter is 60 lb (whole pounds stay whole).
+    expect(loggerCaption('kg', 'total', 27.2, 'lb').text).toBe('kg total = 60 lb');
+    expect(loggerCaption('kg', 'per-side', 27.2, 'lb').text).toBe('kg per hand, 54.4 kg total = 120 lb');
+
+    // The two units agree: exactly the run 16 caption, no second figure.
+    expect(loggerLifterFigure('lb', 'per-side', 60, 'lb')).toBeNull();
+    expect(loggerCaption('lb', 'per-side', 60, 'lb')).toEqual({
+      text: 'lb per hand, 120 lb total',
+      lifterFigure: null,
+    });
+    expect(loggerCaption('lb', 'per-side', 60).text).toBe(loggerBasisCaption('lb', 'per-side', 60));
+    expect(loggerCaption('kg', 'total', 27.5).text).toBe('kg total');
+    // Nothing typed: no figure to convert, so nothing is added.
+    expect(loggerLifterFigure('lb', 'per-side', null, 'kg')).toBeNull();
+    expect(loggerCaption('lb', 'per-side', null, 'kg').text).toBe('lb per hand');
+    expect(loggerCaption('lb', 'total', null, 'kg').text).toBe('lb total');
+
+    // The small phone: the per-hand line drops "total" to stay one line; the rest is unchanged.
+    expect(loggerCaption('lb', 'per-side', 60, 'kg', true).text).toBe('lb per hand, 120 lb = 54.4 kg');
+    expect(loggerCaption('lb', 'total', 60, 'kg', true).text).toBe('lb total = 27.2 kg');
+    expect(loggerCaption('lb', 'per-side', 60, 'lb', true).text).toBe('lb per hand, 120 lb total');
+    // Never the other dashes, never quotation marks: a plain equals sign.
+    expect(loggerCaption('lb', 'total', 60, 'kg').text).not.toMatch(/[\u2013\u2014"]/);
+  });
+
+  it('a pound station for a kilogram lifter: the field label, the step plate, the step caption and the basis caption say lb, and the caption carries "= 54.4 kg" at the caption\'s type in the muted ink, read whole by its label', () => {
+    const { container } = render(
+      <Wrap>
+        <TheLogger {...base} weight={60} unit="lb" lifterUnit="kg" loadBasis="per-side" testID="p" />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="p-weight-step-label"]')?.textContent).toBe('5 lb');
+    expect(container.querySelector('[testid="p-step-hint"]')?.textContent).toBe('Step 5 lb per hand');
+    expect(container.querySelector('[testid="p-weight-tap"]')?.getAttribute('accessibilitylabel')).toBe(
+      'Weight, currently 60 pounds per hand — tap to arm weight',
+    );
+    expect(container.querySelector('[testid="p-log"]')?.getAttribute('accessibilitylabel')).toBe(
+      'Log set, weight 60 pounds per hand, 8 reps',
+    );
+    expect(container.querySelector('[testid="p-weight-inc"]')?.getAttribute('accessibilitylabel')).toBe(
+      'Increase weight by 5 pounds',
+    );
+    const caption = container.querySelector('[testid="p-basis-caption"]')!;
+    expect(caption.textContent).toBe('lb per hand, 120 lb total = 54.4 kg');
+    expect(caption.getAttribute('accessibilitylabel')).toBe('lb per hand, 120 lb total = 54.4 kg');
+    // The second figure: the caption's type (the eyebrow) at the muted ink, inside the caption.
+    const second = container.querySelector('[testid="p-basis-caption-lifter"]')!;
+    expect(second.textContent).toBe(' = 54.4 kg');
+    expect(caption.contains(second)).toBe(true);
+    const secondStyle = flattenedStyle(second);
+    expect(secondStyle.fontSize).toBe(theme.typography.mobileEyebrow.fontSize);
+    expect(secondStyle.letterSpacing).toBe(theme.typography.mobileEyebrow.letterSpacing);
+    expect(secondStyle.color).toBe(theme.colors.light.textMuted);
+    expect(flattenedStyle(caption).color).toBe(theme.colors.light.textMuted);
+    // One line, never truncating: the slot keeps its 18.
+    expect(flattenedStyle(caption).height).toBeUndefined();
+    expect(caption.getAttribute('numberoflines')).toBeNull();
+  });
+
+  it('on a total station the caption reads "lb total = 27.2 kg"; at 375x667 the per-hand line drops "total" and stays one line', () => {
+    const total = render(
+      <Wrap>
+        <TheLogger {...base} weight={60} unit="lb" lifterUnit="kg" loadBasis="total" testID="t" />
+      </Wrap>,
+    );
+    expect(total.container.querySelector('[testid="t-basis-caption"]')?.textContent).toBe('lb total = 27.2 kg');
+    expect(total.container.querySelector('[testid="t-step-hint"]')?.textContent).toBe('Step 5 lb');
+    total.unmount();
+
+    const dims = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const { container } = render(
+        <Wrap>
+          <TheLogger {...base} weight={60} unit="lb" lifterUnit="kg" loadBasis="per-side" testID="c" />
+        </Wrap>,
+      );
+      expect(container.querySelector('[testid="c-basis-caption"]')?.textContent).toBe('lb per hand, 120 lb = 54.4 kg');
+      expect(container.querySelector('[testid="c-basis-caption-lifter"]')?.textContent).toBe(' = 54.4 kg');
+      // The dock keeps its budgets: the slot and the chrome are the same as before.
+      expect(flattenedStyle(container.querySelector('[testid="c-exchange-slot"]')).height).toBe(213);
+      expect(loggerDockHeight(667, 'per-side', false, false).dock).toBe(366);
+    } finally {
+      dims.mockRestore();
+    }
+  });
+
+  it('a lifter whose station speaks the lifter\'s unit sees no second figure and no new words: the caption is exactly as after run 16', () => {
+    const same = render(
+      <Wrap>
+        <TheLogger {...base} weight={60} unit="lb" lifterUnit="lb" loadBasis="per-side" testID="s" />
+      </Wrap>,
+    );
+    expect(same.container.querySelector('[testid="s-basis-caption"]')?.textContent).toBe('lb per hand, 120 lb total');
+    expect(same.container.querySelector('[testid="s-basis-caption-lifter"]')).toBeNull();
+    expect(same.container.querySelector('[testid="the-logger"], [testid="s"]')?.textContent ?? '').not.toContain('=');
+    same.unmount();
+
+    // Without the prop at all (the default is the station's own unit): the same.
+    const bare = render(
+      <Wrap>
+        <TheLogger {...base} weight={60} unit="lb" loadBasis="per-side" testID="b" />
+      </Wrap>,
+    );
+    expect(bare.container.querySelector('[testid="b-basis-caption"]')?.textContent).toBe('lb per hand, 120 lb total');
+    expect(bare.container.querySelector('[testid="b-basis-caption-lifter"]')).toBeNull();
   });
 });

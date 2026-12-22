@@ -291,7 +291,13 @@ describe('SetupSheet', () => {
   function renderBasisSheet(
     modality: string,
     currentLoadBasis: 'total' | 'per-side',
-    extra: { armedWeight?: number | null; setups?: ReturnType<typeof deriveSetupList>; unit?: 'lb' | 'kg' } = {},
+    extra: {
+      armedWeight?: number | null;
+      setups?: ReturnType<typeof deriveSetupList>;
+      unit?: 'lb' | 'kg';
+      currentLoadUnit?: 'lb' | 'kg';
+    } = {},
+    onChangeLoadUnit?: (unit: 'lb' | 'kg') => void,
   ) {
     return render(
       <Wrap>
@@ -303,17 +309,23 @@ describe('SetupSheet', () => {
           currentSetupLabel={null}
           currentLoadBasis={currentLoadBasis}
           armedWeight={extra.armedWeight ?? null}
+          currentLoadUnit={extra.currentLoadUnit}
           note={null}
           setups={extra.setups ?? []}
           unit={extra.unit ?? 'lb'}
           nowMs={NOW_MS}
           onSelectSetup={() => {}}
           onChangeLoadBasis={() => {}}
+          onChangeLoadUnit={onChangeLoadUnit}
           onChangeNote={() => {}}
           testID="sheet"
         />
       </Wrap>,
     );
+  }
+
+  function container_or(root: Element, tid: string): Element | null {
+    return root.querySelector(`[testid="${tid}"]`) ?? document.querySelector(`[testid="${tid}"]`);
   }
 
   function reactProps(el: Element): Record<string, unknown> {
@@ -384,6 +396,72 @@ describe('SetupSheet', () => {
     const withHistory = renderBasisSheet('dumbbell', 'per-side', { armedWeight: 28, setups });
     expect(withHistory.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 60 lb');
     expect(withHistory.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('30 lb in each, 60 lb total');
+  });
+
+  it('run 18 — WHAT THE EQUIPMENT SAYS sits under HOW YOU COUNT IT with the station\'s unit selected and its meta line; never locked; one call with the unit on tap', () => {
+    // Nothing passed (D4): the section shows with the lifter\'s unit selected.
+    const own = renderBasisSheet('cable', 'total');
+    expect(own.container.querySelector('[testid="sheet-unit-eyebrow"]')?.textContent).toBe('WHAT THE EQUIPMENT SAYS');
+    expect(own.container.querySelector('[testid="sheet-unit-switch"]')?.getAttribute('accessibilityrole')).toBe('radiogroup');
+    expect(own.container.querySelector('[testid="sheet-unit-switch"]')?.getAttribute('accessibilitylabel')).toBe('Equipment unit');
+    expect(own.container.querySelector('[testid="sheet-unit-kg-label"]')?.textContent).toBe('kg');
+    expect(own.container.querySelector('[testid="sheet-unit-lb-label"]')?.textContent).toBe('lb');
+    expect(own.container.querySelector('[testid="sheet-unit-lb"]')?.getAttribute('accessibilitystate')).toContain('selected:true');
+    expect(own.container.querySelector('[testid="sheet-unit-kg"]')?.getAttribute('accessibilitystate')).toContain('selected:false');
+    expect(own.container.querySelector('[testid="sheet-unit-lb"]')?.getAttribute('accessibilitylabel')).toBe('Equipment unit lb, selected');
+    expect(own.container.querySelector('[testid="sheet-unit-kg"]')?.getAttribute('accessibilitylabel')).toBe('Equipment unit kg');
+    expect(own.container.querySelector('[testid="sheet-unit-kg"]')?.getAttribute('accessibilityrole')).toBe('button');
+    expect(own.container.querySelector('[testid="sheet-unit-meta"]')?.textContent).toBe(
+      'The number you type is the one printed on the equipment.',
+    );
+    // The meta line is the sheet\'s meta type (mobileMeta), in the muted ink.
+    const metaStyle = flattenedStyle(own.container.querySelector('[testid="sheet-unit-meta"]'));
+    expect(metaStyle.fontSize).toBe(theme.typography.mobileMeta.fontSize);
+    expect(metaStyle.color).toBe(theme.colors.light.textMuted);
+    // Directly under the basis segment: eyebrow, then the segment, then the meta line, then the note.
+    const scroll = own.container.querySelector('[testid="sheet-scroll"]')!;
+    const order = ['sheet-basis-switch', 'sheet-unit-eyebrow', 'sheet-unit-switch', 'sheet-unit-meta', 'sheet-note-input'].map((tid) => {
+      const el = container_or(scroll, tid);
+      expect(el).not.toBeNull();
+      expect(scroll.contains(el)).toBe(true);
+      return Array.from(scroll.querySelectorAll('*')).indexOf(el!);
+    });
+    for (let i = 1; i < order.length; i += 1) expect(order[i - 1]).toBeLessThan(order[i]);
+    // The segment is the basis segment\'s own component and style: the kit\'s 48 track.
+    expect(flattenedStyle(own.container.querySelector('[testid="sheet-unit-switch"]')).minHeight).toBe(48);
+    expect(flattenedStyle(own.container.querySelector('[testid="sheet-unit-switch"]')).borderWidth).toBe(1);
+    own.unmount();
+
+    // A kilogram lifter on a pound setup: lb is selected, and the tap calls once with lb\'s sibling.
+    const onChangeLoadUnit = vi.fn();
+    const pound = renderBasisSheet('dumbbell', 'total', { unit: 'kg', currentLoadUnit: 'lb' }, onChangeLoadUnit);
+    expect(pound.container.querySelector('[testid="sheet-unit-lb"]')?.getAttribute('accessibilitystate')).toContain('selected:true');
+    expect(pound.container.querySelector('[testid="sheet-unit-kg"]')?.getAttribute('accessibilitystate')).toContain('selected:false');
+    fireEvent.click(pound.container.querySelector('[testid="sheet-unit-kg"]')!);
+    expect(onChangeLoadUnit).toHaveBeenCalledTimes(1);
+    expect(onChangeLoadUnit).toHaveBeenCalledWith('kg');
+    fireEvent.click(pound.container.querySelector('[testid="sheet-unit-lb"]')!);
+    expect(onChangeLoadUnit).toHaveBeenCalledTimes(1);
+    pound.unmount();
+
+    // Never locked: the barbell locks the basis and not the unit.
+    const barbell = renderBasisSheet('barbell', 'total', {}, onChangeLoadUnit);
+    expect(barbell.container.querySelector('[testid="sheet-basis-per-side"]')?.hasAttribute('disabled')).toBe(true);
+    expect(barbell.container.querySelector('[testid="sheet-unit-lb"]')?.hasAttribute('disabled')).toBe(false);
+    expect(barbell.container.querySelector('[testid="sheet-unit-kg"]')?.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(barbell.container.querySelector('[testid="sheet-unit-kg"]')!);
+    expect(onChangeLoadUnit).toHaveBeenLastCalledWith('kg');
+  });
+
+  it('run 18 — the basis figure lines read the typed figure in the station\'s unit: 60 typed on a pound setup for a kilogram lifter is 27.2 kg in each, 54.4 kg carried', () => {
+    const pound = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'lb', armedWeight: 60 });
+    expect(pound.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 54.4 kg');
+    expect(pound.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('27.2 kg in each, 54.4 kg total');
+    pound.unmount();
+    // The two units agree: exactly the run 16 lines.
+    const same = renderBasisSheet('dumbbell', 'per-side', { unit: 'kg', currentLoadUnit: 'kg', armedWeight: 25 });
+    expect(same.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 50 kg');
+    expect(same.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('25 kg in each, 50 kg total');
   });
 
   it('run 16 — at 375×667 the eyebrow, the segment with its figure lines and the station note all scroll together inside the 446 scroller', () => {
@@ -2082,5 +2160,267 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       expect(viaBlock.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
       expect(viaBlock.container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
     });
+  });
+});
+
+// ── run 18: the station works in the unit printed on the equipment ──────
+
+describe('run 18 — the station works in the unit printed on the equipment, and says so', () => {
+  /** History for one setup of Bulgarian Split Squat: `rows` sessions, each
+   *  one lift of `weightLb` (stored in kg) read in `loadUnit`, rated right. */
+  const unitHistory = (
+    rows: number,
+    loadUnit: 'lb' | 'kg',
+    basis: 'per-side' | 'total',
+    weight: number,
+  ): SessionWithDetails[] => {
+    const out: SessionWithDetails[] = [];
+    for (let i = 0; i < rows; i += 1) {
+      const ts = new Date(NOW_MS - (rows + 1 - i) * 86_400_000).toISOString();
+      out.push({
+        id: `u-sess-${i + 1}`,
+        userId: 'user-1',
+        startedAt: ts,
+        splitDay: 1,
+        note: null,
+        exercises: [
+          {
+            id: `u-le-${i + 1}`,
+            sessionId: `u-sess-${i + 1}`,
+            exerciseId: 'ex-bss',
+            exerciseName: 'Bulgarian Split Squat',
+            position: 1,
+            tags: [],
+            setupLabel: null,
+            loadBasis: basis,
+            loadUnit,
+            rating: 'right',
+            note: null,
+            sets: [
+              {
+                id: `u-set-${i + 1}`,
+                loggedExerciseId: `u-le-${i + 1}`,
+                position: 1,
+                reps: 10,
+                weight: fromDisplayWeight(weight, loadUnit),
+                note: null,
+              },
+            ],
+          },
+        ],
+        cardio: [],
+      });
+    }
+    return out;
+  };
+
+  const stationDraft = (basis: 'per-side' | 'total', sets: DraftExercise['sets'] = []): DraftExercise => ({
+    ...bssDraftLike(),
+    loadBasis: basis,
+    sets,
+  });
+
+  function bssDraftLike(): DraftExercise {
+    return {
+      localId: 'ex-bss-1',
+      exerciseSlug: 'bulgarian-split-squat',
+      exerciseName: 'Bulgarian Split Squat',
+      position: 1,
+      authoredLabel: null,
+      setupLabel: null,
+      loadBasis: 'total',
+      loadUnit: null,
+      setupTouched: true,
+      targetRx: '2×8–10',
+      rating: null,
+      note: null,
+      sets: [],
+    };
+  }
+
+  const queryClient = (lifter: WeightUnit, hist: SessionWithDetails[]) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+    qc.setQueryData(queryKeys.profile.current(), makeProfile(lifter));
+    qc.setQueryData(queryKeys.workouts.history(), hist);
+    return qc;
+  };
+  const shown = (container: HTMLElement, tid: string) =>
+    container.querySelector(`[testid="${tid}"]`)?.textContent ?? null;
+  const weightShown = (container: HTMLElement) =>
+    container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent ?? null;
+  const dockText = (container: HTMLElement) => container.querySelector('[testid="armed-set"]')?.textContent ?? '';
+  /** Type into the armed weight field and commit, as the keyboard does. */
+  const typeWeight = (container: HTMLElement, text: string) => {
+    fireEvent.click(container.querySelector('[testid="armed-set-weight-tap"]')!);
+    const input = container.querySelector('[testid="armed-set-weight-tap-input"]')!;
+    const props = reactPropsFloor(input);
+    act(() => {
+      (props.onChangeText as (v: string) => void)(text);
+      (props.onSubmitEditing as () => void)();
+    });
+  };
+  const reactPropsFloor = (el: Element): Record<string, unknown> => {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+    return key ? ((el as unknown as Record<string, Record<string, unknown>>)[key] ?? {}) : {};
+  };
+
+  beforeEach(() => {
+    useAuthStore.setState({ status: 'authenticated', userId: 'user-1', email: 'lifter@example.com', error: null });
+    useNetworkStore.setState({ isOnline: true });
+    useDeloadStore.setState({ active: false });
+    useRestStore.setState({ endsAt: null });
+    useSplitPreferenceStore.setState({ edition: 'upper', liveProgram: { kind: 'starter', program: 'ppl' } });
+    useProgramOverrideStore.setState({ overrides: {} });
+    sessionSaveQueue.reset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+    sessionSaveQueue.reset();
+    useNetworkStore.setState({ isOnline: true });
+    useAuthStore.setState({ status: 'idle', userId: null, email: null, error: null });
+  });
+
+  it('a kilogram lifter on a setup in pounds: the dock says lb (field label, step plate, step caption, basis caption) and the caption carries "= 54.4 kg" per hand and "= 27.2 kg" on a total station', () => {
+    const historyWrite = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+    seedFloorDraft([stationDraft('per-side')]);
+    const perHand = renderFloor(queryClient('kg', unitHistory(2, 'lb', 'per-side', 60)));
+    expect(weightShown(perHand.container)).toBe('60');
+    expect(shown(perHand.container, 'armed-set-weight-step-label')).toBe('5 lb');
+    expect(shown(perHand.container, 'armed-set-step-hint')).toBe('Step 5 lb per hand');
+    expect(shown(perHand.container, 'armed-set-basis-caption')).toBe('lb per hand, 120 lb total = 54.4 kg');
+    expect(shown(perHand.container, 'armed-set-basis-caption-lifter')).toBe(' = 54.4 kg');
+    expect(
+      perHand.container.querySelector('[testid="armed-set-weight-tap"]')?.getAttribute('accessibilitylabel'),
+    ).toBe('Weight, currently 60 pounds per hand — tap to arm weight');
+    expect(historyWrite).not.toHaveBeenCalled();
+    perHand.unmount();
+
+    seedFloorDraft([stationDraft('total')]);
+    const total = renderFloor(queryClient('kg', unitHistory(2, 'lb', 'total', 60)));
+    expect(shown(total.container, 'armed-set-basis-caption')).toBe('lb total = 27.2 kg');
+    expect(shown(total.container, 'armed-set-step-hint')).toBe('Step 5 lb');
+    expect(shown(total.container, 'armed-set-weight-step-label')).toBe('5 lb');
+  });
+
+  it('StationLines already receive the station figures (run 17): a kilogram lifter on a pound setup reads Last time and Today in whole pounds', () => {
+    seedFloorDraft([stationDraft('total')]);
+    const { container } = renderFloor(queryClient('kg', unitHistory(2, 'lb', 'total', 60)));
+    const last = shown(container, 'stage-station-lines-last');
+    expect(last).toContain('Last time');
+    expect(last).toContain('60 × 10');
+    expect(last).not.toContain('27.2');
+    const today = shown(container, 'stage-station-lines-plan');
+    expect(today).toContain('Today');
+    expect(today).toContain('60');
+    expect(today).not.toContain('27.2');
+    // The same history on a kilogram setup reads kilograms, as before.
+    useWorkoutStore.getState().resetSession();
+    seedFloorDraft([stationDraft('total')]);
+    const kg = renderFloor(queryClient('kg', unitHistory(2, 'kg', 'total', 27.2)));
+    expect(shown(kg.container, 'stage-station-lines-last')).toContain('27.2 × 10');
+  });
+
+  it('a lifter whose setup speaks the lifter unit sees no second figure and no new words on the dock', () => {
+    seedFloorDraft([stationDraft('per-side')]);
+    const lb = renderFloor(queryClient('lb', unitHistory(2, 'lb', 'per-side', 60)));
+    expect(shown(lb.container, 'armed-set-basis-caption')).toBe('lb per hand, 120 lb total');
+    expect(lb.container.querySelector('[testid="armed-set-basis-caption-lifter"]')).toBeNull();
+    expect(dockText(lb.container)).not.toContain('=');
+    expect(dockText(lb.container)).not.toContain('54');
+    expect(shown(lb.container, 'armed-set-weight-step-label')).toBe('5 lb');
+    lb.unmount();
+
+    seedFloorDraft([stationDraft('total')]);
+    const kg = renderFloor(queryClient('kg', unitHistory(2, 'kg', 'total', 27.2)));
+    expect(shown(kg.container, 'armed-set-basis-caption')).toBe('kg total');
+    expect(kg.container.querySelector('[testid="armed-set-basis-caption-lifter"]')).toBeNull();
+    expect(dockText(kg.container)).not.toContain('=');
+    // And nothing new on the station above the dock either.
+    expect(shown(kg.container, 'stage-station-lines-last')).toContain('27.2 × 10');
+  });
+
+  it('choosing lb on a kilogram lifter station converts the typed figure (27.2 to 60), the plates (2.5 kg to 5 lb), restates Last time and Today in pounds, and writes no history', () => {
+    const historyWrite = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+    vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 2, liftsWithSets: 2 }));
+    seedFloorDraft([stationDraft('total')]);
+    const { container } = renderFloor(queryClient('kg', unitHistory(2, 'kg', 'total', 27.2)));
+
+    // Before: the station speaks kilograms.
+    typeWeight(container, '27.2');
+    expect(weightShown(container)).toBe('27.2');
+    expect(shown(container, 'armed-set-weight-step-label')).toBe('2.5 kg');
+    expect(shown(container, 'armed-set-step-hint')).toBe('Step 2.5 kg');
+    expect(shown(container, 'armed-set-basis-caption')).toBe('kg total');
+    expect(shown(container, 'stage-station-lines-last')).toContain('27.2 × 10');
+    expect(shown(container, 'stage-station-lines-plan')).toContain('27.2');
+
+    // The sheet\\'s section: kg selected, lb not.
+    fireEvent.click(container.querySelector('[testid="stage-station-lines-setup"]')!);
+    expect(shown(container, 'stage-setup-sheet-unit-eyebrow')).toBe('WHAT THE EQUIPMENT SAYS');
+    expect(container.querySelector('[testid="stage-setup-sheet-unit-kg"]')!.getAttribute('accessibilitystate')).toContain('selected:true');
+    expect(container.querySelector('[testid="stage-setup-sheet-unit-lb"]')!.getAttribute('accessibilitystate')).toContain('selected:false');
+
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-unit-lb"]')!);
+
+    // After, at once and in place.
+    expect(weightShown(container)).toBe('60');
+    expect(shown(container, 'armed-set-weight-step-label')).toBe('5 lb');
+    expect(shown(container, 'armed-set-step-hint')).toBe('Step 5 lb');
+    expect(shown(container, 'armed-set-basis-caption')).toBe('lb total = 27.2 kg');
+    expect(shown(container, 'stage-station-lines-last')).toContain('60 × 10');
+    expect(shown(container, 'stage-station-lines-plan')).toContain('60');
+    expect(shown(container, 'stage-station-lines-plan')).not.toContain('27.2');
+    // The sheet follows: lb selected.
+    expect(container.querySelector('[testid="stage-setup-sheet-unit-kg"]')!.getAttribute('accessibilitystate')).toContain('selected:false');
+    expect(container.querySelector('[testid="stage-setup-sheet-unit-lb"]')!.getAttribute('accessibilitystate')).toContain('selected:true');
+    // The draft takes the unit like a basis chosen by hand; no new block, no note, no history.
+    const station = useWorkoutStore.getState().draft!.exercises[0];
+    expect(station.loadUnit).toBe('lb');
+    expect(station.setupTouched).toBe(true);
+    expect(station.loadBasis).toBe('total');
+    expect(useWorkoutStore.getState().draft!.exercises).toHaveLength(1);
+    expect(container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
+    expect(historyWrite).not.toHaveBeenCalled();
+  });
+
+  it('choosing a unit keeps the sets already logged on the station and starts no new block; the basis switch after it carries the unit; the save writes lb by name (run 17 path)', () => {
+    seedFloorDraft([
+      stationDraft('per-side', [
+        { localId: 'set-1', position: 1, reps: 10, weight: 27.2, note: null },
+      ]),
+    ]);
+    const { container } = renderFloor(queryClient('kg', unitHistory(2, 'kg', 'per-side', 27.2)));
+    fireEvent.click(container.querySelector('[testid="stage-station-lines-setup"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-setup-sheet-unit-lb"]')!);
+
+    // Still one block; its set is untouched, stored in kilograms.
+    const draft = useWorkoutStore.getState().draft!;
+    expect(draft.exercises).toHaveLength(1);
+    expect(draft.exercises[0].localId).toBe('ex-bss-1');
+    expect(draft.exercises[0].sets).toHaveLength(1);
+    expect(draft.exercises[0].sets[0].weight).toBe(27.2);
+    expect(draft.exercises[0].loadUnit).toBe('lb');
+    // The set row and the figure speak the station unit now: 27.2 kg is 60 lb.
+    expect(shown(container, 'armed-set-basis-caption')).toBe('lb per hand, 120 lb total = 54.4 kg');
+
+    // The save (run 17 path) writes lb for this station, by name.
+    const dto = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' });
+    expect(dto!.exercises.map((e) => [e.exerciseName, e.loadUnit, e.loadBasis])).toEqual([
+      ['Bulgarian Split Squat', 'lb', 'per-side'],
+    ]);
+    expect(dto!.exercises[0].sets[0].weight).toBe(27.2);
+
+    // A basis switch after the unit, with a set logged, starts the new block IN the chosen unit.
+    fireEvent.click(container.querySelector('[testid="stage-basis-hint-switch"]')!);
+    const after = useWorkoutStore.getState().draft!;
+    expect(after.exercises).toHaveLength(2);
+    expect(after.exercises[0].sets).toHaveLength(1);
+    expect(after.exercises[1].loadUnit).toBe('lb');
+    expect(after.exercises[1].loadBasis).toBe('total');
+    // The new block reads total: its figure is the Today figure in that count (120 lb), in the chosen unit.
+    expect(shown(container, 'armed-set-basis-caption')).toBe('lb total = 54.4 kg');
   });
 });

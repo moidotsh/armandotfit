@@ -264,10 +264,16 @@ export interface SetupSheetProps {
   currentSetupLabel: string | null;
   /** Current station's load basis. */
   currentLoadBasis: LoadBasis;
-  /** run 16 — the station's typed figure, in the display unit, read in
-   *  `currentLoadBasis`. The section's figure lines fall back to it
-   *  when the setup has no history. */
+  /** run 16 - the station's typed figure, in the station's unit
+   *  (`currentLoadUnit`), read in `currentLoadBasis`. The section's figure
+   *  lines fall back to it when the setup has no history. */
   armedWeight?: number | null;
+  /** run 18 - the station's current unit: the unit printed on the
+   *  equipment (the setup's, else the lifter's). WHAT THE EQUIPMENT SAYS
+   *  shows it selected. Defaults to `unit` (D4: nothing new on its own). */
+  currentLoadUnit?: WeightUnit;
+  /** run 18 - called when the lifter picks the equipment's unit (kg or lb). */
+  onChangeLoadUnit?: (unit: WeightUnit) => void;
   /** Current station's free note (editable). */
   note: string | null;
   /** Movement's setups from deriveSetupList. */
@@ -338,6 +344,7 @@ export function SetupSheet({
   currentSetupLabel,
   currentLoadBasis,
   armedWeight = null,
+  currentLoadUnit,
   note,
   setups,
   unit,
@@ -350,6 +357,7 @@ export function SetupSheet({
   onFirstSetupRelabeled,
   onOfflineFirstSetup,
   onChangeLoadBasis,
+  onChangeLoadUnit,
   onChangeNote,
   onFixPastSets,
   testID,
@@ -374,12 +382,15 @@ export function SetupSheet({
     currentLoadBasis === 'per-side' && (currentSetupSummary?.instanceCount ?? 0) > 0;
   // run 16 — the figure lines: this setup's latest top-set figure, else
   // the station's typed figure (read in the station's basis), else none.
+  // run 18 - the station's unit (the setup's, else the lifter's): the
+  // typed figure is read in it, whatever unit the figure lines then say.
+  const stationUnit: WeightUnit = currentLoadUnit ?? unit;
   const basisFigureLines = setupBasisFigureLines({
     figureKg:
       currentSetupSummary?.lastWeightKg != null && currentSetupSummary.lastWeightKg > 0
         ? currentSetupSummary.lastWeightKg
         : armedWeight != null
-          ? fromDisplayWeight(armedWeight, unit)
+          ? fromDisplayWeight(armedWeight, stationUnit)
           : null,
     basis:
       currentSetupSummary?.lastWeightKg != null && currentSetupSummary.lastWeightKg > 0
@@ -999,6 +1010,71 @@ export function SetupSheet({
               ) : null}
             </View>
 
+            {/* WHAT THE EQUIPMENT SAYS (run 18) - the unit printed on the
+                equipment, kg or lb, never locked: the figure the lifter
+                types is the one on the plates. The basis segment's own
+                component and style, one meta line under it. */}
+            <View style={styles.section}>
+              <Text
+                style={[styles.eyebrow, { color: colors.textMuted }]}
+                testID={`${tid}-unit-eyebrow`}
+              >
+                WHAT THE EQUIPMENT SAYS
+              </Text>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Equipment unit"
+                style={[
+                  styles.basisTrack,
+                  { borderColor: colors.border, backgroundColor: 'transparent' },
+                ]}
+                testID={`${tid}-unit-switch`}
+              >
+                {(['kg', 'lb'] as const).map((opt, idx) => {
+                  const selected = stationUnit === opt;
+                  return (
+                    <Pressable
+                      key={opt}
+                      onPress={() => {
+                        if (selected) return;
+                        onChangeLoadUnit?.(opt);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Equipment unit ${opt}${selected ? ', selected' : ''}`}
+                      style={({ pressed }) => [
+                        styles.basisCell,
+                        {
+                          backgroundColor: selected ? colors.brand : 'transparent',
+                          borderLeftWidth: idx > 0 ? 1 : 0,
+                          borderLeftColor: colors.border,
+                        },
+                        pressed ? { opacity: PRESS_DIP_PLATE } : null,
+                      ]}
+                      testID={`${tid}-unit-${opt}`}
+                    >
+                      <Text
+                        style={[
+                          styles.basisCellText,
+                          { color: selected ? colors.textOnBrand : colors.text },
+                        ]}
+                        numberOfLines={1}
+                        testID={`${tid}-unit-${opt}-label`}
+                      >
+                        {opt}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text
+                style={[styles.unitMeta, { color: colors.textMuted }]}
+                testID={`${tid}-unit-meta`}
+              >
+                The number you type is the one printed on the equipment.
+              </Text>
+            </View>
+
             {/* Station note (D10 — rule field from run 2) */}
             <View style={styles.section}>
               <MobileInput
@@ -1117,6 +1193,11 @@ const styles = StyleSheet.create({
   },
   basisLockNote: {
     ...theme.typography.mobileLedger,
+  },
+  // run 18 - the meta line under WHAT THE EQUIPMENT SAYS: the sheet's
+  // existing meta type, in the muted ink.
+  unitMeta: {
+    ...theme.typography.mobileMeta,
   },
   transitionBody: {
     gap: 16,

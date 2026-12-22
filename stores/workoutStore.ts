@@ -272,21 +272,27 @@ interface WorkoutState {
   updateSetInDraft: (exerciseLocalId: string, setLocalId: string, patch: Partial<DraftSet>) => void;
   removeSetFromDraft: (exerciseLocalId: string, setLocalId: string) => void;
   setDraftNotes: (notes: string | null) => void;
-  /** Update a station's setup label and load basis in place (used when 0 sets are logged or basis toggles). */
+  /** Update a station's setup label and load basis in place (used when 0 sets are logged or basis toggles).
+   *  run 18: `setup.loadUnit`, when given, is kept with them (the unit printed
+   *  on the equipment, chosen by hand); absent, the station keeps its own. */
   setDraftExerciseSetup: (
     exerciseLocalId: string,
-    setup: { setupLabel: string | null; loadBasis: LoadBasis },
+    setup: { setupLabel: string | null; loadBasis: LoadBasis; loadUnit?: WeightUnit | null },
   ) => void;
   /** Insert a fresh station block for the same movement directly after
    *  the given station (used when switching setup after >=1 set is logged),
-   *  renumbering positions and selecting the new block. Returns its localId. */
+   *  renumbering positions and selecting the new block. Returns its localId.
+   *  run 18: the block takes `setup.loadUnit` when given (the station's
+   *  chosen unit carries across a basis switch), else null. */
   insertSetupBlockAfter: (
     exerciseLocalId: string,
-    setup: { setupLabel: string | null; loadBasis: LoadBasis },
+    setup: { setupLabel: string | null; loadBasis: LoadBasis; loadUnit?: WeightUnit | null },
   ) => string;
   /** Re-resolve default setup and load basis from late-arriving history
    *  for every station the lifter has not touched (0 sets and not chosen
-   *  by hand). Touched stations keep their choice. */
+   *  by hand). Touched stations keep their choice, the chosen unit included
+   *  (run 18); an untouched station keeps `loadUnit` null and resolves its
+   *  unit at read, so no unit is ever written here. */
   reconcileUntouchedSetups: (context: {
     sessions: ReadonlyArray<PlanSession>;
     overrides?: Readonly<Record<string, ProgramSlotOverride>>;
@@ -788,7 +794,15 @@ export const useWorkoutStore = create<WorkoutState>()(
             ...draft,
             exercises: draft.exercises.map((e) =>
               e.localId === exerciseLocalId
-                ? { ...e, setupLabel, loadBasis, setupTouched: true }
+                ? {
+                    ...e,
+                    setupLabel,
+                    loadBasis,
+                    // run 18 - a unit chosen by hand is kept; absent, the
+                    // station keeps the one it had (null = it resolves it).
+                    ...(setup.loadUnit !== undefined ? { loadUnit: setup.loadUnit } : {}),
+                    setupTouched: true,
+                  }
                 : e,
             ),
           },
@@ -810,7 +824,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           authoredLabel: source.authoredLabel,
           setupLabel: normalizeSetupLabel(setup.setupLabel),
           loadBasis: normalizeLoadBasis(setup.loadBasis),
-          loadUnit: null,
+          loadUnit: setup.loadUnit ?? null,
           setupTouched: true,
           targetRx: source.targetRx,
           rating: null,
@@ -908,7 +922,14 @@ export const useWorkoutStore = create<WorkoutState>()(
             authoredLabel: ex.authoredLabel,
             catalogBasis: catalogBasisFor(ex.exerciseSlug, ex.exerciseName),
           });
-          if (resolved.label === ex.setupLabel && resolved.loadBasis === ex.loadBasis) {
+          // run 18 - an untouched station carries no chosen unit: it
+          // resolves its unit at read (the setup's, else the lifter's), so
+          // a stale unit on it is cleared here, never filled from history.
+          if (
+            resolved.label === ex.setupLabel &&
+            resolved.loadBasis === ex.loadBasis &&
+            ex.loadUnit == null
+          ) {
             return ex;
           }
           changed = true;
@@ -916,6 +937,7 @@ export const useWorkoutStore = create<WorkoutState>()(
             ...ex,
             setupLabel: resolved.label,
             loadBasis: resolved.loadBasis,
+            loadUnit: null,
           };
         });
 

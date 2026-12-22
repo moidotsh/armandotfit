@@ -62,7 +62,7 @@ import {
   replaceWithHome,
 } from '../../navigation';
 import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit } from '../../hooks';
-import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts, logger } from '../../utils';
+import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts, logger, type WeightUnit } from '../../utils';
 import {
   useAuthStore,
   useWorkoutStore,
@@ -723,17 +723,18 @@ export function Floor() {
     [history, exercise?.exerciseName],
   );
 
-  // THE STATION UNIT - resolved once per station, from the setup
-  // summaries the sheet lists: the setup's own unit (the unit printed on
-  // its equipment, the unit of its most recent row), else the lifter's.
+  // THE STATION UNIT - resolved once per station: the unit the lifter
+  // chose on the station (run 18, the draft's loadUnit), else the setup's
+  // own unit (the unit printed on its equipment, the unit of its most
+  // recent row, from the summaries the sheet lists), else the lifter's.
   // Every figure and every step of this station converts through it;
   // the plan itself keeps working in kilograms and total load.
   const stationUnit = useMemo(() => {
     if (!exercise) return unit;
     const key = setupKey(exercise.exerciseName, exercise.setupLabel);
     const setupUnit = movementSetups.find((item) => item.key === key)?.unit ?? null;
-    return resolveStationUnit(setupUnit, unit);
-  }, [movementSetups, exercise?.exerciseName, exercise?.setupLabel, unit]);
+    return resolveStationUnit(exercise.loadUnit ?? setupUnit, unit);
+  }, [movementSetups, exercise?.exerciseName, exercise?.setupLabel, exercise?.loadUnit, unit]);
 
   const toArmed = (kg: number | null) =>
     kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, stationUnit));
@@ -886,8 +887,14 @@ export function Floor() {
       exercise.loadBasis === next.loadBasis;
     if (sameSetup) return;
 
+    // run 18 - the station's chosen unit (the equipment's) is the
+    // station's, not the basis's: it carries into either path.
+    const setup: { setupLabel: string | null; loadBasis: LoadBasis; loadUnit: WeightUnit | null } = {
+      ...next,
+      loadUnit: exercise.loadUnit ?? null,
+    };
     if (exercise.sets.length === 0) {
-      setDraftExerciseSetup(exercise.localId, next);
+      setDraftExerciseSetup(exercise.localId, setup);
       setArmedByExercise((prev) => {
         if (!(exercise.localId in prev)) return prev;
         const copy = { ...prev };
@@ -901,8 +908,32 @@ export function Floor() {
       return;
     }
 
-    insertSetupBlockAfter(exercise.localId, next);
+    insertSetupBlockAfter(exercise.localId, setup);
     setStationIndex(index + 1);
+  };
+
+  // run 18 - choosing the unit printed on the equipment (kg or lb, from
+  // the SETUP sheet): the typed figure converts on the spot (27.2 kg
+  // becomes 60 lb), the station takes the unit in place - never a new
+  // block, a set's weight is stored in kilograms whatever unit it was
+  // typed in - and no history is written. The step, Last time, Today and
+  // the Next time line restate through the station unit on their own.
+  const handleChangeLoadUnit = (nextUnit: WeightUnit) => {
+    if (!exercise || nextUnit === stationUnit) return;
+    if (armed.weight != null) {
+      const converted = roundDisplayWeight(
+        toDisplayWeight(fromDisplayWeight(armed.weight, stationUnit), nextUnit),
+      );
+      setArmedByExercise((prev) => ({
+        ...prev,
+        [exercise.localId]: { weight: converted, reps: armed.reps },
+      }));
+    }
+    setDraftExerciseSetup(exercise.localId, {
+      setupLabel: exercise.setupLabel,
+      loadBasis: exercise.loadBasis,
+      loadUnit: nextUnit,
+    });
   };
 
 
@@ -2380,7 +2411,8 @@ export function Floor() {
             loadBasis={exercise.loadBasis}
             rest={restLine}
             suggestArm={suggestArm}
-            unit={unit}
+            unit={stationUnit}
+            lifterUnit={unit}
             canFixPastSets={canFixPastSets}
             onFixPastSets={openFixPastSets}
             twoImplements={twoImplements}
@@ -2679,6 +2711,7 @@ export function Floor() {
             currentSetupLabel={exercise.setupLabel}
             currentLoadBasis={exercise.loadBasis}
             armedWeight={armed.weight}
+            currentLoadUnit={stationUnit}
             note={exercise.note}
             setups={movementSetups}
             unit={unit}
@@ -2690,6 +2723,7 @@ export function Floor() {
             onFirstSetupRelabeled={handleFirstSetupRelabeled}
             onOfflineFirstSetup={handleOfflineFirstSetup}
             onChangeLoadBasis={handleChangeLoadBasis}
+            onChangeLoadUnit={handleChangeLoadUnit}
             onChangeNote={(nextNote) => setDraftExerciseNote(exercise.localId, nextNote)}
             onFixPastSets={openFixPastSets}
             testID="stage-setup-sheet"

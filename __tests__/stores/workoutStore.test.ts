@@ -218,6 +218,88 @@ describe('workoutStore', () => {
     expect(useWorkoutStore.getState().selectedExerciseLocalId).toBe(insertedId);
   });
 
+  it('run 18 - setDraftExerciseSetup and insertSetupBlockAfter accept and keep loadUnit; reconcileUntouchedSetups leaves a chosen unit alone and null on untouched stations', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    const chosen = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Lat Pulldown',
+      exerciseSlug: 'lat-pulldown',
+    });
+    const untouched = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Dumbbell Curl',
+      exerciseSlug: 'dumbbell-curl',
+    });
+
+    // Choosing a unit on the station: kept with the setup, and the station is touched.
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, {
+      setupLabel: 'dual pulley',
+      loadBasis: 'per-side',
+      loadUnit: 'lb',
+    });
+    let [a, b] = useWorkoutStore.getState().draft!.exercises;
+    expect(a.loadUnit).toBe('lb');
+    expect(a.setupTouched).toBe(true);
+    expect(b.loadUnit).toBeNull();
+    // A later setup change without a unit keeps the chosen one; with one, it takes it.
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, { setupLabel: 'dual pulley', loadBasis: 'total' });
+    expect(useWorkoutStore.getState().draft!.exercises[0].loadUnit).toBe('lb');
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, { setupLabel: 'dual pulley', loadBasis: 'total', loadUnit: 'kg' });
+    expect(useWorkoutStore.getState().draft!.exercises[0].loadUnit).toBe('kg');
+    useWorkoutStore.getState().setDraftExerciseSetup(chosen, { setupLabel: 'dual pulley', loadBasis: 'per-side', loadUnit: 'lb' });
+
+    // The block after a switch takes the unit it is given, else null.
+    useWorkoutStore.getState().addSetToDraft(chosen, { reps: 10, weight: 27.2 });
+    const block = useWorkoutStore.getState().insertSetupBlockAfter(chosen, {
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+      loadUnit: 'lb',
+    });
+    const bare = useWorkoutStore.getState().insertSetupBlockAfter(block, {
+      setupLabel: 'dual pulley',
+      loadBasis: 'total',
+    });
+    const byId = Object.fromEntries(
+      useWorkoutStore.getState().draft!.exercises.map((e) => [e.localId, e]),
+    );
+    expect(byId[block].loadUnit).toBe('lb');
+    expect(byId[block].setupTouched).toBe(true);
+    expect(byId[bare].loadUnit).toBeNull();
+
+    // History arrives late: the chosen unit is never overwritten (the station is
+    // touched), and an untouched station keeps null - it resolves its unit at
+    // read - even when the setup in history speaks pounds.
+    const sessions: PlanSession[] = [
+      {
+        startedAt: '2026-12-10T12:00:00.000Z',
+        exercises: [
+          {
+            exerciseName: 'Dumbbell Curl',
+            setupLabel: 'rope',
+            loadBasis: 'total',
+            loadUnit: 'lb',
+            rating: 'right',
+            sets: [{ weight: 27.2, reps: 10 }],
+          },
+        ],
+      },
+    ];
+    useWorkoutStore.getState().reconcileUntouchedSetups({ sessions });
+    a = useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === chosen)!;
+    b = useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === untouched)!;
+    expect(a.localId).toBe(chosen);
+    expect(a.loadUnit).toBe('lb');
+    expect(a.loadBasis).toBe('per-side');
+    expect(a.setupLabel).toBe('dual pulley');
+    expect(b.localId).toBe(untouched);
+    // The untouched station took the setup history resolved for it (label and
+    // basis) and still carries no chosen unit.
+    expect(b.setupLabel).toBe('rope');
+    expect(b.loadUnit).toBeNull();
+    expect(b.setupTouched).toBeFalsy();
+    // A stale unit on an untouched station is cleared, never filled from history.
+    useWorkoutStore.getState().reconcileUntouchedSetups({ sessions: [] });
+    expect(useWorkoutStore.getState().draft!.exercises.find((e) => e.localId === untouched)!.loadUnit).toBeNull();
+  });
+
   it('hydrateFromSplit resolves defaults in order: pinned override > recent history > authored > plain', () => {
     useWorkoutStore.getState().startSession({
       program: { kind: 'edition', split: 'twoADay' },

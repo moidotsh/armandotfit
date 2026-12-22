@@ -100,8 +100,13 @@ export interface TheLoggerProps {
    * an in-progress edit.
    */
   suggestArm?: 'weight' | 'reps';
-  /** The display unit — the stepper steps in it (2.5 kg / 5 lb). */
+  /** The station's unit - the unit printed on the equipment, the one the
+   *  typed figure is in and the stepper steps in (2.5 kg / 5 lb). */
   unit?: WeightUnit;
+  /** run 18 - the lifter's own unit. When it differs from `unit`, the
+   *  caption carries it once after an equals sign (`lb total = 27.2 kg`);
+   *  when the two agree (the default), the caption is exactly as before. */
+  lifterUnit?: WeightUnit;
   /** Load basis for the weight figure ('total' | 'per-side'). */
   loadBasis?: LoadBasis;
   /** d25 — the way in from the gym floor. `canFixPastSets` is true when
@@ -322,6 +327,55 @@ export function loggerBasisCaption(
 
 /** The helper line on per-hand stations (d22) — the prevention the
  * owner asked for: the entry says which number it wants, in words. */
+/**
+ * run 18 - the second figure of the caption: the lifter's own unit once,
+ * after an equals sign, when the station's unit is not the lifter's. The
+ * figure converted is the caption's own (the total on a per-hand station,
+ * the typed figure on a total station), through the app's formatter (whole
+ * pounds, one decimal in kilograms). Null when the two units agree or
+ * nothing is typed - then nothing is added, exactly as before.
+ */
+export function loggerLifterFigure(
+  unit: WeightUnit,
+  loadBasis: LoadBasis,
+  weight: number | null,
+  lifterUnit: WeightUnit,
+): string | null {
+  if (weight == null || lifterUnit === unit) return null;
+  const typedKg = fromDisplayWeight(weight, unit);
+  const totalKg = loadBasis === 'per-side' ? totalLoadKg(typedKg, 'per-side') : typedKg;
+  const figure = roundForUnit(toDisplayWeight(totalKg, lifterUnit), lifterUnit);
+  return ` = ${figure} ${lifterUnit}`;
+}
+
+/** run 18 - the formatter the second figure reads through: whole pounds
+ *  (54.4 kg reads 120 lb, never 119.9), one decimal in kilograms. */
+function roundForUnit(value: number, unit: WeightUnit): number {
+  if (!Number.isFinite(value)) return 0;
+  return unit === 'lb' ? Math.round(value) : roundDisplayWeight(value);
+}
+
+/** run 18 - the caption as one line: the station's caption, then the
+ *  lifter's figure when there is one. On the small phone the per-hand
+ *  caption drops only the word `total` (`lb per hand, 120 lb = 54.4 kg`),
+ *  so the line stays whole; the figure it converts does not change. */
+export function loggerCaption(
+  unit: WeightUnit,
+  loadBasis: LoadBasis,
+  weight: number | null,
+  lifterUnit: WeightUnit = unit,
+  compact = false,
+): { text: string; lifterFigure: string | null } {
+  const lifterFigure = loggerLifterFigure(unit, loadBasis, weight, lifterUnit);
+  let station = loggerBasisCaption(unit, loadBasis, weight);
+  if (lifterFigure && compact && loadBasis === 'per-side') {
+    const totalKg = totalLoadKg(fromDisplayWeight(weight!, unit), 'per-side');
+    const total = roundDisplayWeight(toDisplayWeight(totalKg, unit));
+    station = `${unit} per hand, ${total} ${unit}`;
+  }
+  return { text: `${station}${lifterFigure ?? ''}`, lifterFigure };
+}
+
 export const BASIS_HINT_TEXT = "You type one hand's weight. Two are carried.";
 /** The link at the helper line's end (d25) — the way in from the gym
  * floor to re-read the setup's past sets, where the problem is noticed. */
@@ -387,6 +441,7 @@ export function TheLogger({
   rest = null,
   suggestArm,
   unit = 'kg',
+  lifterUnit,
   loadBasis = 'total',
   canFixPastSets = false,
   onFixPastSets,
@@ -455,7 +510,10 @@ export function TheLogger({
   const weightText = weight == null ? '—' : String(weight);
   const repsText = reps == null ? '—' : String(Math.max(0, Math.round(reps)));
 
-  const resolvedBasisCaption = loggerBasisCaption(unit, loadBasis, weight);
+  // run 18 - the caption: the station's unit first, the lifter's own
+  // figure once after an equals sign when the two differ.
+  const caption = loggerCaption(unit, loadBasis, weight, lifterUnit ?? unit, compact);
+  const resolvedBasisCaption = caption.text;
   const unitWords = unit === 'lb' ? 'pounds' : 'kilograms';
   const basisWords = loadBasis === 'per-side' ? `${unitWords} per hand` : unitWords;
 
@@ -719,9 +777,22 @@ export function TheLogger({
                     {field === 'weight' ? (
                       <Text
                         style={[styles.eyebrowText, { color: colors.textMuted }]}
+                        accessibilityLabel={resolvedBasisCaption}
                         testID={`${tid}-basis-caption`}
                       >
-                        {resolvedBasisCaption}
+                        {caption.lifterFigure == null ? (
+                          resolvedBasisCaption
+                        ) : (
+                          <>
+                            {resolvedBasisCaption.slice(0, -caption.lifterFigure.length)}
+                            <Text
+                              style={[styles.eyebrowText, { color: colors.textMuted }]}
+                              testID={`${tid}-basis-caption-lifter`}
+                            >
+                              {caption.lifterFigure}
+                            </Text>
+                          </>
+                        )}
                       </Text>
                     ) : (
                       <Text style={styles.eyebrowText} accessibilityElementsHidden>
