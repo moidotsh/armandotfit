@@ -26,6 +26,7 @@ import {
   loggerBasisHint,
   basisSwitchNote,
   loggerDockHeight,
+  loggerHintHeight,
 } from '../../components/composed/TheLogger';
 import { theme } from '../../constants';
 import { joinFacts, weightStep } from '../../utils';
@@ -692,8 +693,8 @@ describe('TheLogger — d25 the helper line ends in "Fix past sets" when the set
 // instead / Count one hand instead) when the host can switch: the kit's
 // link grammar (ink, underlined, the same type size, sentence case), a
 // 44px target, role button labelled with its words. Every other station
-// prints neither the line nor the action. With "Fix past sets" too, the
-// two sit in ONE row, the action first.
+// prints neither the line nor the action. run 16b: the two links sit in
+// one wrapping row of their own, below the sentence, the action first.
 
 describe('TheLogger — run 16 the helper line ends in the action when the host can switch', () => {
   const actionGrammar = (el: Element, words: string) => {
@@ -705,7 +706,10 @@ describe('TheLogger — run 16 the helper line ends in the action when the host 
     const wordStyle = flattenedStyle(word);
     expect(wordStyle.textDecorationLine).toBe('underline');
     expect(wordStyle.color).toBe(theme.colors.light.text);
-    expect(wordStyle.fontSize).toBeUndefined();
+    // The same type size as the sentence: the kit's meta style (run 16b: the
+    // word is its own text now, so it carries the size itself).
+    expect(wordStyle.fontSize).toBe(14);
+    expect(wordStyle.fontWeight).toBe('500');
   };
 
   it('pure: the line per basis — per hand always, total on a two-implement lift, nothing elsewhere; no action without a switch', () => {
@@ -742,9 +746,12 @@ describe('TheLogger — run 16 the helper line ends in the action when the host 
     const link = container.querySelector('[testid="stage-basis-hint-switch"]')!;
     expect(link).not.toBeNull();
     actionGrammar(link, 'Count both hands instead');
-    expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
-      `${BASIS_HINT_TEXT} ${BASIS_SWITCH_TO_TOTAL_TEXT}`,
-    );
+    // run 16b: the sentence is its own text node; the action's words are the link's, in the row below it.
+    const sentence = container.querySelector('[testid="stage-basis-hint"]')!;
+    expect(sentence.textContent).toBe(BASIS_HINT_TEXT);
+    expect(
+      sentence.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // No "Fix past sets" here: the fix link is not offered, and the row is the action's own.
     expect(container.querySelector('[testid="stage-basis-hint-fix"]')).toBeNull();
     expect(container.querySelector('[testid="stage-basis-hint-row"]')).not.toBeNull();
@@ -763,8 +770,10 @@ describe('TheLogger — run 16 the helper line ends in the action when the host 
     );
     const link = container.querySelector('[testid="stage-basis-hint-switch"]')!;
     actionGrammar(link, 'Count one hand instead');
-    expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
-      `${BASIS_HINT_TOTAL_TEXT} ${BASIS_SWITCH_TO_PER_HAND_TEXT}`,
+    // run 16b: the sentence is its own text node above the links row.
+    expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(BASIS_HINT_TOTAL_TEXT);
+    expect(container.querySelector('[testid="stage-basis-hint-switch-word"]')?.textContent).toBe(
+      BASIS_SWITCH_TO_PER_HAND_TEXT,
     );
     fireEvent.click(link);
     expect(onSwitchBasis).toHaveBeenCalledWith('per-side');
@@ -835,12 +844,13 @@ describe('TheLogger — run 16 the helper line ends in the action when the host 
   });
 
   it('the dock height with the action: one 44px row on a per-hand station and on a two-implement total station; a plain total station unchanged', () => {
-    // 375x667: 347 + 19 = 366, with a link 391; 390x844: 377 + 19 = 396, with a link 421.
+    // 375x667: 347 + 19 = 366, with the link 391; 390x844: 377 + 19 = 396, with the link 421.
+    // With the action (run 16b): the sentence's line(s) + one 44px links row, 63 or 82.
     expect(loggerDockHeight(667, 'per-side', true)).toEqual({ compact: true, dock: 391 });
     expect(loggerDockHeight(844, 'per-side', true)).toEqual({ compact: false, dock: 421 });
     expect(loggerDockHeight(667, 'total', false, true)).toEqual({ compact: true, dock: 366 });
-    expect(loggerDockHeight(667, 'total', true, true)).toEqual({ compact: true, dock: 391 });
-    expect(loggerDockHeight(844, 'total', true, true)).toEqual({ compact: false, dock: 421 });
+    expect(loggerDockHeight(667, 'total', true, true, true)).toEqual({ compact: true, dock: 410 });
+    expect(loggerDockHeight(844, 'total', true, true, true)).toEqual({ compact: false, dock: 440 });
     expect(loggerDockHeight(667, 'total')).toEqual({ compact: true, dock: 347 });
     expect(loggerDockHeight(844, 'total')).toEqual({ compact: false, dock: 377 });
 
@@ -859,6 +869,228 @@ describe('TheLogger — run 16 the helper line ends in the action when the host 
       expect(flattenedStyle(container.querySelector('[testid="stage-basis-hint-row"]')).minHeight).toBe(44);
       expect(flattenedStyle(container.querySelector('[testid="d-exchange-slot"]')).height).toBe(213);
       expect(container.querySelector('[testid="d-log"]')).not.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+// ── run 16b: the helper line is a column of two rows ─────────────────
+// On real phones the one row of run 16 (the sentence, then the action
+// inside the same text) ran to the edge and cut the action's words. When
+// the action shows, the sentence is its own wrapping text node and the
+// links sit in a wrapping 44px row below it, the action first; nothing
+// clips at 320, 375 or 390 wide. With no action the line is exactly the
+// pre-run-16 line: the sentence and its "Fix past sets" link. The row
+// has no border, no background, and keeps the kit's focus ring.
+
+describe('TheLogger - run 16b the helper line is a column of two rows, never one row of two texts', () => {
+  const noBorder = (el: Element) => {
+    const style = flattenedStyle(el);
+    for (const prop of [
+      'borderWidth',
+      'borderTopWidth',
+      'borderBottomWidth',
+      'borderLeftWidth',
+      'borderRightWidth',
+      'backgroundColor',
+      'outlineWidth',
+    ]) {
+      expect(style[prop], `${el.getAttribute('testid')}: ${prop}`).toBeUndefined();
+    }
+  };
+  const bothLinks = (onSwitchBasis: (next: 'total' | 'per-side') => void, onFixPastSets: () => void) => (
+    <Wrap>
+      <TheLogger
+        {...base}
+        unit="lb"
+        loadBasis="per-side"
+        canFixPastSets
+        onFixPastSets={onFixPastSets}
+        onSwitchBasis={onSwitchBasis}
+        testID="w"
+      />
+    </Wrap>
+  );
+
+  it('with both links: the sentence is one text node of its own and the two links sit in their own row below it, the action first; the row wraps and has no border', () => {
+    const onSwitchBasis = vi.fn();
+    const onFixPastSets = vi.fn();
+    const { container } = render(bothLinks(onSwitchBasis, onFixPastSets));
+    const slot = container.querySelector('[testid="w-basis-hint-slot"]')!;
+    const sentence = container.querySelector('[testid="stage-basis-hint"]')!;
+    const row = container.querySelector('[testid="stage-basis-hint-row"]')!;
+    const action = container.querySelector('[testid="stage-basis-hint-switch"]')!;
+    const fix = container.querySelector('[testid="stage-basis-hint-fix"]')!;
+
+    // Row one: the sentence alone, one text node that wraps freely (numberOfLines unset, flexShrink 1).
+    expect(sentence.tagName.toLowerCase()).toBe('text');
+    expect(sentence.textContent).toBe(BASIS_HINT_TEXT);
+    expect(sentence.getAttribute('numberoflines')).toBeNull();
+    expect(flattenedStyle(sentence).flexShrink).toBe(1);
+    expect(flattenedStyle(sentence).fontSize).toBe(14);
+    // Row two: the links only, the action first, "Fix past sets" after it.
+    expect(row.contains(sentence)).toBe(false);
+    expect(row.contains(action)).toBe(true);
+    expect(row.contains(fix)).toBe(true);
+    expect(action.compareDocumentPosition(fix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(action.textContent).toBe(BASIS_SWITCH_TO_TOTAL_TEXT);
+    expect(fix.textContent).toBe(BASIS_HINT_FIX_TEXT);
+    expect(action.getAttribute('accessibilityrole')).toBe('button');
+    expect(action.getAttribute('accessibilitylabel')).toBe(BASIS_SWITCH_TO_TOTAL_TEXT);
+    expect(fix.getAttribute('accessibilityrole')).toBe('link');
+    expect(flattenedStyle(action).minHeight).toBe(44);
+    expect(flattenedStyle(fix).minHeight).toBe(44);
+    expect(flattenedStyle(action).flexShrink).toBe(1);
+    expect(flattenedStyle(fix).flexShrink).toBe(1);
+    // The row is a wrapping row, a sibling under the sentence inside the slot.
+    expect(slot.contains(sentence)).toBe(true);
+    expect(slot.contains(row)).toBe(true);
+    expect(sentence.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rowStyle = flattenedStyle(row);
+    expect(rowStyle.flexDirection).toBe('row');
+    expect(rowStyle.flexWrap).toBe('wrap');
+    expect(rowStyle.minHeight).toBe(44);
+    // The links keep the kit's link grammar: ink, underlined, the meta type size.
+    const word = flattenedStyle(container.querySelector('[testid="stage-basis-hint-switch-word"]')!);
+    expect(word.textDecorationLine).toBe('underline');
+    expect(word.color).toBe(theme.colors.light.text);
+    expect(word.fontSize).toBe(14);
+    expect(word.fontWeight).toBe('500');
+    // D4: no border, no background, no outline override on the row or its links.
+    noBorder(row);
+    noBorder(action);
+    noBorder(fix);
+    noBorder(slot);
+    // Each link fires its own handler; the sentence is not a target.
+    fireEvent.click(action);
+    expect(onSwitchBasis).toHaveBeenCalledTimes(1);
+    expect(onSwitchBasis).toHaveBeenCalledWith('total');
+    expect(onFixPastSets).not.toHaveBeenCalled();
+    fireEvent.click(fix);
+    expect(onFixPastSets).toHaveBeenCalledTimes(1);
+    expect(onSwitchBasis).toHaveBeenCalledTimes(1);
+  });
+
+  it('the action alone: the sentence is its own text node above the links row, on a per-hand station and on a two-implement total station', () => {
+    const cases: Array<{ props: Partial<Parameters<typeof TheLogger>[0]>; sentence: string; words: string }> = [
+      { props: { loadBasis: 'per-side' }, sentence: BASIS_HINT_TEXT, words: BASIS_SWITCH_TO_TOTAL_TEXT },
+      { props: { loadBasis: 'total', twoImplements: true }, sentence: BASIS_HINT_TOTAL_TEXT, words: BASIS_SWITCH_TO_PER_HAND_TEXT },
+    ];
+    for (const c of cases) {
+      const { container, unmount } = render(
+        <Wrap>
+          <TheLogger {...base} unit="lb" onSwitchBasis={() => {}} testID="o" {...c.props} />
+        </Wrap>,
+      );
+      const sentence = container.querySelector('[testid="stage-basis-hint"]')!;
+      const row = container.querySelector('[testid="stage-basis-hint-row"]')!;
+      expect(sentence.textContent).toBe(c.sentence);
+      expect(sentence.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(row.contains(sentence)).toBe(false);
+      expect(container.querySelector('[testid="stage-basis-hint-switch-word"]')?.textContent).toBe(c.words);
+      expect(container.querySelector('[testid="stage-basis-hint-fix"]')).toBeNull();
+      noBorder(row);
+      unmount();
+    }
+  });
+
+  it('without an action the line is the sentence and "Fix past sets", as before run 16: no links row, no sentence row, the link the whole line', () => {
+    // Per hand with the way in but no switch: the pre-run-16 markup, inline.
+    const onFixPastSets = vi.fn();
+    const withFix = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          unit="lb"
+          loadBasis="per-side"
+          canFixPastSets
+          onFixPastSets={onFixPastSets}
+          testID="x"
+        />
+      </Wrap>,
+    );
+    const fix = withFix.container.querySelector('[testid="stage-basis-hint-fix"]')!;
+    const sentence = withFix.container.querySelector('[testid="stage-basis-hint"]')!;
+    expect(withFix.container.querySelector('[testid="stage-basis-hint-row"]')).toBeNull();
+    expect(withFix.container.querySelector('[testid="stage-basis-hint-switch"]')).toBeNull();
+    expect(fix.getAttribute('accessibilityrole')).toBe('link');
+    expect(fix.contains(sentence)).toBe(true);
+    expect(sentence.textContent).toBe(`${BASIS_HINT_TEXT} ${BASIS_HINT_FIX_TEXT}`);
+    expect(sentence.getAttribute('numberoflines')).toBeNull();
+    expect(flattenedStyle(fix).minHeight).toBe(44);
+    expect(flattenedStyle(withFix.container.querySelector('[testid="x-basis-hint-slot"]')).minHeight).toBe(19);
+    expect(withFix.container.querySelector('[testid="x-log"]')).not.toBeNull();
+    fireEvent.click(fix);
+    expect(onFixPastSets).toHaveBeenCalledTimes(1);
+    withFix.unmount();
+
+    // Per hand with neither, and a two-implement total station whose host cannot
+    // switch (or whose basis is locked): the bare sentence, no row.
+    for (const props of [{ loadBasis: 'per-side' as const }, { loadBasis: 'total' as const, twoImplements: true }]) {
+      const plain = render(
+        <Wrap>
+          <TheLogger {...base} unit="lb" testID="y" {...props} />
+        </Wrap>,
+      );
+      expect(plain.container.querySelector('[testid="stage-basis-hint-row"]')).toBeNull();
+      expect(plain.container.querySelector('[testid="stage-basis-hint-fix"]')).toBeNull();
+      expect(plain.container.querySelector('[testid="stage-basis-hint-switch"]')).toBeNull();
+      expect(plain.container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
+        props.loadBasis === 'per-side' ? BASIS_HINT_TEXT : BASIS_HINT_TOTAL_TEXT,
+      );
+      plain.unmount();
+    }
+  });
+
+  it('the dock height counts the sentence\'s lines plus one 44px links row (19 + 44, or 38 + 44 on two lines); the small phone stays inside the 490 budget; no-action numbers unchanged', () => {
+    // The helper line's height: with the action, the sentence's lines over one links row.
+    expect(loggerHintHeight(false, true, 1)).toBe(19 + 44);
+    expect(loggerHintHeight(true, true, 1)).toBe(19 + 44);
+    expect(loggerHintHeight(false, true, 2)).toBe(38 + 44);
+    expect(loggerHintHeight(false, false)).toBe(19);
+    expect(loggerHintHeight(true, false)).toBe(44);
+
+    // BEFORE run 16b (one row, the action inside the sentence): 391 / 421.
+    // AFTER, with the action, one sentence line: 375x667 -> 347 + 63 = 410; 390x844 -> 377 + 63 = 440.
+    expect(loggerDockHeight(667, 'per-side', false, false, true, 1)).toEqual({ compact: true, dock: 410 });
+    expect(loggerDockHeight(844, 'per-side', false, false, true, 1)).toEqual({ compact: false, dock: 440 });
+    expect(loggerDockHeight(667, 'total', false, true, true, 1)).toEqual({ compact: true, dock: 410 });
+    expect(loggerDockHeight(844, 'total', false, true, true, 1)).toEqual({ compact: false, dock: 440 });
+    // AFTER, the sentence wrapping to two lines (a narrow phone or a large text size): 347 + 82 = 429; 377 + 82 = 459.
+    expect(loggerDockHeight(667, 'per-side', true, false, true, 2)).toEqual({ compact: true, dock: 429 });
+    expect(loggerDockHeight(844, 'per-side', true, false, true, 2)).toEqual({ compact: false, dock: 459 });
+    // The 490px SE budget: the whole dock, Log set included, at its tallest on the small phone.
+    expect(loggerDockHeight(667, 'per-side', true, false, true, 2).dock).toBeLessThanOrEqual(490);
+    expect(loggerDockHeight(667, 'total', true, true, true, 2).dock).toBeLessThanOrEqual(490);
+    // Without the action: the pre-run-16 numbers, unchanged.
+    expect(loggerDockHeight(667, 'per-side')).toEqual({ compact: true, dock: 366 });
+    expect(loggerDockHeight(844, 'per-side')).toEqual({ compact: false, dock: 396 });
+    expect(loggerDockHeight(667, 'per-side', true)).toEqual({ compact: true, dock: 391 });
+    expect(loggerDockHeight(844, 'per-side', true)).toEqual({ compact: false, dock: 421 });
+    expect(loggerDockHeight(667, 'total', false, true)).toEqual({ compact: true, dock: 366 });
+    expect(loggerDockHeight(667, 'total')).toEqual({ compact: true, dock: 347 });
+    expect(loggerDockHeight(844, 'total')).toEqual({ compact: false, dock: 377 });
+
+    // On the 375x667 phone with both links: the slot, the row, and Log set inside the dock, after the stepper.
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const { container } = render(bothLinks(() => {}, () => {}));
+      expect(flattenedStyle(container.querySelector('[testid="w-exchange-slot"]')).height).toBe(213);
+      expect(flattenedStyle(container.querySelector('[testid="w-basis-hint-slot"]')).minHeight).toBe(19);
+      expect(flattenedStyle(container.querySelector('[testid="stage-basis-hint-row"]')).minHeight).toBe(44);
+      const row = container.querySelector('[testid="stage-basis-hint-row"]')!;
+      const stepper = container.querySelector('[testid="w-stepper"]')!;
+      const log = container.querySelector('[testid="w-log"]')!;
+      expect(log).not.toBeNull();
+      expect(row.compareDocumentPosition(stepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(stepper.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(flattenedStyle(log).height).toBe(48);
     } finally {
       spy.mockRestore();
     }

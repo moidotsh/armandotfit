@@ -16,7 +16,9 @@
 //           carried." — ending in a "Fix past sets" link when the setup
 //           has logged per-hand rows in history, d25, and in the switch
 //           action "Count both hands instead" / "Count one hand instead"
-//           when the host can switch, run 16 — both in one 44px row),
+//           when the host can switch, run 16: with the action the line
+//           is a column, the sentence's row over a wrapping links row
+//           (run 16b; one row of two texts clipped on real phones)),
 //           one square ruled stepper below adjusting the armed field, and
 //           the full-width ink Log set plate.
 //   REST  — full-bleed red band (`Rest` / `Skip`, 112 countdown clock as
@@ -842,62 +844,76 @@ export function TheLogger({
         )}
       </View>
 
-      {/* THE HELPER LINE (d22) — per-hand stations, and (run 16) total stations
+      {/* THE HELPER LINE (d22) - per-hand stations, and (run 16) total stations
           of a lift that takes two implements, in every state: the entry says
-          which number it wants. One line of meta under the figure's caption;
-          it never truncates. d25: with a way in (the setup has logged
-          per-hand rows) the line ends in a "Fix past sets" link. run 16: when
-          the host can switch, the line ends in the action (Count both hands
-          instead / Count one hand instead); with both, the two sit in ONE
-          44px row, the action first. The kit's link grammar (a text button
-          in sentence case, underlined, ink, the same type size), the link
-          its 44px target, as the register row's link is. */}
+          which number it wants. Meta type under the figure's caption; it
+          never truncates. d25: with a way in (the setup has logged per-hand
+          rows) the line ends in a "Fix past sets" link. run 16: when the host
+          can switch, the line carries the action (Count both hands instead /
+          Count one hand instead). run 16b: with the action the line is a
+          COLUMN of two rows, never one row of two texts (on a 390 and a 375
+          phone the one row ran to the edge and cut the words the lifter
+          needs): row one, the sentence, a text that wraps freely; row two,
+          the links, the action first and "Fix past sets" after it, a row
+          that wraps (stacked, the action on top) when the two do not fit
+          beside each other. Without the action the line is exactly the
+          pre-run-16 line: the sentence and its "Fix past sets" link. The
+          kit's link grammar (a text button in sentence case, underlined,
+          ink, the same type size), each link its 44px target, no border and
+          no background: the keyboard focus ring is the kit's and stays. */}
       {showHint && hintLine ? (
         <View style={styles.basisHintSlot} testID={`${tid}-basis-hint-slot`}>
           {showSwitchLink && switchAction && hintLine ? (
-            <View style={styles.basisHintRow} testID="stage-basis-hint-row">
-              <Pressable
-                onPress={() => onSwitchBasis?.(switchAction.to)}
-                accessibilityRole="button"
-                accessibilityLabel={switchAction.words}
-                style={({ pressed }) => [
-                  styles.basisHintLinkBox,
-                  pressed ? { opacity: PRESS_DIP } : null,
-                ]}
-                testID="stage-basis-hint-switch"
+            <>
+              {/* ROW ONE - the sentence alone, wrapping freely. */}
+              <Text
+                style={[styles.basisHint, styles.basisHintSentence, { color: colors.textMuted }]}
+                testID="stage-basis-hint"
               >
-                <Text
-                  style={[styles.basisHint, { color: colors.textMuted }]}
-                  testID="stage-basis-hint"
+                {hintLine.text}
+              </Text>
+              {/* ROW TWO - the links: the action first, then "Fix past sets"
+                  when it shows; the row wraps, a link never overflows it. */}
+              <View style={styles.basisHintRow} testID="stage-basis-hint-row">
+                <Pressable
+                  onPress={() => onSwitchBasis?.(switchAction.to)}
+                  accessibilityRole="button"
+                  accessibilityLabel={switchAction.words}
+                  style={({ pressed }) => [
+                    styles.basisHintLinkBox,
+                    styles.basisHintLinkCell,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID="stage-basis-hint-switch"
                 >
-                  {hintLine.text}{' '}
                   <Text
-                    style={[styles.basisHintLinkWord, { color: colors.text }]}
+                    style={[styles.basisHint, styles.basisHintLinkWord, { color: colors.text }]}
                     testID="stage-basis-hint-switch-word"
                   >
                     {switchAction.words}
                   </Text>
-                </Text>
-              </Pressable>
-              {showFixLink && onFixPastSets ? (
-                <Pressable
-                  onPress={onFixPastSets}
-                  accessibilityRole="link"
-                  style={({ pressed }) => [
-                    styles.basisHintLinkBox,
-                    pressed ? { opacity: PRESS_DIP } : null,
-                  ]}
-                  testID="stage-basis-hint-fix"
-                >
-                  <Text
-                    style={[styles.basisHint, styles.basisHintLinkWord, { color: colors.text }]}
-                    testID="stage-basis-hint-fix-word"
-                  >
-                    {BASIS_HINT_FIX_TEXT}
-                  </Text>
                 </Pressable>
-              ) : null}
-            </View>
+                {showFixLink && onFixPastSets ? (
+                  <Pressable
+                    onPress={onFixPastSets}
+                    accessibilityRole="link"
+                    style={({ pressed }) => [
+                      styles.basisHintLinkBox,
+                      styles.basisHintLinkCell,
+                      pressed ? { opacity: PRESS_DIP } : null,
+                    ]}
+                    testID="stage-basis-hint-fix"
+                  >
+                    <Text
+                      style={[styles.basisHint, styles.basisHintLinkWord, { color: colors.text }]}
+                      testID="stage-basis-hint-fix-word"
+                    >
+                      {BASIS_HINT_FIX_TEXT}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </>
           ) : showFixLink && onFixPastSets ? (
             <Pressable
               onPress={onFixPastSets}
@@ -1034,7 +1050,9 @@ export const DOCK_CHROME_HEIGHT_COMPACT = 2 + 8 + 48 + 8 + 48 + 20;
 /** The dock's whole height at a window height (what the measurement in
  * the d22 report prints): the slot plus the chrome, plus the helper
  * line where it shows (per hand always; total on a lift that takes two
- * implements, run 16), 44 instead of 19 with a link in it. Nothing in the
+ * implements, run 16): 19, or 44 with a link in it, as before run 16;
+ * with the action (run 16b) the sentence's lines plus one 44px links
+ * row (`loggerHintHeight`). Nothing in the
  * dock scrolls, so the Log set plate sits at `height` from the top
  * whatever the screen. */
 export function loggerDockHeight(
@@ -1042,18 +1060,34 @@ export function loggerDockHeight(
   loadBasis: LoadBasis,
   linkRow = false,
   twoImplements = false,
+  action = false,
+  sentenceLines: 1 | 2 = 1,
 ): { compact: boolean; dock: number } {
+  // run 16b - with the action the helper line is the sentence's lines
+  // (one or two by width, 19 each) over one 44px links row; without it,
+  // the pre-run-16 line (19, or 44 with the link in it).
   const compact = windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
   const hint = loggerBasisHint(loadBasis, twoImplements, false) == null
     ? 0
-    : linkRow
-      ? BASIS_HINT_FIX_LINK_HEIGHT
-      : BASIS_HINT_HEIGHT;
+    : loggerHintHeight(linkRow, action, sentenceLines);
   const dock =
     (compact ? EXCHANGE_SLOT_HEIGHT_COMPACT : EXCHANGE_SLOT_HEIGHT) +
     (compact ? DOCK_CHROME_HEIGHT_COMPACT : DOCK_CHROME_HEIGHT) +
     hint;
   return { compact, dock };
+}
+
+/** run 16b - the helper line's height: with the action, the sentence's
+ *  lines (one or two, 19 each) over ONE 44px links row, whether the two
+ *  links sit beside each other or stack; without it, the pre-run-16 line
+ *  (one meta line, or 44 when the "Fix past sets" link is in it). */
+export function loggerHintHeight(
+  linkRow = false,
+  action = false,
+  sentenceLines: 1 | 2 = 1,
+): number {
+  if (action) return sentenceLines * BASIS_HINT_HEIGHT + BASIS_HINT_FIX_LINK_HEIGHT;
+  return linkRow ? BASIS_HINT_FIX_LINK_HEIGHT : BASIS_HINT_HEIGHT;
 }
 
 const styles = StyleSheet.create({
@@ -1194,14 +1228,26 @@ const styles = StyleSheet.create({
   basisHintLinkWord: {
     textDecorationLine: 'underline',
   },
-  // run 16 — the links row: the action first, then "Fix past sets", one
-  // 44px row (wrapping, never truncating).
+  // run 16b - the links row under the sentence: the action first, then
+  // "Fix past sets"; the row wraps (stacked, the action on top) and a
+  // link never overflows it. No border, no background: the focus ring on
+  // a link is the kit's and stays.
   basisHintRow: {
     minHeight: BASIS_HINT_FIX_LINK_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     columnGap: 8,
+  },
+  // run 16b - row one with the action: the sentence alone, wrapping
+  // freely (numberOfLines unset).
+  basisHintSentence: {
+    flexShrink: 1,
+  },
+  // run 16b - a link's cell in the links row: the 44px target, allowed
+  // to shrink to the row so its words wrap instead of running past it.
+  basisHintLinkCell: {
+    flexShrink: 1,
   },
   // ── THE REST BAND ───────────────────────────────────────────────────────
   restBand: {

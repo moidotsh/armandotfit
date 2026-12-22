@@ -2145,9 +2145,11 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       expect(link).not.toBeNull();
       expect(link.getAttribute('accessibilityrole')).toBe('button');
       expect(link.getAttribute('accessibilitylabel')).toBe('Count both hands instead');
+      // run 16b: the sentence is its own text node; the action's words are the link's.
       expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
-        "You type one hand's weight. Two are carried. Count both hands instead",
+        "You type one hand's weight. Two are carried.",
       );
+      expect(link.textContent).toBe('Count both hands instead');
       const fix = container.querySelector('[testid="stage-basis-hint-fix"]')!;
       expect(fix).not.toBeNull();
       expect(link.compareDocumentPosition(fix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -2169,13 +2171,14 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
       expect(container.querySelector('[testid="stage-setup-continuity-undo"]')).not.toBeNull();
       // On a total station of a two-implement lift the line turns around.
       expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
-        'You type the weight both hands carry. Count one hand instead',
+        'You type the weight both hands carry.',
       );
+      expect(container.querySelector('[testid="stage-basis-hint-switch-word"]')?.textContent).toBe('Count one hand instead');
     });
 
     it('a total station of a two-dumbbell lift prints "You type the weight both hands carry." and "Count one hand instead"; a machine, a cable, a barbell and a single-implement lift print neither', () => {
       const cases: Array<{ slug: string; name: string; basis: 'total' | 'per-side'; line: string | null }> = [
-        { slug: 'bulgarian-split-squat', name: 'Bulgarian Split Squat', basis: 'total', line: 'You type the weight both hands carry. Count one hand instead' },
+        { slug: 'bulgarian-split-squat', name: 'Bulgarian Split Squat', basis: 'total', line: 'You type the weight both hands carry.' },
         { slug: 'lat-pulldown', name: 'Lat Pulldown', basis: 'total', line: null },
         { slug: 'incline-barbell-press', name: 'Incline Barbell Press', basis: 'total', line: null },
         { slug: 'dumbbell-goblet-squat', name: 'Dumbbell Goblet Squat', basis: 'total', line: null },
