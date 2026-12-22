@@ -1224,7 +1224,7 @@ export function SetupRelabelSheet({
                 }}
               >
                 <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-                  LOAD BASIS
+                  HOW YOU COUNT IT
                 </Text>
                 {basisReport || basisRestored ? (
                   <View style={styles.resultWrap} testID={`${testID}-basis-result`}>

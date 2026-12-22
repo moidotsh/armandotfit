@@ -2,7 +2,8 @@
 // THE LOGGER under THE TIMETABLE: one live figure, one stepper adjusting the
 // armed field, the full-bleed red rest band with ±15 s buttons, the next-set
 // row, settled-rest clear, beyond-the-plan copy, constant-height exchange, and
-// (d25) the "Fix past sets" link at the helper line's end.
+// (d25) the "Fix past sets" link at the helper line's end, and (run 16)
+// the helper line's action: the other count, one tap.
 
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
@@ -14,7 +15,14 @@ import {
   BASIS_HINT_TEXT,
   BASIS_HINT_FIX_TEXT,
   BASIS_HINT_FIX_LINK_HEIGHT,
+  BASIS_HINT_TOTAL_TEXT,
+  BASIS_SWITCH_TO_TOTAL_TEXT,
+  BASIS_SWITCH_TO_PER_HAND_TEXT,
+  BASIS_NOTE_BOTH_HANDS_TEXT,
+  BASIS_NOTE_ONE_HAND_TEXT,
   loggerBasisCaption,
+  loggerBasisHint,
+  basisSwitchNote,
   loggerDockHeight,
 } from '../../components/composed/TheLogger';
 import { theme } from '../../constants';
@@ -670,6 +678,185 @@ describe('TheLogger — d25 the helper line ends in "Fix past sets" when the set
       expect(link.compareDocumentPosition(stepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(stepper.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       withLink.unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+// ── run 16: the helper line's action — the other count, one tap ──────
+// On a per-hand station, and on a total station of a lift that takes two
+// implements, the helper line ends in the action (Count both hands
+// instead / Count one hand instead) when the host can switch: the kit's
+// link grammar (ink, underlined, the same type size, sentence case), a
+// 44px target, role button labelled with its words. Every other station
+// prints neither the line nor the action. With "Fix past sets" too, the
+// two sit in ONE row, the action first.
+
+describe('TheLogger — run 16 the helper line ends in the action when the host can switch', () => {
+  const actionGrammar = (el: Element, words: string) => {
+    expect(el.getAttribute('accessibilityrole')).toBe('button');
+    expect(el.getAttribute('accessibilitylabel')).toBe(words);
+    expect(flattenedStyle(el).minHeight).toBe(44);
+    const word = el.querySelector('[testid$="-switch-word"]')!;
+    expect(word.textContent).toBe(words);
+    const wordStyle = flattenedStyle(word);
+    expect(wordStyle.textDecorationLine).toBe('underline');
+    expect(wordStyle.color).toBe(theme.colors.light.text);
+    expect(wordStyle.fontSize).toBeUndefined();
+  };
+
+  it('pure: the line per basis — per hand always, total on a two-implement lift, nothing elsewhere; no action without a switch', () => {
+    expect(loggerBasisHint('per-side', false, true)).toEqual({
+      text: BASIS_HINT_TEXT,
+      action: { words: BASIS_SWITCH_TO_TOTAL_TEXT, to: 'total' },
+    });
+    expect(loggerBasisHint('per-side', true, false)).toEqual({ text: BASIS_HINT_TEXT, action: null });
+    expect(loggerBasisHint('total', true, true)).toEqual({
+      text: BASIS_HINT_TOTAL_TEXT,
+      action: { words: BASIS_SWITCH_TO_PER_HAND_TEXT, to: 'per-side' },
+    });
+    expect(loggerBasisHint('total', true, false)).toEqual({ text: BASIS_HINT_TOTAL_TEXT, action: null });
+    // A total station of a machine, cable, barbell or single-implement lift: nothing.
+    expect(loggerBasisHint('total', false, true)).toBeNull();
+    expect(loggerBasisHint('total', false, false)).toBeNull();
+    // The strings, as shipped.
+    expect(BASIS_HINT_TOTAL_TEXT).toBe('You type the weight both hands carry.');
+    expect(BASIS_SWITCH_TO_TOTAL_TEXT).toBe('Count both hands instead');
+    expect(BASIS_SWITCH_TO_PER_HAND_TEXT).toBe('Count one hand instead');
+    expect(BASIS_NOTE_BOTH_HANDS_TEXT).toBe('Now counting both hands.');
+    expect(BASIS_NOTE_ONE_HAND_TEXT).toBe('Now counting one hand.');
+    expect(basisSwitchNote('total')).toBe(BASIS_NOTE_BOTH_HANDS_TEXT);
+    expect(basisSwitchNote('per-side')).toBe(BASIS_NOTE_ONE_HAND_TEXT);
+  });
+
+  it('a per-hand station: the sentence then "Count both hands instead", role button labelled with its words, one call per tap with total', () => {
+    const onSwitchBasis = vi.fn();
+    const { container, unmount } = render(
+      <Wrap>
+        <TheLogger {...base} unit="lb" loadBasis="per-side" onSwitchBasis={onSwitchBasis} testID="a" />
+      </Wrap>,
+    );
+    const link = container.querySelector('[testid="stage-basis-hint-switch"]')!;
+    expect(link).not.toBeNull();
+    actionGrammar(link, 'Count both hands instead');
+    expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
+      `${BASIS_HINT_TEXT} ${BASIS_SWITCH_TO_TOTAL_TEXT}`,
+    );
+    // No "Fix past sets" here: the fix link is not offered, and the row is the action's own.
+    expect(container.querySelector('[testid="stage-basis-hint-fix"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-basis-hint-row"]')).not.toBeNull();
+    fireEvent.click(link);
+    expect(onSwitchBasis).toHaveBeenCalledTimes(1);
+    expect(onSwitchBasis).toHaveBeenCalledWith('total');
+    unmount();
+  });
+
+  it('a total station of a two-implement lift: "You type the weight both hands carry." then "Count one hand instead", switching to per hand', () => {
+    const onSwitchBasis = vi.fn();
+    const { container, unmount } = render(
+      <Wrap>
+        <TheLogger {...base} unit="lb" loadBasis="total" twoImplements onSwitchBasis={onSwitchBasis} testID="b" />
+      </Wrap>,
+    );
+    const link = container.querySelector('[testid="stage-basis-hint-switch"]')!;
+    actionGrammar(link, 'Count one hand instead');
+    expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
+      `${BASIS_HINT_TOTAL_TEXT} ${BASIS_SWITCH_TO_PER_HAND_TEXT}`,
+    );
+    fireEvent.click(link);
+    expect(onSwitchBasis).toHaveBeenCalledWith('per-side');
+    unmount();
+  });
+
+  it('every other station prints neither the line nor the action: total without two implements, total with a locked basis, and no handler', () => {
+    const cases: Array<Partial<Parameters<typeof TheLogger>[0]>> = [
+      { loadBasis: 'total' },
+      // A handler alone never makes the line: a total station of a machine, a cable,
+      // a barbell or a single-implement lift (twoImplements false) prints nothing.
+      { loadBasis: 'total', onSwitchBasis: () => {} },
+      // Per hand without a handler: the sentence stays, the action never shows.
+      { loadBasis: 'per-side' },
+    ];
+    for (const props of cases) {
+      const { container, unmount } = render(
+        <Wrap>
+          <TheLogger {...base} {...props} testID="n" />
+        </Wrap>,
+      );
+      expect(container.querySelector('[testid="stage-basis-hint-switch"]')).toBeNull();
+      expect(container.querySelector('[testid="stage-basis-hint-fix"]')).toBeNull();
+      unmount();
+    }
+    // A total station with no handler and no two implements: no line at all.
+    const plain = render(
+      <Wrap>
+        <TheLogger {...base} loadBasis="total" testID="p" />
+      </Wrap>,
+    );
+    expect(plain.container.querySelector('[testid="p-basis-hint-slot"]')).toBeNull();
+    plain.unmount();
+  });
+
+  it('with both links: ONE row, the action first, then "Fix past sets" (role link, unchanged); each fires its own handler', () => {
+    const onSwitchBasis = vi.fn();
+    const onFixPastSets = vi.fn();
+    const { container } = render(
+      <Wrap>
+        <TheLogger
+          {...base}
+          unit="lb"
+          loadBasis="per-side"
+          canFixPastSets
+          onFixPastSets={onFixPastSets}
+          onSwitchBasis={onSwitchBasis}
+          testID="c"
+        />
+      </Wrap>,
+    );
+    const row = container.querySelector('[testid="stage-basis-hint-row"]')!;
+    expect(flattenedStyle(row).minHeight).toBe(44);
+    expect(flattenedStyle(row).flexDirection).toBe('row');
+    const action = container.querySelector('[testid="stage-basis-hint-switch"]')!;
+    const fix = container.querySelector('[testid="stage-basis-hint-fix"]')!;
+    expect(row.contains(action)).toBe(true);
+    expect(row.contains(fix)).toBe(true);
+    expect(action.compareDocumentPosition(fix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fix.getAttribute('accessibilityrole')).toBe('link');
+    expect(container.querySelector('[testid="stage-basis-hint-fix-word"]')?.textContent).toBe(BASIS_HINT_FIX_TEXT);
+    fireEvent.click(action);
+    expect(onSwitchBasis).toHaveBeenCalledTimes(1);
+    expect(onFixPastSets).not.toHaveBeenCalled();
+    fireEvent.click(fix);
+    expect(onFixPastSets).toHaveBeenCalledTimes(1);
+    expect(onSwitchBasis).toHaveBeenCalledTimes(1);
+  });
+
+  it('the dock height with the action: one 44px row on a per-hand station and on a two-implement total station; a plain total station unchanged', () => {
+    // 375x667: 347 + 19 = 366, with a link 391; 390x844: 377 + 19 = 396, with a link 421.
+    expect(loggerDockHeight(667, 'per-side', true)).toEqual({ compact: true, dock: 391 });
+    expect(loggerDockHeight(844, 'per-side', true)).toEqual({ compact: false, dock: 421 });
+    expect(loggerDockHeight(667, 'total', false, true)).toEqual({ compact: true, dock: 366 });
+    expect(loggerDockHeight(667, 'total', true, true)).toEqual({ compact: true, dock: 391 });
+    expect(loggerDockHeight(844, 'total', true, true)).toEqual({ compact: false, dock: 421 });
+    expect(loggerDockHeight(667, 'total')).toEqual({ compact: true, dock: 347 });
+    expect(loggerDockHeight(844, 'total')).toEqual({ compact: false, dock: 377 });
+
+    const spy = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
+      width: 375,
+      height: 667,
+      scale: 2,
+      fontScale: 1,
+    });
+    try {
+      const { container } = render(
+        <Wrap>
+          <TheLogger {...base} unit="lb" loadBasis="total" twoImplements onSwitchBasis={() => {}} testID="d" />
+        </Wrap>,
+      );
+      expect(flattenedStyle(container.querySelector('[testid="stage-basis-hint-row"]')).minHeight).toBe(44);
+      expect(flattenedStyle(container.querySelector('[testid="d-exchange-slot"]')).height).toBe(213);
+      expect(container.querySelector('[testid="d-log"]')).not.toBeNull();
     } finally {
       spy.mockRestore();
     }

@@ -10,10 +10,13 @@
 //           figure row (armed field at 112 with a 4px red rule and its
 //           load-basis caption below; unarmed field beside it at 40/500
 //           muted with `×` between — tapping the small field swaps sizes
-//           by repaint), one helper line on per-hand stations under the
-//           slot ("You type one hand's weight. Two are carried." — d22,
-//           ending in a "Fix past sets" link when the setup has logged
-//           per-hand rows in history, the setup sheet's own rule — d25),
+//           by repaint), one helper line on per-hand stations (d22) and
+//           on total stations of a lift that takes two implements (run 16)
+//           under the slot ("You type one hand's weight. Two are
+//           carried." — ending in a "Fix past sets" link when the setup
+//           has logged per-hand rows in history, d25, and in the switch
+//           action "Count both hands instead" / "Count one hand instead"
+//           when the host can switch, run 16 — both in one 44px row),
 //           one square ruled stepper below adjusting the armed field, and
 //           the full-width ink Log set plate.
 //   REST  — full-bleed red band (`Rest` / `Skip`, 112 countdown clock as
@@ -108,6 +111,13 @@ export interface TheLoggerProps {
    *  relabel sheet on its LOAD BASIS section. */
   canFixPastSets?: boolean;
   onFixPastSets?: () => void;
+  /** run 16 — the station's lift takes two implements (a dumbbell lift that
+   *  is not a single-implement one). On a total station the helper line
+   *  then says so and offers the other count. Default false. */
+  twoImplements?: boolean;
+  /** run 16 — the helper line's action: switches the station's basis (the
+   *  host's own switch path). Absent, the helper line stays a sentence. */
+  onSwitchBasis?: (next: LoadBasis) => void;
   onLog: () => void;
   onChangeWeight: (weight: number | null) => void;
   onChangeReps: (reps: number | null) => void;
@@ -316,6 +326,55 @@ export const BASIS_HINT_TEXT = "You type one hand's weight. Two are carried.";
 /** The link at the helper line's end (d25) — the way in from the gym
  * floor to re-read the setup's past sets, where the problem is noticed. */
 export const BASIS_HINT_FIX_TEXT = 'Fix past sets';
+/** run 16 — the helper line on a total station whose lift takes two
+ *  implements (the catalog modality is dumbbell, not a single-implement
+ *  lift): the entry says which number it wants. */
+export const BASIS_HINT_TOTAL_TEXT = 'You type the weight both hands carry.';
+/** run 16 — the helper line's action, in the lifter's words: the other count. */
+export const BASIS_SWITCH_TO_TOTAL_TEXT = 'Count both hands instead';
+export const BASIS_SWITCH_TO_PER_HAND_TEXT = 'Count one hand instead';
+/** run 16 — the Floor's note after a switch, with its inline UNDO. */
+export const BASIS_NOTE_BOTH_HANDS_TEXT = 'Now counting both hands.';
+export const BASIS_NOTE_ONE_HAND_TEXT = 'Now counting one hand.';
+
+export interface BasisHintLine {
+  /** The sentence, in the lifter's words. */
+  text: string;
+  /** The action at the sentence's end: its words and the basis it
+   *  switches to. Null when the station offers no switch. */
+  action: { words: string; to: LoadBasis } | null;
+}
+
+/**
+ * run 16 — the helper line a station prints, and nothing on the stations
+ * that offer no switch: per hand always (its sentence, and the action
+ * when the host can switch); total only when the lift takes two
+ * implements. A locked basis (barbell) never passes `twoImplements`.
+ */
+export function loggerBasisHint(
+  loadBasis: LoadBasis,
+  twoImplements: boolean,
+  canSwitch: boolean,
+): BasisHintLine | null {
+  if (loadBasis === 'per-side') {
+    return {
+      text: BASIS_HINT_TEXT,
+      action: canSwitch ? { words: BASIS_SWITCH_TO_TOTAL_TEXT, to: 'total' } : null,
+    };
+  }
+  if (twoImplements) {
+    return {
+      text: BASIS_HINT_TOTAL_TEXT,
+      action: canSwitch ? { words: BASIS_SWITCH_TO_PER_HAND_TEXT, to: 'per-side' } : null,
+    };
+  }
+  return null;
+}
+
+/** run 16 — the Floor's note for a switch to `basis`. */
+export function basisSwitchNote(basis: LoadBasis): string {
+  return basis === 'per-side' ? BASIS_NOTE_ONE_HAND_TEXT : BASIS_NOTE_BOTH_HANDS_TEXT;
+}
 
 export function TheLogger({
   setNumber,
@@ -331,6 +390,8 @@ export function TheLogger({
   loadBasis = 'total',
   canFixPastSets = false,
   onFixPastSets,
+  twoImplements = false,
+  onSwitchBasis,
   onLog,
   onChangeWeight,
   onChangeReps,
@@ -425,6 +486,15 @@ export function TheLogger({
   // d25 — the helper line's way in shows only when the host says the
   // setup has logged per-hand rows and offers the handler.
   const showFixLink = loadBasis === 'per-side' && canFixPastSets && typeof onFixPastSets === 'function';
+  // run 16 — the helper line: its sentence and, when the host can switch,
+  // the action at its end (per hand always; total only on a lift that
+  // takes two implements). Nothing on the stations that offer no switch.
+  const hintLine = loggerBasisHint(loadBasis, twoImplements, typeof onSwitchBasis === 'function');
+  const switchAction = typeof onSwitchBasis === 'function' ? (hintLine?.action ?? null) : null;
+  const showSwitchLink = switchAction != null;
+  const showHint = hintLine != null;
+  // The links row: one 44px row whenever either link shows.
+  const showLinksRow = showSwitchLink || showFixLink;
 
   const handlePressWeight = () => {
     if (field === 'weight') openKeyboard('weight');
@@ -701,16 +771,63 @@ export function TheLogger({
         )}
       </View>
 
-      {/* THE HELPER LINE (d22) — per-hand stations only, in every state:
-          the entry says which number it wants. One line of meta under
-          the figure's caption; it never truncates. d25: with a way in
-          (the setup has logged per-hand rows) the line ends in a
-          "Fix past sets" link — the kit's link grammar (a text button
-          in sentence case, underlined, ink, the same type size), the
-          whole line its 44px target, as the register row's link is. */}
-      {loadBasis === 'per-side' ? (
+      {/* THE HELPER LINE (d22) — per-hand stations, and (run 16) total stations
+          of a lift that takes two implements, in every state: the entry says
+          which number it wants. One line of meta under the figure's caption;
+          it never truncates. d25: with a way in (the setup has logged
+          per-hand rows) the line ends in a "Fix past sets" link. run 16: when
+          the host can switch, the line ends in the action (Count both hands
+          instead / Count one hand instead); with both, the two sit in ONE
+          44px row, the action first. The kit's link grammar (a text button
+          in sentence case, underlined, ink, the same type size), the link
+          its 44px target, as the register row's link is. */}
+      {showHint && hintLine ? (
         <View style={styles.basisHintSlot} testID={`${tid}-basis-hint-slot`}>
-          {showFixLink ? (
+          {showSwitchLink && switchAction && hintLine ? (
+            <View style={styles.basisHintRow} testID="stage-basis-hint-row">
+              <Pressable
+                onPress={() => onSwitchBasis?.(switchAction.to)}
+                accessibilityRole="button"
+                accessibilityLabel={switchAction.words}
+                style={({ pressed }) => [
+                  styles.basisHintLinkBox,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="stage-basis-hint-switch"
+              >
+                <Text
+                  style={[styles.basisHint, { color: colors.textMuted }]}
+                  testID="stage-basis-hint"
+                >
+                  {hintLine.text}{' '}
+                  <Text
+                    style={[styles.basisHintLinkWord, { color: colors.text }]}
+                    testID="stage-basis-hint-switch-word"
+                  >
+                    {switchAction.words}
+                  </Text>
+                </Text>
+              </Pressable>
+              {showFixLink && onFixPastSets ? (
+                <Pressable
+                  onPress={onFixPastSets}
+                  accessibilityRole="link"
+                  style={({ pressed }) => [
+                    styles.basisHintLinkBox,
+                    pressed ? { opacity: PRESS_DIP } : null,
+                  ]}
+                  testID="stage-basis-hint-fix"
+                >
+                  <Text
+                    style={[styles.basisHint, styles.basisHintLinkWord, { color: colors.text }]}
+                    testID="stage-basis-hint-fix-word"
+                  >
+                    {BASIS_HINT_FIX_TEXT}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : showFixLink && onFixPastSets ? (
             <Pressable
               onPress={onFixPastSets}
               accessibilityRole="link"
@@ -738,7 +855,7 @@ export function TheLogger({
               style={[styles.basisHint, { color: colors.textMuted }]}
               testID="stage-basis-hint"
             >
-              {BASIS_HINT_TEXT}
+              {hintLine.text}
             </Text>
           )}
         </View>
@@ -833,9 +950,10 @@ const EXCHANGE_SLOT_HEIGHT = 235;
 const EXCHANGE_SLOT_HEIGHT_COMPACT = 213;
 /** The helper line's height on per-hand stations (one meta line, 19). */
 export const BASIS_HINT_HEIGHT = 19;
-/** The helper line's height when it ends in the "Fix past sets" link
- *  (d25): the kit's 44px link target around the same meta line, whether
- *  that line runs one line or wraps to two. */
+/** The helper line's height when it ends in a link (d25's "Fix past
+ *  sets", run 16's action): the kit's 44px link target around the same meta
+ *  line, whether that line runs one line or wraps to two; with both
+ *  links, the one row that holds them. */
 export const BASIS_HINT_FIX_LINK_HEIGHT = 44;
 /** The dock's fixed chrome around the slot: the 2px top rule, the
  * stepper's 8 + 56, the plate's 8 + 48, and the 20 bottom padding. */
@@ -844,16 +962,22 @@ export const DOCK_CHROME_HEIGHT_COMPACT = 2 + 8 + 48 + 8 + 48 + 20;
 
 /** The dock's whole height at a window height (what the measurement in
  * the d22 report prints): the slot plus the chrome, plus the helper
- * line on a per-hand station (44 instead of 19 with the d25 link).
- * Nothing in the dock scrolls, so the Log set plate sits at `height`
- * from the top whatever the screen. */
+ * line where it shows (per hand always; total on a lift that takes two
+ * implements, run 16), 44 instead of 19 with a link in it. Nothing in the
+ * dock scrolls, so the Log set plate sits at `height` from the top
+ * whatever the screen. */
 export function loggerDockHeight(
   windowHeight: number,
   loadBasis: LoadBasis,
-  fixLink = false,
+  linkRow = false,
+  twoImplements = false,
 ): { compact: boolean; dock: number } {
   const compact = windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
-  const hint = loadBasis !== 'per-side' ? 0 : fixLink ? BASIS_HINT_FIX_LINK_HEIGHT : BASIS_HINT_HEIGHT;
+  const hint = loggerBasisHint(loadBasis, twoImplements, false) == null
+    ? 0
+    : linkRow
+      ? BASIS_HINT_FIX_LINK_HEIGHT
+      : BASIS_HINT_HEIGHT;
   const dock =
     (compact ? EXCHANGE_SLOT_HEIGHT_COMPACT : EXCHANGE_SLOT_HEIGHT) +
     (compact ? DOCK_CHROME_HEIGHT_COMPACT : DOCK_CHROME_HEIGHT) +
@@ -998,6 +1122,15 @@ const styles = StyleSheet.create({
   },
   basisHintLinkWord: {
     textDecorationLine: 'underline',
+  },
+  // run 16 — the links row: the action first, then "Fix past sets", one
+  // 44px row (wrapping, never truncating).
+  basisHintRow: {
+    minHeight: BASIS_HINT_FIX_LINK_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: 8,
   },
   // ── THE REST BAND ───────────────────────────────────────────────────────
   restBand: {

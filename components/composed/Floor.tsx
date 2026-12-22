@@ -98,6 +98,7 @@ import {
   setupKey,
   totalLoadKg,
   currentStationIndex,
+  SINGLE_IMPLEMENT_DUMBBELL_SLUGS,
   type BoardRowItem,
   type LoadBasis,
   type PlanResult,
@@ -113,7 +114,7 @@ import {
   PRESS_DIP,
   paperToothStyle
 } from '../../constants';
-import { TheLogger, type RestLine } from './TheLogger';
+import { TheLogger, basisSwitchNote, type RestLine } from './TheLogger';
 import { TheCardioDock } from './TheCardioDock';
 import {
   CARDIO_STATIONS,
@@ -191,6 +192,17 @@ type FloorContinuityNote =
       kind: 'offline';
       stationLocalId: string;
       message: string;
+    }
+  | {
+      /** run 16 — the dock's link switched the station's basis. UNDO goes
+       *  back to `previousBasis`; when the switch started a new station
+       *  block, UNDO removes that block (while it has no sets) and
+       *  returns to `previousStationLocalId`. */
+      kind: 'basis';
+      stationLocalId: string;
+      message: string;
+      previousBasis: LoadBasis;
+      previousStationLocalId: string | null;
     };
 
 /** Split a session board row into its movement name and optional setup sublabel. */
@@ -876,6 +888,7 @@ export function Floor() {
     setStationIndex(index + 1);
   };
 
+
   const movementLoggedSetsCount = useMemo(() => {
     if (!exercise) return 0;
     const target = exercise.exerciseName.trim().toLowerCase();
@@ -1009,6 +1022,62 @@ export function Floor() {
     });
   };
 
+  // run 16 — the dock's link: the other count, through the sheet switch's
+  // own code paths. No set logged: the station changes in place and the
+  // typed number converts on the spot (28 per hand becomes 56 total).
+  // Sets logged: a new station block starts and the old one keeps its
+  // sets and its basis. Either way the Floor prints its note with UNDO.
+  const handleSwitchBasisFromDock = (nextBasis: LoadBasis) => {
+    if (!exercise || exercise.loadBasis === nextBasis) return;
+    const previousBasis = exercise.loadBasis;
+    if (exercise.sets.length === 0) {
+      handleChangeLoadBasis(nextBasis);
+      setContinuityNote({
+        kind: 'basis',
+        stationLocalId: exercise.localId,
+        message: basisSwitchNote(nextBasis),
+        previousBasis,
+        previousStationLocalId: null,
+      });
+    } else {
+      const previousStationLocalId = exercise.localId;
+      handleSelectSetup({ setupLabel: exercise.setupLabel, loadBasis: nextBasis });
+      const nextBlock = useWorkoutStore.getState().draft?.exercises[index + 1];
+      if (!nextBlock) return;
+      setContinuityNote({
+        kind: 'basis',
+        stationLocalId: nextBlock.localId,
+        message: basisSwitchNote(nextBasis),
+        previousBasis,
+        previousStationLocalId,
+      });
+    }
+    setUndoError(null);
+    setUndoBusy(false);
+  };
+
+  // run 16 — UNDO: in place, the same switch back (the figure converts
+  // back with it: 56 total becomes 28 per hand); after a block, the
+  // empty new block leaves and the old one returns, exactly as it was.
+  const canUndoBasisSwitch =
+    activeContinuityNote?.kind === 'basis' &&
+    (activeContinuityNote.previousStationLocalId == null || (exercise?.sets.length ?? 0) === 0);
+  const handleUndoBasisSwitch = () => {
+    if (!activeContinuityNote || activeContinuityNote.kind !== 'basis' || !exercise) return;
+    const { previousBasis, previousStationLocalId } = activeContinuityNote;
+    if (previousStationLocalId == null) {
+      handleChangeLoadBasis(previousBasis);
+    } else {
+      const previousIndex = useWorkoutStore
+        .getState()
+        .draft?.exercises.findIndex((item) => item.localId === previousStationLocalId);
+      removeExerciseFromDraft(exercise.localId);
+      if (previousIndex != null && previousIndex >= 0) setStationIndex(previousIndex);
+    }
+    setContinuityNote(null);
+    setUndoError(null);
+  };
+
   // LOAD BASIS FROM THE FLOOR (d22): the shared relabel sheet's write
   // landed — the in-flight holders follow it exactly as a relabel's do
   // (draft blocks and queued saves take the new reading), the armed
@@ -1134,6 +1203,15 @@ export function Floor() {
   const isBodyweight =
     plateEntry?.modality === 'floor' &&
     (exercise?.sets.every((s) => (s.weight ?? 0) <= 0) ?? true);
+
+  // run 16 — the lift takes two implements: the catalog modality is
+  // dumbbell and the lift is not a single-implement one. On a total
+  // station the dock then says what is typed and offers the other
+  // count; barbells, machines, cables and single-implement lifts never.
+  const twoImplements =
+    plateEntry?.modality === 'dumbbell' &&
+    exercise?.exerciseSlug != null &&
+    !SINGLE_IMPLEMENT_DUMBBELL_SLUGS.includes(exercise.exerciseSlug);
 
   const targetRangeText = useMemo(() => {
     if (plan) {
@@ -1839,6 +1917,48 @@ export function Floor() {
                   UNDO after SAME SETUP / NAME OLD LIFTS, or the offline honest
                   line (Run D). Renders nothing on the idle Floor. */}
               {activeContinuityNote ? (() => {
+                if (activeContinuityNote.kind === 'basis') {
+                  // run 16 — the dock's switch, in one sentence, with its UNDO.
+                  return (
+                    <View
+                      style={styles.continuityNoteWrap}
+                      testID="stage-setup-continuity-note"
+                    >
+                      <View style={styles.continuityNoteRow}>
+                        <Text
+                          style={[
+                            styles.continuityNoteText,
+                            { color: colors.textSecondary },
+                          ]}
+                          testID="stage-setup-continuity-note-text"
+                        >
+                          {activeContinuityNote.message}
+                        </Text>
+                        {canUndoBasisSwitch ? (
+                          <Pressable
+                            onPress={handleUndoBasisSwitch}
+                            accessibilityRole="button"
+                            accessibilityLabel="Undo basis change"
+                            style={({ pressed }) => [
+                              styles.continuityUndoButton,
+                              pressed ? { opacity: PRESS_DIP } : null,
+                            ]}
+                            testID="stage-setup-continuity-undo"
+                          >
+                            <Text
+                              style={[
+                                styles.continuityUndoWord,
+                                { color: colors.text },
+                              ]}
+                            >
+                              Undo
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                }
                 if (activeContinuityNote.kind !== 'relabeled') {
                   return (
                     <View
@@ -2245,6 +2365,8 @@ export function Floor() {
             unit={unit}
             canFixPastSets={canFixPastSets}
             onFixPastSets={openFixPastSets}
+            twoImplements={twoImplements}
+            onSwitchBasis={handleSwitchBasisFromDock}
             onLog={handleLog}
             onChangeWeight={(weight) => setArmed({ ...armed, weight })}
             onChangeReps={(reps) => setArmed({ ...armed, reps })}
@@ -2538,6 +2660,7 @@ export function Floor() {
             modality={plateEntry?.modality}
             currentSetupLabel={exercise.setupLabel}
             currentLoadBasis={exercise.loadBasis}
+            armedWeight={armed.weight}
             note={exercise.note}
             setups={movementSetups}
             unit={unit}

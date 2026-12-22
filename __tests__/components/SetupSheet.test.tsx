@@ -284,13 +284,15 @@ describe('SetupSheet', () => {
 
   // ── d23: total is the default for every lift; per hand is chosen here.
   // The segment's option reads "Per hand" (the stored value stays
-  // 'per-side') and one meta line under the segment says what each basis
-  // means, whenever the segment shows.
+  // 'per-side'). run 16: the section is HOW YOU COUNT IT and each cell
+  // carries the result in the lifter's own figures under its label; the
+  // static sentence is gone.
 
-  const HINT_SENTENCE =
-    'Total: the weight you carry. Per hand: one of two equal weights, doubled on read.';
-
-  function renderBasisSheet(modality: string, currentLoadBasis: 'total' | 'per-side') {
+  function renderBasisSheet(
+    modality: string,
+    currentLoadBasis: 'total' | 'per-side',
+    extra: { armedWeight?: number | null; setups?: ReturnType<typeof deriveSetupList>; unit?: 'lb' | 'kg' } = {},
+  ) {
     return render(
       <Wrap>
         <SetupSheet
@@ -300,9 +302,10 @@ describe('SetupSheet', () => {
           modality={modality}
           currentSetupLabel={null}
           currentLoadBasis={currentLoadBasis}
+          armedWeight={extra.armedWeight ?? null}
           note={null}
-          setups={[]}
-          unit="lb"
+          setups={extra.setups ?? []}
+          unit={extra.unit ?? 'lb'}
           nowMs={NOW_MS}
           onSelectSetup={() => {}}
           onChangeLoadBasis={() => {}}
@@ -318,28 +321,72 @@ describe('SetupSheet', () => {
     return key ? ((el as unknown as Record<string, Record<string, unknown>>)[key] ?? {}) : {};
   }
 
-  it('d23 — the LOAD BASIS option reads "Per hand" and one meta line under the segment says what each basis means, whenever the segment shows', () => {
+  it('run 16 — the section reads HOW YOU COUNT IT, the cells keep Total and Per hand, and the static sentence is gone', () => {
     const editable = renderBasisSheet('dumbbell', 'total');
-    expect(editable.container.querySelector('[testid="sheet-basis-total"]')?.textContent).toBe('Total');
-    expect(editable.container.querySelector('[testid="sheet-basis-per-side"]')?.textContent).toBe('Per hand');
+    expect(editable.container.querySelector('[testid="sheet-basis-eyebrow"]')?.textContent).toBe('HOW YOU COUNT IT');
+    expect(editable.container.textContent).not.toContain('LOAD BASIS');
+    expect(editable.container.querySelector('[testid="sheet-basis-total-label"]')?.textContent).toBe('Total');
+    expect(editable.container.querySelector('[testid="sheet-basis-per-side-label"]')?.textContent).toBe('Per hand');
+    expect(editable.container.querySelector('[testid="stage-setup-sheet-basis-hint"]')).toBeNull();
+    expect(editable.container.textContent).not.toContain('Total: the weight you carry');
 
-    const hint = editable.container.querySelector('[testid="stage-setup-sheet-basis-hint"]')!;
-    expect(hint.textContent).toBe(HINT_SENTENCE);
-    // The kit's meta style in muted ink, allowed to wrap (no numberOfLines clamp).
-    const hintStyle = flattenedStyle(hint);
-    expect(hintStyle.fontSize).toBe(theme.typography.mobileMeta.fontSize);
-    expect(hintStyle.lineHeight).toBe(theme.typography.mobileMeta.lineHeight);
-    expect(hintStyle.letterSpacing).toBe(theme.typography.mobileMeta.letterSpacing);
-    expect(hintStyle.color).toBe(theme.colors.light.textMuted);
-    expect(reactProps(hint).numberOfLines).toBeUndefined();
-
-    // On a barbell the segment shows locked, so the hint shows too, beside the lock note.
+    // On a barbell the segment shows locked beside its note, word for word.
     const locked = renderBasisSheet('barbell', 'total');
-    expect(locked.container.querySelector('[testid="stage-setup-sheet-basis-hint"]')?.textContent).toBe(HINT_SENTENCE);
+    expect(locked.container.querySelector('[testid="sheet-basis-eyebrow"]')?.textContent).toBe('HOW YOU COUNT IT');
     expect(locked.container.textContent).toContain('Barbell exercises always log total weight.');
   });
 
-  it('d23 — at 375×667 the hint adds one meta line inside the sheet\'s scroller (446): the segment, the hint and the station note all scroll together', () => {
+  it('run 16 — the cells carry their figure lines: from the typed figure without history, from the setup\'s latest figure with history, omitted with neither; through the formatter in the lifter\'s unit', () => {
+    // Neither history nor a typed figure: nothing is said, never a zero.
+    const bare = renderBasisSheet('dumbbell', 'total');
+    expect(bare.container.querySelector('[testid="sheet-basis-total-figure"]')).toBeNull();
+    expect(bare.container.querySelector('[testid="sheet-basis-per-side-figure"]')).toBeNull();
+    expect(bare.container.textContent).not.toContain('0 lb');
+    bare.unmount();
+
+    // From the typed figure: 28 per hand reads as 56 total.
+    const typed = renderBasisSheet('dumbbell', 'per-side', { armedWeight: 28 });
+    expect(typed.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 56 lb');
+    expect(typed.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('28 lb in each, 56 lb total');
+    // The figure line is the sheet's sub-line type (mobileMeta), under the label inside the cell.
+    const figureStyle = flattenedStyle(typed.container.querySelector('[testid="sheet-basis-total-figure"]'));
+    expect(figureStyle.fontSize).toBe(theme.typography.mobileMeta.fontSize);
+    expect(figureStyle.lineHeight).toBe(theme.typography.mobileMeta.lineHeight);
+    expect(typed.container.querySelector('[testid="sheet-basis-total"]')!.contains(
+      typed.container.querySelector('[testid="sheet-basis-total-figure"]'),
+    )).toBe(true);
+    typed.unmount();
+
+    // From the typed figure in kg: 25 kg total.
+    const kg = renderBasisSheet('dumbbell', 'total', { armedWeight: 25, unit: 'kg' });
+    expect(kg.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 25 kg');
+    expect(kg.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('12.5 kg in each, 25 kg total');
+    kg.unmount();
+
+    // From history: the setup's latest figure wins over the typed one.
+    const setups = deriveSetupList(
+      [
+        {
+          startedAt: TWO_DAYS_AGO,
+          exercises: [
+            {
+              exerciseName: 'Bulgarian Split Squat',
+              setupLabel: null,
+              loadBasis: 'per-side',
+              rating: 'right',
+              sets: [{ weight: fromDisplayWeight(30, 'lb'), reps: 10 }],
+            },
+          ],
+        },
+      ],
+      'Bulgarian Split Squat',
+    );
+    const withHistory = renderBasisSheet('dumbbell', 'per-side', { armedWeight: 28, setups });
+    expect(withHistory.container.querySelector('[testid="sheet-basis-total-figure"]')?.textContent).toBe('you carry 60 lb');
+    expect(withHistory.container.querySelector('[testid="sheet-basis-per-side-figure"]')?.textContent).toBe('30 lb in each, 60 lb total');
+  });
+
+  it('run 16 — at 375×667 the eyebrow, the segment with its figure lines and the station note all scroll together inside the 446 scroller', () => {
     const dims = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({
       width: 375,
       height: 667,
@@ -347,29 +394,26 @@ describe('SetupSheet', () => {
       fontScale: 1,
     });
     try {
-      const { container } = renderBasisSheet('dumbbell', 'total');
+      const { container } = renderBasisSheet('dumbbell', 'per-side', { armedWeight: 28 });
       const scroll = container.querySelector('[testid="sheet-scroll"]')!;
       const scrollStyle = flattenedStyle(scroll);
       // floor(667 × 0.85) − 120 = 446: the sheet's own scroll carries the body.
       expect(scrollStyle.maxHeight).toBe(446);
+      expect(Number(scrollStyle.maxHeight)).toBeLessThanOrEqual(490);
 
-      // The hint is inside the scroller, after the segment track and before the
-      // station note — the last option — so nothing is pushed out of reach.
-      const order = ['sheet-basis-switch', 'stage-setup-sheet-basis-hint', 'sheet-note-input'].map((tid) => {
+      // In document order inside the scroller: the eyebrow, the segment
+      // (its figure lines inside it), then the station note.
+      const order = ['sheet-basis-eyebrow', 'sheet-basis-switch', 'sheet-basis-per-side-figure', 'sheet-note-input'].map((tid) => {
         const el = container.querySelector(`[testid="${tid}"]`)!;
+        expect(el).not.toBeNull();
         expect(scroll.contains(el)).toBe(true);
         return Array.from(scroll.querySelectorAll('*')).indexOf(el);
       });
       expect(order[0]).toBeLessThan(order[1]);
       expect(order[1]).toBeLessThan(order[2]);
-
-      // What the line costs at 375: one mobileMeta line is 19px; the 81-glyph
-      // sentence (≈624px at ≈7.7px/glyph) wraps to two lines in the 335px
-      // content width, so the hint adds 2 × 19 + the section's 8px gap = 46px
-      // of scroll content — carried by the 446 scroller, never by the plate.
-      const hintStyle = flattenedStyle(container.querySelector('[testid="stage-setup-sheet-basis-hint"]'));
-      expect(Number(hintStyle.lineHeight)).toBe(19);
-      expect(HINT_SENTENCE.length).toBeGreaterThan(60);
+      expect(order[2]).toBeLessThan(order[3]);
+      // The segment track's floor stays the kit's 48; the figure line sits inside the cell.
+      expect(flattenedStyle(container.querySelector('[testid="sheet-basis-switch"]')).minHeight).toBe(48);
     } finally {
       dims.mockRestore();
     }
@@ -1896,5 +1940,143 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     expect(sessionSaveQueue.getAll()[0].dto.exercises[0].sets[0].weight).toBeCloseTo(fromDisplayWeight(60, 'lb'), 4);
     // The Floor now says the total out loud on the station — which reads total.
     expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
+  });
+  // ── run 16: the dock's link — the other count, one tap, with UNDO ──
+
+  describe('run 16 — the dock\'s link on the Floor', () => {
+    const floorQueryClient = (hist: SessionWithDetails[]) => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+      qc.setQueryData(queryKeys.profile.current(), makeProfile('lb'));
+      qc.setQueryData(queryKeys.workouts.history(), hist);
+      return qc;
+    };
+    const weightShown = (container: HTMLElement) =>
+      container.querySelector('[testid="armed-set-weight-tap"] text')?.textContent ?? null;
+
+    it('a per-hand station: the line ends in "Count both hands instead" and the link converts the typed figure (28 per hand becomes 56 total), then the note with UNDO', async () => {
+      vi.spyOn(WorkoutService, 'countSetupRows').mockResolvedValue(ok({ total: 4, liftsWithSets: 4 }));
+      const historyWrite = vi.spyOn(WorkoutService, 'changeSetupLoadBasisTracked');
+      seedFloorDraft([bssDraft()]);
+      const { container } = renderFloor(floorQueryClient(bssHistory('per-side', 28)));
+
+      // The row carries both links, the action first.
+      const link = container.querySelector('[testid="stage-basis-hint-switch"]')!;
+      expect(link).not.toBeNull();
+      expect(link.getAttribute('accessibilityrole')).toBe('button');
+      expect(link.getAttribute('accessibilitylabel')).toBe('Count both hands instead');
+      expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
+        "You type one hand's weight. Two are carried. Count both hands instead",
+      );
+      const fix = container.querySelector('[testid="stage-basis-hint-fix"]')!;
+      expect(fix).not.toBeNull();
+      expect(link.compareDocumentPosition(fix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // 28 per hand, said with its total.
+      expect(weightShown(container)).toBe('28');
+      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
+      expect(container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
+
+      fireEvent.click(link);
+
+      // The station now reads total and the typed number converted on the spot.
+      await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('total'));
+      expect(weightShown(container)).toBe('56');
+      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
+      // No history was written from the station: the setup's rows are untouched.
+      expect(historyWrite).not.toHaveBeenCalled();
+      // The Floor's note, with its UNDO.
+      expect(container.querySelector('[testid="stage-setup-continuity-note-text"]')?.textContent).toBe('Now counting both hands.');
+      expect(container.querySelector('[testid="stage-setup-continuity-undo"]')).not.toBeNull();
+      // On a total station of a two-implement lift the line turns around.
+      expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent).toBe(
+        'You type the weight both hands carry. Count one hand instead',
+      );
+    });
+
+    it('a total station of a two-dumbbell lift prints "You type the weight both hands carry." and "Count one hand instead"; a machine, a cable, a barbell and a single-implement lift print neither', () => {
+      const cases: Array<{ slug: string; name: string; basis: 'total' | 'per-side'; line: string | null }> = [
+        { slug: 'bulgarian-split-squat', name: 'Bulgarian Split Squat', basis: 'total', line: 'You type the weight both hands carry. Count one hand instead' },
+        { slug: 'lat-pulldown', name: 'Lat Pulldown', basis: 'total', line: null },
+        { slug: 'incline-barbell-press', name: 'Incline Barbell Press', basis: 'total', line: null },
+        { slug: 'dumbbell-goblet-squat', name: 'Dumbbell Goblet Squat', basis: 'total', line: null },
+      ];
+      for (const c of cases) {
+        seedFloorDraft([
+          {
+            ...makeLatPulldownDraft(),
+            exerciseSlug: c.slug,
+            exerciseName: c.name,
+            loadBasis: c.basis,
+            setupTouched: true,
+          },
+        ]);
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
+        qc.setQueryData(queryKeys.profile.current(), makeProfile('lb'));
+        qc.setQueryData(queryKeys.workouts.history(), []);
+        const { container, unmount } = renderFloor(qc);
+        expect(container.querySelector('[testid="stage-basis-hint"]')?.textContent ?? null).toBe(c.line);
+        expect(container.querySelector('[testid="stage-basis-hint-switch"]')?.getAttribute('accessibilitylabel') ?? null).toBe(
+          c.line ? 'Count one hand instead' : null,
+        );
+        unmount();
+      }
+    });
+
+    it('with sets logged, the link starts a new station block: the old one keeps its basis and sets, the new one reads the other count', async () => {
+      const logged: DraftExercise = {
+        ...bssDraft(),
+        sets: [{ localId: 'set-1', position: 1, reps: 10, weight: fromDisplayWeight(28, 'lb'), note: null }],
+      };
+      seedFloorDraft([logged]);
+      const { container } = renderFloor(floorQueryClient(bssHistory('per-side', 28)));
+
+      fireEvent.click(container.querySelector('[testid="stage-basis-hint-switch"]')!);
+
+      await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises).toHaveLength(2));
+      const [oldBlock, newBlock] = useWorkoutStore.getState().draft!.exercises;
+      expect(oldBlock.localId).toBe(logged.localId);
+      expect(oldBlock.loadBasis).toBe('per-side');
+      expect(oldBlock.sets).toHaveLength(1);
+      expect(oldBlock.sets[0].weight).toBeCloseTo(fromDisplayWeight(28, 'lb'), 4);
+      expect(newBlock.loadBasis).toBe('total');
+      expect(newBlock.sets).toHaveLength(0);
+      expect(newBlock.setupLabel).toBe(logged.setupLabel);
+      // The Floor stands on the new block, reading total, with the note.
+      expect(container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb total');
+      expect(container.querySelector('[testid="stage-setup-continuity-note-text"]')?.textContent).toBe('Now counting both hands.');
+    });
+
+    it('UNDO restores the basis and the figure: in place (56 total back to 28 per hand), and after a block (the empty block leaves, the old one returns with its sets)', async () => {
+      // In place.
+      seedFloorDraft([bssDraft()]);
+      const inPlace = renderFloor(floorQueryClient(bssHistory('per-side', 28)));
+      fireEvent.click(inPlace.container.querySelector('[testid="stage-basis-hint-switch"]')!);
+      await waitFor(() => expect(weightShown(inPlace.container)).toBe('56'));
+      fireEvent.click(inPlace.container.querySelector('[testid="stage-setup-continuity-undo"]')!);
+      await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises[0].loadBasis).toBe('per-side'));
+      expect(weightShown(inPlace.container)).toBe('28');
+      expect(inPlace.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
+      expect(useWorkoutStore.getState().draft?.exercises).toHaveLength(1);
+      expect(inPlace.container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
+      inPlace.unmount();
+
+      // After a block.
+      const logged: DraftExercise = {
+        ...bssDraft(),
+        sets: [{ localId: 'set-2', position: 1, reps: 10, weight: fromDisplayWeight(28, 'lb'), note: null }],
+      };
+      seedFloorDraft([logged]);
+      const viaBlock = renderFloor(floorQueryClient(bssHistory('per-side', 28)));
+      fireEvent.click(viaBlock.container.querySelector('[testid="stage-basis-hint-switch"]')!);
+      await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises).toHaveLength(2));
+      fireEvent.click(viaBlock.container.querySelector('[testid="stage-setup-continuity-undo"]')!);
+      await waitFor(() => expect(useWorkoutStore.getState().draft?.exercises).toHaveLength(1));
+      const [restored] = useWorkoutStore.getState().draft!.exercises;
+      expect(restored.localId).toBe(logged.localId);
+      expect(restored.loadBasis).toBe('per-side');
+      expect(restored.sets).toHaveLength(1);
+      expect(weightShown(viaBlock.container)).toBe('28');
+      expect(viaBlock.container.querySelector('[testid="armed-set-basis-caption"]')?.textContent).toBe('lb per hand, 56 lb total');
+      expect(viaBlock.container.querySelector('[testid="stage-setup-continuity-note"]')).toBeNull();
+    });
   });
 });

@@ -8,9 +8,10 @@
 // under THE TIMETABLE:
 // current setup wears a 2px brand outline on all four sides (no side
 // stripe), option rows print plain-word meta lines, load basis uses the
-// square ruled segment treatment with one meta line under it saying what
-// each basis means (d23: total is the default for every lift; per hand is
-// chosen here, per setup), and inputs use the rule fields.
+// square ruled segment treatment whose cells carry the result in the
+// lifter's own figures under their labels (d23: total is the default for
+// every lift; per hand is chosen here, per setup; run 16: the section is
+// HOW YOU COUNT IT), and inputs use the rule fields.
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -32,15 +33,18 @@ import {
   COPY_MULTIPLY,
   MAX_SETUP_LABEL_LENGTH,
   WorkoutService,
+  fromTotalLoadKg,
   isLoadBasisLocked,
   normalizeSetupLabel,
   setupKey,
+  totalLoadKg,
   type EffortRating,
   type LoadBasis,
   type SetupSummary,
 } from '../../services';
 import { useAuthStore, useIsOnline } from '../../stores';
 import {
+  fromDisplayWeight,
   joinFacts,
   logger,
   roundDisplayWeight,
@@ -222,6 +226,34 @@ export function formatFirstSetupFloorNote(outcome: FirstSetupRelabelOutcome): {
   };
 }
 
+export interface BasisFigureLines {
+  /** Under `Total`: `you carry 56 lb`. */
+  total: string;
+  /** Under `Per hand`: `28 lb in each, 56 lb total`. */
+  perHand: string;
+}
+
+/**
+ * run 16 — the section's two figure lines, in the lifter's own figures and
+ * unit: a figure read in `basis` (kg, stored), said as the total and as
+ * one of two equal weights, both through the app's formatter. Null when
+ * there is no figure to say (no history, nothing typed).
+ */
+export function setupBasisFigureLines(args: {
+  figureKg: number | null;
+  basis: LoadBasis;
+  unit: WeightUnit;
+}): BasisFigureLines | null {
+  if (args.figureKg == null || !Number.isFinite(args.figureKg) || args.figureKg <= 0) return null;
+  const totalKg = totalLoadKg(args.figureKg, args.basis);
+  const total = roundDisplayWeight(toDisplayWeight(totalKg, args.unit));
+  const perHand = roundDisplayWeight(toDisplayWeight(fromTotalLoadKg(totalKg, 'per-side'), args.unit));
+  return {
+    total: `you carry ${total} ${args.unit}`,
+    perHand: `${perHand} ${args.unit} in each, ${total} ${args.unit} total`,
+  };
+}
+
 export interface SetupSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -232,6 +264,10 @@ export interface SetupSheetProps {
   currentSetupLabel: string | null;
   /** Current station's load basis. */
   currentLoadBasis: LoadBasis;
+  /** run 16 — the station's typed figure, in the display unit, read in
+   *  `currentLoadBasis`. The section's figure lines fall back to it
+   *  when the setup has no history. */
+  armedWeight?: number | null;
   /** Current station's free note (editable). */
   note: string | null;
   /** Movement's setups from deriveSetupList. */
@@ -301,6 +337,7 @@ export function SetupSheet({
   modality = '',
   currentSetupLabel,
   currentLoadBasis,
+  armedWeight = null,
   note,
   setups,
   unit,
@@ -335,6 +372,21 @@ export function SetupSheet({
   );
   const showFixPastSets =
     currentLoadBasis === 'per-side' && (currentSetupSummary?.instanceCount ?? 0) > 0;
+  // run 16 — the figure lines: this setup's latest top-set figure, else
+  // the station's typed figure (read in the station's basis), else none.
+  const basisFigureLines = setupBasisFigureLines({
+    figureKg:
+      currentSetupSummary?.lastWeightKg != null && currentSetupSummary.lastWeightKg > 0
+        ? currentSetupSummary.lastWeightKg
+        : armedWeight != null
+          ? fromDisplayWeight(armedWeight, unit)
+          : null,
+    basis:
+      currentSetupSummary?.lastWeightKg != null && currentSetupSummary.lastWeightKg > 0
+        ? currentSetupSummary.basis
+        : currentLoadBasis,
+    unit,
+  });
   const [newLabel, setNewLabel] = useState('');
   const [step, setStep] = useState<'list' | 'earlier_lifts'>('list');
   const [pendingSetup, setPendingSetup] = useState<{
@@ -839,9 +891,16 @@ export function SetupSheet({
               </MobilePrimaryButton>
             </View>
 
-            {/* Load basis switch (D7 — restyled segment control; locked on barbell) */}
+            {/* How you count it (D7 — restyled segment control; locked on
+                barbell). run 16: each cell says the result in the lifter's
+                own figures under its label; the static sentence is gone. */}
             <View style={styles.section}>
-              <Text style={[styles.eyebrow, { color: colors.textMuted }]}>LOAD BASIS</Text>
+              <Text
+                style={[styles.eyebrow, { color: colors.textMuted }]}
+                testID={`${tid}-basis-eyebrow`}
+              >
+                HOW YOU COUNT IT
+              </Text>
               <View
                 accessibilityRole="radiogroup"
                 accessibilityLabel="Load basis"
@@ -893,21 +952,27 @@ export function SetupSheet({
                           { color: selected ? colors.textOnBrand : colors.text },
                         ]}
                         numberOfLines={1}
+                        testID={`${tid}-basis-${opt.value}-label`}
                       >
                         {opt.label}
                       </Text>
+                      {basisFigureLines ? (
+                        <Text
+                          style={[
+                            styles.basisCellFigure,
+                            {
+                              color: selected ? colors.textOnBrand : colors.textSecondary,
+                            },
+                          ]}
+                          testID={`${tid}-basis-${opt.value}-figure`}
+                        >
+                          {opt.value === 'total' ? basisFigureLines.total : basisFigureLines.perHand}
+                        </Text>
+                      ) : null}
                     </Pressable>
                   );
                 })}
               </View>
-              {/* d23 — one meta line under the segment, whenever the segment
-                  shows: what each basis means in the lifter's own words. */}
-              <Text
-                style={[styles.basisHint, { color: colors.textMuted }]}
-                testID="stage-setup-sheet-basis-hint"
-              >
-                Total: the weight you carry. Per hand: one of two equal weights, doubled on read.
-              </Text>
               {basisLocked ? (
                 <Text style={[styles.basisLockNote, { color: colors.textMuted }]}>
                   Barbell exercises always log total weight.
@@ -1021,19 +1086,22 @@ const styles = StyleSheet.create({
   actionGap: {
     height: 4,
   },
+  // run 16 — the track's floor is the kit's 48; a cell's figure line may
+  // wrap to two lines on the narrow phone, and the track grows to hold it.
   basisTrack: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    height: 48,
+    minHeight: 48,
     borderWidth: 1,
     borderRadius: theme.shapes.control,
   },
   basisCell: {
     flex: 1,
-    height: '100%',
+    minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: theme.shapes.control,
   },
   basisDisabled: {
@@ -1043,12 +1111,12 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileLedger,
     fontWeight: '600',
   },
+  // run 16 — the figure line under a cell's label: the sheet's sub-line type.
+  basisCellFigure: {
+    ...theme.typography.mobileMeta,
+  },
   basisLockNote: {
     ...theme.typography.mobileLedger,
-  },
-  // d23 — the segment's meta line: one wrapping mobileMeta line, muted ink.
-  basisHint: {
-    ...theme.typography.mobileMeta,
   },
   transitionBody: {
     gap: 16,

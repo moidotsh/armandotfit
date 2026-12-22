@@ -1126,7 +1126,8 @@ describe('d22 — SetupRelabelSheet: the LOAD BASIS section explains itself and 
   it('shows the explain line, the fact line with real figures, and both options with their two consequence lines; total leads', async () => {
     const { container } = await renderBasisSheet();
     const section = container.querySelector('[testid="relabel-basis-section"]')!;
-    expect(section.querySelector('text')?.textContent).toBe('LOAD BASIS');
+    // run 16 — the section takes the same title as the setup sheet's.
+    expect(section.querySelector('text')?.textContent).toBe('HOW YOU COUNT IT');
     expect(container.querySelector('[testid="relabel-basis-explain"]')?.textContent).toBe(
       'These sets were entered per hand: the number you typed was read as one of two equal weights and doubled.',
     );
