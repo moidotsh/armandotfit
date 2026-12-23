@@ -67,7 +67,9 @@ interface SplitPreferenceState {
   edition: 'upper' | 'lower';
   /** THE LIVE PROGRAM — the default is the primary authored edition. */
   liveProgram: LiveProgram;
-  setPreference: (pref: { splitType?: PreferredSplit; sessionMode?: SessionMode; edition?: 'upper' | 'lower' }) => void;
+  /** Whose session a swap on a shared station reaches (Q18): just mine, or both of us. */
+  swapScope: 'me' | 'both';
+  setPreference: (pref: { splitType?: PreferredSplit; sessionMode?: SessionMode; edition?: 'upper' | 'lower'; swapScope?: 'me' | 'both' }) => void;
   /** MAKE LIVE — adopt any program. Adopting an edition also becomes
    * the remembered edition default (one source of truth per kind). */
   setLiveProgram: (program: LiveProgram) => void;
@@ -93,6 +95,7 @@ export const useSplitPreferenceStore = create<SplitPreferenceState>()(
       sessionMode: 'am',
       edition: 'upper',
       liveProgram: { kind: 'edition', split: 'twoADay' },
+      swapScope: 'me',
       setPreference: (pref) =>
         set((state) => ({
           ...state,

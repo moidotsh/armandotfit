@@ -37,6 +37,7 @@ import {
   useProgramOverrideStore,
   useRestStore,
   useWorkoutStore,
+  useSplitPreferenceStore,
   type DraftExercise,
 } from '../../stores';
 import type {
@@ -852,10 +853,12 @@ describe('Floor - train together (Q13): the swap carries to her session', () => 
     const { container, unmount } = renderFloor(makeQueryClient('lb'));
     await waitSwitch(container);
 
-    // Station 1: Tina holds Lat Pulldown here too - the swap is hers to see.
+    // Station 1: Tina holds Lat Pulldown here too - the swap is hers to
+    // see once Q18's question is answered "Both of us" (default: Just me).
     fireEvent.click(container.querySelector('[aria-label="Change Lat Pulldown"]')!);
     const search = document.querySelector('[testid="live-swap-picker-search"]');
     expect(search).not.toBeNull();
+    fireEvent.click(document.querySelector('[testid="swap-scope-both"]')!);
     await act(async () => {
       (reactProps(search!).onChangeText as (t: string) => void)('flat barbell bench press');
     });
@@ -883,12 +886,92 @@ describe('Floor - train together (Q13): the swap carries to her session', () => 
     const again = renderFloor(makeQueryClient('lb'));
     await waitFor(() => expect(again.container.querySelector('[testid="logger-who"]')).toBeNull());
     fireEvent.click(again.container.querySelector('[aria-label="Change Flat Barbell Bench Press"]')!);
+    expect(document.querySelector('[testid="live-swap-picker-scope"]')).toBeNull();
     const search2 = document.querySelector('[testid="live-swap-picker-search"]');
     await act(async () => {
       (reactProps(search2!).onChangeText as (t: string) => void)('lat pulldown');
     });
     pick('Lat Pulldown');
     expect(swapSpy).not.toHaveBeenCalled();
+  });
+});
+
+// Q18 (owner, 2026-12-23): a swap on a shared attached station asks
+// "Just me, or both of us?" - remembered, and gating the partner write.
+describe('Floor - train together (Q18): swap scope', () => {
+  function reactProps(el: Element): Record<string, unknown> {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+    return key ? (el[key as unknown as keyof typeof el] as unknown as Record<string, unknown>) : {};
+  }
+  function pick(name: string) {
+    fireEvent.click(document.querySelector(`[aria-label="Swap to ${name}"]`)!);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null });
+    useSplitPreferenceStore.setState({ swapScope: 'me' });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+    useSplitPreferenceStore.setState({ swapScope: 'me' });
+  });
+
+  it('"Just me": no partner write, my plan publishes; the choice is remembered', async () => {
+    const swapSpy = vi.spyOn(WorkoutService, 'recordPartnerSwap').mockResolvedValue(ok('le-1'));
+    const publishSpy = vi.spyOn(WorkoutService, 'publishSessionPlan').mockResolvedValue(ok(undefined));
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, serverSessionId: 's-mine' } }));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    fireEvent.click(container.querySelector('[aria-label="Change Lat Pulldown"]')!);
+    expect(document.querySelector('[testid="live-swap-picker-scope"]')).not.toBeNull();
+    expect(document.querySelector('[testid="swap-scope-me"]')).not.toBeNull();
+    expect(document.querySelector('[testid="swap-scope-both"]')).not.toBeNull();
+    expect(document.querySelector('[testid="live-swap-picker-scope"]')?.textContent).toBe('Swap forJust meBoth of us');
+    fireEvent.click(document.querySelector('[testid="swap-scope-me"]')!);
+    expect(useSplitPreferenceStore.getState().swapScope).toBe('me');
+    const search = document.querySelector('[testid="live-swap-picker-search"]')!;
+    await act(async () => {
+      (reactProps(search).onChangeText as (t: string) => void)('flat barbell bench press');
+    });
+    pick('Flat Barbell Bench Press');
+    await waitFor(() => expect(publishSpy).toHaveBeenCalledTimes(1));
+    expect(swapSpy).not.toHaveBeenCalled();
+  });
+
+  it('"Both of us": the partner write and the plan publish; the choice is remembered', async () => {
+    const swapSpy = vi.spyOn(WorkoutService, 'recordPartnerSwap').mockResolvedValue(ok('le-1'));
+    const publishSpy = vi.spyOn(WorkoutService, 'publishSessionPlan').mockResolvedValue(ok(undefined));
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, serverSessionId: 's-mine' } }));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    fireEvent.click(container.querySelector('[aria-label="Change Lat Pulldown"]')!);
+    fireEvent.click(document.querySelector('[testid="swap-scope-both"]')!);
+    expect(useSplitPreferenceStore.getState().swapScope).toBe('both');
+    const search = document.querySelector('[testid="live-swap-picker-search"]')!;
+    await act(async () => {
+      (reactProps(search).onChangeText as (t: string) => void)('flat barbell bench press');
+    });
+    pick('Flat Barbell Bench Press');
+    await waitFor(() => expect(swapSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(publishSpy).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -929,9 +1012,12 @@ describe('Floor - train together (Q14): a swap carries over', () => {
     seedDraft([makeExercise()], PARTNER_SESSION);
     const { container } = renderFloor(makeQueryClient('lb'));
     await waitFor(() => expect(note(container)).toBe('Swapped with Tina: Flat Barbell Bench Press'));
-    expect(container.querySelector('[testid="stage-partner-swap-apply"]')).toBeNull();
+    // The auto-apply lands in an effect one tick after the note: wait for it.
+    await waitFor(() => {
+      expect(container.querySelector('[testid="stage-partner-swap-apply"]')).toBeNull();
+      expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe('Flat Barbell Bench Press');
+    });
     const station = useWorkoutStore.getState().draft!.exercises[0];
-    expect(station.exerciseName).toBe('Flat Barbell Bench Press');
     expect(station.position).toBe(1);
     expect(station.sets).toEqual([]);
     expect(useWorkoutStore.getState().draft!.appliedPartnerSwapIds).toEqual(['le-tina-swap']);

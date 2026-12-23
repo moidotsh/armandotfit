@@ -388,6 +388,7 @@ export function Floor() {
   const detachPartnerSession = useWorkoutStore((s) => s.detachPartnerSession);
   const programEdition = useSplitPreferenceStore((s) => s.edition);
   const setSplitPreference = useSplitPreferenceStore((s) => s.setPreference);
+  const swapScope = useSplitPreferenceStore((s) => s.swapScope);
   const programOverrides = useProgramOverrideStore((s) => s.overrides);
   // THE OTHER WINDOW — the Floor's one big session: on a two-window
   // shape (the two-a-day edition, the HF generated board), the window
@@ -3429,7 +3430,9 @@ export function Floor() {
               // Q13: a swap on a shared attached station (the Q12
               // condition) is written to the partner's running session
               // as one tagged row, so her phone reads the change too.
-              if (exercise && sharedStation && partnerAttachedId) {
+              // Q18: only for "Both of us" — "Just me" leaves her
+              // station alone (the swapped lift is no longer shared).
+              if (exercise && sharedStation && partnerAttachedId && swapScope === 'both') {
                 void WorkoutService.recordPartnerSwap(partnerAttachedId, {
                   position: exercise.position,
                   fromName: exercise.exerciseName,
@@ -3444,6 +3447,8 @@ export function Floor() {
               setPickerFor(null);
               showToast('success', next.exerciseName);
             }}
+            swapScope={sharedStation && partnerAttachedId ? swapScope : undefined}
+            onSwapScopeChange={(next) => setSplitPreference({ swapScope: next })}
             testID="live-swap-picker"
           />
         ) : null}

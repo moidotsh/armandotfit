@@ -44,6 +44,7 @@ import {
 } from 'react-native';
 import { Search } from '@tamagui/lucide-icons-2';
 import { MobileSheet } from '../MobilePremium';
+import { SettingsSegment } from './SettingsShared';
 import { useAppTheme } from '../../context';
 import { joinFacts } from '../../utils';
 import { rankAlternatives, rankCandidates } from '../../services';
@@ -73,6 +74,9 @@ export interface InkRailProps {
   /** Controlled open state — the parent owns the single sheet. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Q18: present only on a shared attached station — the Swap for row. */
+  swapScope?: 'me' | 'both';
+  onSwapScopeChange?: (next: 'me' | 'both') => void;
   testID?: string;
 }
 
@@ -186,6 +190,8 @@ export function InkRail({
   onRestore,
   open,
   onOpenChange,
+  swapScope,
+  onSwapScopeChange,
   testID,
 }: InkRailProps) {
   const { colors } = useAppTheme();
@@ -361,6 +367,20 @@ export function InkRail({
             />
           </View>
         </View>
+        {swapScope && onSwapScopeChange ? (
+          <View style={styles.scopeHold} testID={testID ? `${testID}-scope` : undefined}>
+            <Text style={[styles.scopeLabel, { color: colors.textMuted }]}>Swap for</Text>
+            <SettingsSegment<'me' | 'both'>
+              label="Swap for"
+              value={swapScope}
+              onChange={onSwapScopeChange}
+              cells={[
+                { value: 'me', label: 'Just me', accessibilityLabel: 'Just me', testID: 'swap-scope-me' },
+                { value: 'both', label: 'Both of us', accessibilityLabel: 'Both of us', testID: 'swap-scope-both' },
+              ]}
+            />
+          </View>
+        ) : null}
         <ScrollView
           style={styles.listScroll}
           contentContainerStyle={styles.list}
@@ -531,6 +551,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 6,
+  },
+  scopeHold: {
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    gap: 6,
+  },
+  scopeLabel: {
+    ...theme.typography.mobileFieldLabel,
   },
   searchHold: {
     paddingHorizontal: 20,
