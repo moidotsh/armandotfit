@@ -11,10 +11,9 @@
 // home stays thin. The value formatters are pure: a value is a fact,
 // never a guess, and one still loading prints nothing.
 //
-// THE HEADER (Q8): the desk pages' treatment - the chevron rides alone
-// in BoardShell's header row and the screen's own heading is THE
-// STATEMENT, the first body block in the Headline rank (mobileHero, the
-// exercise page's `headline`), 4 under the header at the gutter.
+// THE HEADER (Q9): the screen's title rides BoardShell's header row on
+// the chevron's line, THE STATEMENT's rank (mobileHero, the exercise
+// page's `headline`), centred on the chevron's 44 box.
 
 import React, { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -95,10 +94,9 @@ export function formatSettingsRowLabel(title: string, value: string): string {
 // ─── The pieces ────────────────────────────────────────────────────────
 
 /**
- * Every Settings screen's shell: BoardShell with the desk pages' header
- * treatment (the chevron rides alone; the title is THE STATEMENT, the
- * first body block in the Headline rank, as on the exercise page) and
- * the guest gate - Settings is the account surface, so a guest lands on
+ * Every Settings screen's shell: BoardShell with the title in its header
+ * row on the chevron's line (THE STATEMENT's rank, as on the exercise
+ * page) and the guest gate - Settings is the account surface, so a guest lands on
  * the gate, reactive on status (the restore window must not slip past
  * it).
  */
@@ -124,8 +122,14 @@ export function SettingsBoardShell({
       onBack={safeGoBack}
       testID={testID}
       contentContainerStyle={settingsStyles.bodyContent}
+      header={
+        // The title's box is the chevron's own (44 tall, 4 under), so the
+        // two centres coincide.
+        <View style={settingsStyles.headerTitle}>
+          <Text style={[settingsStyles.headline, { color: colors.text }]}>{title}</Text>
+        </View>
+      }
     >
-      <Text style={[settingsStyles.headline, { color: colors.text }]}>{title}</Text>
       {children}
     </BoardShell>
   );
@@ -430,12 +434,17 @@ export function SettingsRestDaysCells() {
 export const settingsStyles = StyleSheet.create({
   bodyContent: {
     paddingHorizontal: 20,
-    // The exercise page's own body: the headline 4 under the header.
+    // The exercise page's own body: the first block 4 under the header.
     paddingTop: 4,
     paddingBottom: 32,
   },
+  headerTitle: {
+    height: 44,
+    marginBottom: 4,
+    justifyContent: 'center',
+  },
   // THE STATEMENT - the desk pages' heading rank (the exercise page's
-  // `headline`), the first body block at the gutter.
+  // `headline`), on the chevron's line.
   headline: {
     ...theme.typography.mobileHero,
   },
@@ -455,8 +464,12 @@ export const settingsStyles = StyleSheet.create({
     height: 44,
     borderWidth: 1,
   },
+  // A cell's basis is its label (a whole word, never truncated); it
+  // grows only when the track is wider than its cells.
   segmentCell: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: 'auto',
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
@@ -505,11 +518,13 @@ export const settingsStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  // The title takes what the control leaves and ellipsizes (one line).
   rowTitle: {
     ...theme.typography.mobileItemTitle,
+    flexShrink: 1,
   },
-  // The control's slot at a control row's right end: it takes what the
-  // title leaves and never shrinks.
+  // The control's slot at a control row's right end: it keeps its
+  // natural width and never shrinks.
   rowControl: {
     marginLeft: 'auto',
     flexShrink: 0,

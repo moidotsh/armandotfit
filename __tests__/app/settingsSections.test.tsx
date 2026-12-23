@@ -350,9 +350,8 @@ describe('Settings home, the sections (Q7)', () => {
       const { container, getByText } = wrap(qc, screen);
       await waitFor(() => expect(byId(container, id)).toBeTruthy());
       expect(getByText(title)).toBeTruthy();
-      // The chevron rides alone: the heading is the first body block,
-      // never a Text inside the header row (Q8).
-      expect(byId(container, 'desk-header-col')?.textContent).toBe('');
+      // The title rides the header row on the chevron's line (Q9).
+      expect(byId(container, 'desk-header-col')?.textContent).toBe(title);
     }
   });
 
