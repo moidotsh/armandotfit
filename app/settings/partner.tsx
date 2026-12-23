@@ -7,6 +7,10 @@
 // says the link is for a relink (the QR still shows). A failed connect
 // prints under the field (red on paper), never a toast - the message
 // belongs to the line that caused it. Today's content, moved unrestyled.
+// Q26: the status block (testID settings-partner-status) prints what this
+// phone already holds about both sessions - the draft's server session,
+// the auth store, the partner context - so the coordinator gets the facts
+// from the phone. Plain text, no new data paths.
 
 import React, { useMemo, useState } from 'react';
 import { Linking, Pressable, Share, Text, View } from 'react-native';
@@ -20,6 +24,8 @@ import {
 } from '../../components/composed';
 import { useAppTheme } from '../../context';
 import { PRESS_DIP } from '../../constants';
+import { usePartnerSession } from '../../hooks';
+import { useAuthStore, useWorkoutStore } from '../../stores';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/react-query';
 import {
@@ -36,8 +42,54 @@ import {
   PARTNER_INVITE_SHARE_TITLE,
 } from '../../utils';
 
+/** `09:12` in the phone's local time; '' for a missing or bad date. */
+export function formatClock(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+/** Q26: the four status lines, from what the phone holds. */
+export function partnerStatusLines(input: {
+  userId: string | null;
+  draft: { serverSessionId?: string | null } | null;
+  /** The store's sessionStartedAt (the timer's clock; null after a save). */
+  sessionStartedAt: string | null;
+  partnerName: string | null;
+  running: boolean;
+  startedAt: string | null;
+  lastError: string | null;
+  lastReadAt: string | null;
+}): string[] {
+  const { userId, draft, sessionStartedAt, partnerName, running, startedAt, lastError, lastReadAt } =
+    input;
+  const myClock = formatClock(sessionStartedAt);
+  const mine = !draft?.serverSessionId
+    ? 'not on the server'
+    : myClock
+      ? `started ${myClock} on the server`
+      : 'started on the server';
+  const theirs = running
+    ? `running since ${formatClock(startedAt)}`
+    : lastError
+      ? `read failed: ${lastError}`
+      : 'not started';
+  const lastRead = formatClock(lastReadAt);
+  return [
+    `Your session: ${mine}`,
+    `Signed in: ${userId ? `yes, ${userId.slice(0, 8)}` : 'not yet'}`,
+    `${partnerName ?? 'Partner'}'s session: ${theirs}`,
+    `Link: ${partnerName ? 'linked' : 'not linked'} · Last read: ${lastRead || 'never'}`,
+  ];
+}
+
 export default function PartnerSettingsScreen() {
   const { colors } = useAppTheme();
+  const userId = useAuthStore((s) => s.userId);
+  const draft = useWorkoutStore((s) => s.draft);
+  const sessionStartedAt = useWorkoutStore((s) => s.sessionStartedAt);
+  const partner = usePartnerSession();
   const queryClient = useQueryClient();
   const [partnerCode, setPartnerCode] = useState('');
   const [partnerConnecting, setPartnerConnecting] = useState(false);
@@ -145,6 +197,22 @@ export default function PartnerSettingsScreen() {
             </Pressable>
           </View>
         ) : null}
+        <View testID="settings-partner-status">
+          {partnerStatusLines({
+            userId,
+            draft,
+            sessionStartedAt,
+            partnerName: partner.name,
+            running: partner.running,
+            startedAt: partner.session?.startedAt ?? null,
+            lastError: partner.lastError,
+            lastReadAt: partner.lastReadAt,
+          }).map((line) => (
+            <Text key={line} style={[settingsStyles.note, { color: colors.textSecondary }]}>
+              {line}
+            </Text>
+          ))}
+        </View>
         {inviteUrl ? (
           <View style={settingsStyles.inviteBlock} testID="settings-partner-invite">
             <Text style={[settingsStyles.subLabel, { color: colors.textMuted }]}>Your invite</Text>

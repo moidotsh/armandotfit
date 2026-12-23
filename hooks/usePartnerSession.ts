@@ -82,6 +82,11 @@ export interface PartnerSessionContext {
    *  `running` of false mean the partner's session is not on the server
    *  (offline, the last known state stands). */
   known: boolean;
+  /** Q26: the last running-session read's error message, or null when
+   *  the last read answered. */
+  lastError: string | null;
+  /** Q26: when the last running-session read answered (ISO), or null. */
+  lastReadAt: string | null;
   /** Re-read everything: after a partner write, or by hand. */
   refresh: () => Promise<void>;
 }
@@ -98,6 +103,8 @@ export const EMPTY_PARTNER_SESSION: PartnerSessionContext = {
   sameDay: false,
   loading: false,
   known: false,
+  lastError: null,
+  lastReadAt: null,
   refresh: async () => {},
 };
 
@@ -117,6 +124,8 @@ const IDLE_READS: Reads = {
   history: [],
   loading: false,
   known: false,
+  lastError: null,
+  lastReadAt: null,
 };
 
 /**
@@ -175,6 +184,8 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
       history: recent.success ? history : prev.history,
       loading: false,
       known: running.success ? true : prev.known,
+      lastError: running.success ? null : (running.error?.message ?? 'Read failed'),
+      lastReadAt: running.success ? new Date().toISOString() : prev.lastReadAt,
     }));
   }, [partnerId]);
 
@@ -215,13 +226,18 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
   const pollRunning = useCallback(async () => {
     if (!partnerId) return;
     const running = await WorkoutService.getRunningSession(partnerId);
-    if (!running.success) return;
+    if (!running.success) {
+      setReads((prev) => ({ ...prev, lastError: running.error?.message ?? 'Read failed' }));
+      return;
+    }
     const session = running.data;
     setReads((prev) => ({
       ...prev,
       running: session != null,
       session,
       known: true,
+      lastError: null,
+      lastReadAt: new Date().toISOString(),
     }));
   }, [partnerId]);
 
