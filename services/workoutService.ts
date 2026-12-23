@@ -47,6 +47,7 @@ import type {
   LoggedExerciseWithSets,
   LogSessionDTO,
   SessionUpdateDTO,
+  SessionPlanStation,
   SessionWithDetails,
   TrainingSession,
   WeightUnit,
@@ -409,6 +410,15 @@ export class WorkoutService {
   /** End the signed-in lifter's session (writes `ended_at`, once). */
   static async endSession(sessionId: ID): Promise<RepositoryResult<void>> {
     return workoutRepository.endSession(sessionId);
+  }
+
+  /** Q15: publish the draft's stations on the lifter's own running
+   *  session (sessions.plan), for the partner's same-day check. */
+  static async publishSessionPlan(
+    sessionId: ID,
+    plan: SessionPlanStation[],
+  ): Promise<RepositoryResult<void>> {
+    return workoutRepository.publishSessionPlan(sessionId, plan);
   }
 
   /**

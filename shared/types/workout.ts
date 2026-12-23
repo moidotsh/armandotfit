@@ -25,6 +25,17 @@ export interface TrainingSession {
   note: string | null;
   /** Day-of-split (1..4) this session realized; null for ad-hoc sessions. */
   splitDay: number | null;
+  /** Q15: the planned stations of a running session as its owner published
+   *  them (sessions.plan) - null when none was published, absent on a
+   *  project where the migration is not applied yet. */
+  plan?: SessionPlanStation[] | null;
+}
+
+/** One planned station of a running session (Q15, sessions.plan). */
+export interface SessionPlanStation {
+  position: number;
+  exerciseName: string;
+  setupLabel: string | null;
 }
 
 /**

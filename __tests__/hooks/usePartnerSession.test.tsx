@@ -22,6 +22,7 @@ import {
   usePartnerSession,
   EMPTY_PARTNER_SESSION,
   PARTNER_RUNNING_POLL_MS,
+  sameStationsAs,
 } from '../../hooks/usePartnerSession';
 import { WorkoutService } from '../../services/workoutService';
 import { ok } from '../../utils/supabase/repositories';
@@ -42,7 +43,7 @@ function renderPartner() {
   return renderHook(() => usePartnerSession(), { wrapper: Wrapper });
 }
 
-function session(id: string, _ended: boolean): SessionWithDetails {
+function session(id: string, _ended: boolean, plan?: SessionWithDetails['plan']): SessionWithDetails {
   return {
     id,
     userId: 'user-2',
@@ -51,6 +52,7 @@ function session(id: string, _ended: boolean): SessionWithDetails {
     splitDay: 1,
     exercises: [],
     cardio: [],
+    ...(plan ? { plan } : {}),
   } as SessionWithDetails;
 }
 
@@ -235,6 +237,87 @@ describe('usePartnerSession (train together, P2)', () => {
     expect(running).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
     useWorkoutStore.setState({ draft: null, isSessionActive: false });
+  });
+});
+
+describe('Q15: sameStationsAs (the same-day check)', () => {
+  const theirs = [
+    { position: 1, exerciseName: 'Lat Pulldown', setupLabel: null },
+    { position: 2, exerciseName: 'Pull-up', setupLabel: 'wide' },
+  ];
+  it('the same lifts in another order, trimmed and case-insensitive, are the same day', () => {
+    expect(sameStationsAs([{ exerciseName: ' pull-up ' }, { exerciseName: 'LAT PULLDOWN' }], theirs)).toBe(true);
+  });
+  it('one different lift is not the same day', () => {
+    expect(sameStationsAs([{ exerciseName: 'Lat Pulldown' }, { exerciseName: 'Row' }], theirs)).toBe(false);
+    // Nor a plan with one lift missing.
+    expect(sameStationsAs([{ exerciseName: 'Lat Pulldown' }], theirs)).toBe(false);
+  });
+  it('an empty plan (either side, or both) is never the same day', () => {
+    expect(sameStationsAs([], [])).toBe(false);
+    expect(sameStationsAs(null, theirs)).toBe(false);
+    expect(sameStationsAs([{ exerciseName: 'Lat Pulldown' }], undefined)).toBe(false);
+  });
+});
+
+describe('usePartnerSession (Q15: the partner plan and the same-day flag)', () => {
+  beforeEach(() => {
+    useNetworkStore.getState().setOnline();
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useWorkoutStore.getState().resetSession();
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    vi.spyOn(RN.AppState, 'addEventListener').mockReturnValue({ remove: () => {} } as never);
+  });
+  afterEach(() => {
+    useWorkoutStore.getState().resetSession();
+    useAuthStore.getState().setSession(null);
+    vi.restoreAllMocks();
+  });
+
+  it('carries the partner plan off the running session row, and sameDay flips true once my draft names the same lifts', async () => {
+    const plan = [
+      { position: 1, exerciseName: 'Lat Pulldown', setupLabel: 'underhand' },
+      { position: 2, exerciseName: 'Pull-up', setupLabel: null },
+    ];
+    vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(session('s-run', false, plan)));
+    const { result } = renderPartner();
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current.plan).toEqual(plan);
+    // My draft has no stations yet: nothing to compare, not the same day.
+    expect(result.current.sameDay).toBe(false);
+
+    act(() => {
+      useWorkoutStore.getState().startSession({
+        date: '2026-12-22',
+        program: { kind: 'edition', split: 'twoADay' },
+        day: 1,
+        sessionMode: 'am',
+      });
+    });
+    expect(result.current.sameDay).toBe(false);
+    act(() => {
+      useWorkoutStore.setState(({ draft }) => ({
+        draft: draft && {
+          ...draft,
+          exercises: [
+            { ...openDraft().exercises[0], localId: 'a', exerciseName: 'Pull-up', position: 2 } as never,
+            { ...openDraft().exercises[0], localId: 'b', exerciseName: 'lat pulldown', position: 1 } as never,
+          ],
+        },
+      }));
+    });
+    expect(result.current.sameDay).toBe(true);
+  });
+
+  it('without a published plan, plan is null and sameDay is false', async () => {
+    vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(session('s-run', false)));
+    const { result } = renderPartner();
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current.plan).toBeNull();
+    expect(result.current.sameDay).toBe(false);
+    expect(EMPTY_PARTNER_SESSION).toMatchObject({ plan: null, sameDay: false });
   });
 });
 

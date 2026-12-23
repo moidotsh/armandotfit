@@ -90,8 +90,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 7]).toBe('20270502000000_setup_model.sql');
-    expect(files[files.length - 6]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 8]).toBe('20270502000000_setup_model.sql');
+    expect(files[files.length - 7]).toBe('20270503000000_equipment_unit.sql');
 
     const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
     // The header carries the owner's sanction and the three refusals.
@@ -123,7 +123,7 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 5]).toBe('20270503000001_each_side.sql');
+    expect(files[files.length - 6]).toBe('20270503000001_each_side.sql');
 
     const sql = read('supabase/migrations/20270503000001_each_side.sql');
     // The header carries the owner's sanction and his example, and the refusals.
@@ -157,8 +157,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 6]).toBe('20270503000000_equipment_unit.sql');
-    expect(files[files.length - 4]).toBe('20270503000002_training_together.sql');
+    expect(files[files.length - 7]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 5]).toBe('20270503000002_training_together.sql');
 
     const sql = read('supabase/migrations/20270503000002_training_together.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -225,8 +225,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 4]).toBe('20270503000002_training_together.sql');
-    expect(files[files.length - 3]).toBe('20270503000003_partner_connect.sql');
+    expect(files[files.length - 5]).toBe('20270503000002_training_together.sql');
+    expect(files[files.length - 4]).toBe('20270503000003_partner_connect.sql');
 
     const sql = read('supabase/migrations/20270503000003_partner_connect.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -268,9 +268,9 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 3]).toBe('20270503000003_partner_connect.sql');
-    expect(files[files.length - 2]).toBe('20270503000004_link_arman_tina.sql');
-    expect(files[files.length - 1]).toBe('20270503000005_partner_lookup.sql');
+    expect(files[files.length - 4]).toBe('20270503000003_partner_connect.sql');
+    expect(files[files.length - 3]).toBe('20270503000004_link_arman_tina.sql');
+    expect(files[files.length - 2]).toBe('20270503000005_partner_lookup.sql');
 
     // --- The one-time link: the owner's words are its sanction; the
     // SQL is exactly two inserts on training_partners, no schema, no

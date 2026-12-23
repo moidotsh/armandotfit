@@ -45,6 +45,7 @@ import type {
   LogSessionDTO,
   PreferredSplit,
   ProgramSlotOverride,
+  SessionPlanStation,
   WeightUnit,
 } from '../shared/types';
 import type { ProgramEdition, ResolvedSlot, SessionWindow } from '../shared/exercises/splits';
@@ -484,6 +485,23 @@ const newLocalId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Q15: the draft's stations as the plan a running session publishes
+ *  (sessions.plan) - position, name and setup, in order. */
+export function draftPlan(draft: DraftSession): SessionPlanStation[] {
+  return draft.exercises.map((e) => ({
+    position: e.position,
+    exerciseName: e.exerciseName,
+    setupLabel: e.setupLabel,
+  }));
+}
+
+/** Q15: publish the plan once the draft has a server session; nothing
+ *  to publish without one. Fire and forget - the Floor never waits. */
+function publishPlan(draft: DraftSession | null): void {
+  if (!draft?.serverSessionId) return;
+  void WorkoutService.publishSessionPlan(draft.serverSessionId, draftPlan(draft));
+}
 
 function catalogBasisFor(exerciseSlug: string, exerciseName: string): LoadBasis {
   const catalog = exerciseSlug
@@ -1132,6 +1150,8 @@ export const useWorkoutStore = create<WorkoutState>()(
             ),
           },
         });
+        // Q15: a swap changes the plan the partner reads.
+        publishPlan(get().draft);
       },
 
       applyPartnerSwap: (exerciseLocalId, toName, swapRowId, sessions) => {
@@ -1178,6 +1198,8 @@ export const useWorkoutStore = create<WorkoutState>()(
             ),
           },
         });
+        // Q15: a swap changes the plan the partner reads.
+        publishPlan(get().draft);
       },
 
       relabelDraftSetups: (exerciseName, oldLabel, newLabel) => {
@@ -1364,7 +1386,12 @@ export const useWorkoutStore = create<WorkoutState>()(
         const input = { id: newLocalId(), startedAt: live.date, splitDay: live.day };
         set({ draft: { ...live, serverSessionId: input.id } });
         const res = await WorkoutService.startSession(input);
-        if (res.success) return;
+        if (res.success) {
+          // Q15: the plan goes on the row at once, for the partner's
+          // same-day check.
+          publishPlan(get().draft);
+          return;
+        }
         if (online && res.error.code !== RepositoryErrorCode.NETWORK_ERROR) {
           // The server refused the start (a migration not applied
           // yet, a refused policy): the session saves as today, and

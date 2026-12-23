@@ -27,6 +27,7 @@ import type {
   LoggedExerciseWithSets,
   LoggedSet,
   LogSessionDTO,
+  SessionPlanStation,
   SessionUpdateDTO,
   SessionWithDetails,
   TrainingSession,
@@ -50,6 +51,9 @@ interface SessionRow {
   /** TRAIN TOGETHER (P1) - null while the session runs; absent on a
    *  project where the migration is not applied yet. */
   ended_at?: string | null;
+  /** Q15 (20270503000006) - the owner's published plan; absent before
+   *  the migration. */
+  plan?: SessionPlanStation[] | null;
 }
 
 export interface LoggedExerciseRow {
@@ -765,6 +769,33 @@ export class WorkoutRepository
       return ok(toSession(row));
     } catch (e) {
       return this.handleError('startSession', e);
+    }
+  }
+
+  /**
+   * Q15: publish the plan on the signed-in lifter's own running session
+   * - the planned stations, rewritten after a swap. Only the owner's
+   * policy admits the write; a row that is not the lifter's own (or no
+   * row) reads back as not found.
+   */
+  async publishSessionPlan(
+    sessionId: string,
+    plan: SessionPlanStation[],
+  ): Promise<RepositoryResult<void>> {
+    try {
+      const { data, error } = await supabase
+        .from(WorkoutRepository.SESSIONS)
+        .update({ plan })
+        .eq('id', sessionId)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        return err('No session with that id', RepositoryErrorCode.NOT_FOUND);
+      }
+      return ok(undefined);
+    } catch (e) {
+      return this.handleError('publishSessionPlan', e);
     }
   }
 
@@ -2091,6 +2122,7 @@ function toSession(row: SessionRow): TrainingSession {
     startedAt: row.started_at,
     note: row.note,
     splitDay: row.split_day,
+    ...(row.plan !== undefined ? { plan: row.plan } : {}),
   };
 }
 

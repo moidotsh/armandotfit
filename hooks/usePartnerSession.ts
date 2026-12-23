@@ -31,7 +31,24 @@ import { WorkoutService } from '../services';
 import { HISTORY_LIMIT } from './queries';
 import { useAuthStore, useIsOnline, useWorkoutStore } from '../stores';
 import { queryKeys } from '../lib/react-query';
-import type { ID, SessionWithDetails, WeightUnit } from '../shared/types';
+import type { ID, SessionPlanStation, SessionWithDetails, WeightUnit } from '../shared/types';
+
+/**
+ * Q15: do two plans name the same lifts? Exercise names, trimmed and
+ * case-insensitive, compared as a set (order and setup do not count).
+ * An empty plan (nothing published, no stations) is never "the same".
+ */
+export function sameStationsAs(
+  mine: ReadonlyArray<{ exerciseName: string }> | null | undefined,
+  theirs: ReadonlyArray<{ exerciseName: string }> | null | undefined,
+): boolean {
+  const names = (plan: ReadonlyArray<{ exerciseName: string }>) =>
+    new Set(plan.map((s) => s.exerciseName.trim().toLowerCase()));
+  const a = names(mine ?? []);
+  const b = names(theirs ?? []);
+  if (a.size === 0 || b.size === 0) return false;
+  return a.size === b.size && [...a].every((n) => b.has(n));
+}
 
 /** The partner's side of the station as the switch hands it over. */
 export interface PartnerSessionContext {
@@ -49,6 +66,13 @@ export interface PartnerSessionContext {
   /** The partner's recent sessions (the history the plan needs), the
    *  running session left out. */
   history: SessionWithDetails[];
+  /** Q15: the partner's published plan (the running session's `plan`),
+   *  or null while nothing is published. */
+  plan: SessionPlanStation[] | null;
+  /** Q15: the partner's plan names exactly my draft's lifts (`sameStationsAs`) -
+   *  "already doing the same day, nothing to activate". False while
+   *  either plan is empty. */
+  sameDay: boolean;
   /** True while the reads are in flight (from the moment a partner is
    *  linked until the first read lands). */
   loading: boolean;
@@ -68,6 +92,8 @@ export const EMPTY_PARTNER_SESSION: PartnerSessionContext = {
   running: false,
   session: null,
   history: [],
+  plan: null,
+  sameDay: false,
   loading: false,
   known: false,
   refresh: async () => {},
@@ -79,7 +105,7 @@ export const EMPTY_PARTNER_SESSION: PartnerSessionContext = {
  *  lifters stand at the bench. */
 export const PARTNER_RUNNING_POLL_MS = 20_000;
 
-type Reads = Omit<PartnerSessionContext, 'partnerId' | 'refresh'>;
+type Reads = Omit<PartnerSessionContext, 'partnerId' | 'refresh' | 'plan' | 'sameDay'>;
 
 const IDLE_READS: Reads = {
   name: null,
@@ -204,7 +230,13 @@ export function usePartnerSession(): PartnerSessionContext {
     return () => clearInterval(timer);
   }, [partnerId, active, pollRunning]);
 
-  return { partnerId, ...reads, refresh: load };
+  // Q15: the partner's plan is read off the running session row; the
+  // same-day check compares it with my open draft's stations.
+  const plan = reads.session?.plan ?? null;
+  const myPlan = useWorkoutStore((s) => s.draft?.exercises);
+  const sameDay = sameStationsAs(myPlan, plan);
+
+  return { partnerId, ...reads, plan, sameDay, refresh: load };
 }
 
 export default usePartnerSession;
