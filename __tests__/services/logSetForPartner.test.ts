@@ -151,19 +151,15 @@ describe('WorkoutService.logSetForPartner (P1)', () => {
     expect(db_().sets).toEqual([]);
   });
 
-  it('a refused write during the flush stops it and keeps the entry (the queue\'s contract), never dropping it', async () => {
+  it('a partner set the ended session refuses during the flush is dropped and the flush goes on', async () => {
     useNetworkStore.getState().setOffline();
     await WorkoutService.logSetForPartner(SESSION, EXERCISE, SETUP, { weight: 20, reps: 10 });
     useNetworkStore.getState().setOnline();
     failNextWrite('logged_exercises', 'insert', '42501');
     const result = await sessionSaveQueue.flush();
-    expect(result.stoppedOnError).toBe(true);
-    expect(result.remaining).toBe(1);
-    expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['partner-set']);
-    // The condition clears: the next flush lands it.
-    const next = await sessionSaveQueue.flush();
-    expect(next.stoppedOnError).toBe(false);
-    expect(db_().sets).toHaveLength(1);
+    expect(result).toEqual({ synced: 0, remaining: 0, stoppedOnError: false, droppedPartnerSets: 1 });
+    expect(sessionSaveQueue.getAll()).toEqual([]);
+    expect(db_().sets).toEqual([]);
   });
 
   it('resolveTrainingPartner reads the link fresh online and keeps it per lifter for an offline start', async () => {

@@ -21,7 +21,16 @@ export function SessionSyncWatcher() {
     let cancelled = false;
     void (async () => {
       const result = await sessionSaveQueue.flush();
-      if (cancelled || result.synced === 0) return;
+      if (cancelled) return;
+      if (result.droppedPartnerSets > 0) {
+        showToast(
+          'error',
+          result.droppedPartnerSets === 1
+            ? 'A set logged for your partner could not be saved: the session had ended.'
+            : `${result.droppedPartnerSets} sets logged for your partner could not be saved: the session had ended.`,
+        );
+      }
+      if (result.synced === 0) return;
       // The workouts root prefix-matches the shared history, the
       // activity log, detail, and last-tags — every derived surface
       // recomputes from the refetched entries.

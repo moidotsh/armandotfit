@@ -303,7 +303,7 @@ describe('Floor - train together (Q6): the switch appears by itself', () => {
   it('Q6-4. the intent set and attached: when her session ends the detach path clears the attach and the intent, the switch leaves, and no line prints', async () => {
     const setRunning = spyOnPartner(makePartnerSession());
     const front = captureAppState();
-    vi.spyOn(sessionSaveQueue, 'flush').mockResolvedValue({ synced: 0, remaining: 0, stoppedOnError: false });
+    vi.spyOn(sessionSaveQueue, 'flush').mockResolvedValue({ synced: 0, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
     seedDraft({ trainTogetherWanted: true, partnerSessionId: PARTNER_SESSION });
     const { container } = renderFloor(makeQueryClient('lb'));
     await waitFor(() =>

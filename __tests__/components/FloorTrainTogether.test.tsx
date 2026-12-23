@@ -521,7 +521,7 @@ describe('Floor - train together (P2): the switch', () => {
     vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () => ok(running));
     const flushSpy = vi
       .spyOn(sessionSaveQueue, 'flush')
-      .mockResolvedValue({ synced: 0, remaining: 0, stoppedOnError: false });
+      .mockResolvedValue({ synced: 0, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
     // The hook's front-return listener, captured so the test can drive
     // the re-read the way the app does (AppState 'active').
     let onAppState: ((state: string) => void) | null = null;

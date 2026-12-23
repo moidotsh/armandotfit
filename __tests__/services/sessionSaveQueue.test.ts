@@ -61,7 +61,7 @@ describe('sessionSaveQueue', () => {
 
     const result = await sessionSaveQueue.flush();
 
-    expect(result).toEqual({ synced: 2, remaining: 0, stoppedOnError: false });
+    expect(result).toEqual({ synced: 2, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
     expect(spy).toHaveBeenCalledTimes(2);
     expect(spy.mock.calls[0][0].startedAt).toBe('2027-01-01T10:00:00Z');
     expect(sessionSaveQueue.count()).toBe(0);
@@ -80,7 +80,7 @@ describe('sessionSaveQueue', () => {
 
     const result = await sessionSaveQueue.flush();
 
-    expect(result).toEqual({ synced: 0, remaining: 2, stoppedOnError: true });
+    expect(result).toEqual({ synced: 0, remaining: 2, stoppedOnError: true, droppedPartnerSets: 0 });
     expect(spy).toHaveBeenCalledTimes(1);
     expect(sessionSaveQueue.count()).toBe(2);
 
@@ -90,8 +90,51 @@ describe('sessionSaveQueue', () => {
       .spyOn(WorkoutService, 'logSession')
       .mockImplementation(async (d: LogSessionDTO) => okResult(d));
     const second = await sessionSaveQueue.flush();
-    expect(second).toEqual({ synced: 2, remaining: 0, stoppedOnError: false });
+    expect(second).toEqual({ synced: 2, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
     expect(spy2.mock.calls[0][0].startedAt).toBe('2027-01-01T10:00:00Z');
+  });
+
+  it('Q25: drops a partner set refused for good (UNAUTHORIZED) and lands my save behind it', async () => {
+    const partnerSet = {
+      exerciseName: 'Lat Pulldown',
+    } as Parameters<typeof WorkoutService.logSetForPartner>[1];
+    vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      err('policy refused', RepositoryErrorCode.UNAUTHORIZED) as never,
+    );
+    vi.spyOn(WorkoutService, 'logSession').mockImplementation(async (d: LogSessionDTO) => okResult(d));
+    sessionSaveQueue.enqueuePartnerSet({ sessionId: 's', exercise: partnerSet, setup: {} as never, set: { weight: 1, reps: 1 } });
+    sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'));
+
+    const result = await sessionSaveQueue.flush();
+
+    expect(result).toEqual({ synced: 1, remaining: 0, stoppedOnError: false, droppedPartnerSets: 1 });
+    expect(sessionSaveQueue.count()).toBe(0);
+  });
+
+  it('Q25: keeps a partner set refused with NETWORK_ERROR queued and stops there', async () => {
+    const partnerSet = { exerciseName: 'Lat Pulldown' } as Parameters<typeof WorkoutService.logSetForPartner>[1];
+    vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      err('network gone', RepositoryErrorCode.NETWORK_ERROR) as never,
+    );
+    sessionSaveQueue.enqueuePartnerSet({ sessionId: 's', exercise: partnerSet, setup: {} as never, set: { weight: 1, reps: 1 } });
+    sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'));
+
+    const result = await sessionSaveQueue.flush();
+
+    expect(result).toEqual({ synced: 0, remaining: 2, stoppedOnError: true, droppedPartnerSets: 0 });
+    expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['partner-set', 'save']);
+  });
+
+  it('Q25: my own save refused non-retryably still stops the flush', async () => {
+    vi.spyOn(WorkoutService, 'logSession').mockResolvedValue(
+      err('policy refused', RepositoryErrorCode.UNAUTHORIZED) as RepositoryResult<SessionWithDetails>,
+    );
+    sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'));
+    sessionSaveQueue.enqueue(dto('2027-01-01T11:00:00Z'));
+
+    const result = await sessionSaveQueue.flush();
+
+    expect(result).toEqual({ synced: 0, remaining: 2, stoppedOnError: true, droppedPartnerSets: 0 });
   });
 
   it('persists the queue across a reload', async () => {
@@ -119,11 +162,11 @@ describe('sessionSaveQueue', () => {
 
     const first = sessionSaveQueue.flush();
     const second = await sessionSaveQueue.flush();
-    expect(second).toEqual({ synced: 0, remaining: 1, stoppedOnError: false });
+    expect(second).toEqual({ synced: 0, remaining: 1, stoppedOnError: false, droppedPartnerSets: 0 });
 
     release();
     const firstResult = await first;
-    expect(firstResult).toEqual({ synced: 1, remaining: 0, stoppedOnError: false });
+    expect(firstResult).toEqual({ synced: 1, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
   });
 });
 

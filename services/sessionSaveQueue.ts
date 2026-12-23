@@ -30,6 +30,7 @@ import {
   type QueuedLoadBasisEntrySnapshot,
 } from './setupContinuity';
 import { WorkoutService, type PartnerSetLogArgs } from './workoutService';
+import { RepositoryErrorCode } from '../utils/supabase/repositories';
 import { logger, type LogContext } from '../utils/logger';
 import type { LogSessionDTO } from '../shared/types';
 import type {
@@ -95,6 +96,9 @@ export interface FlushResult {
   remaining: number;
   /** True when the flush stopped on a failure (network/auth/etc). */
   stoppedOnError: boolean;
+  /** Partner sets the database refused for good (her session ended) -
+   *  dropped so the queue behind them still lands. */
+  droppedPartnerSets: number;
 }
 
 class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
@@ -347,16 +351,29 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
    */
   async flush(): Promise<FlushResult> {
     if (this.flushing) {
-      return { synced: 0, remaining: this.count(), stoppedOnError: false };
+      return { synced: 0, remaining: this.count(), stoppedOnError: false, droppedPartnerSets: 0 };
     }
     this.flushing = true;
     try {
       await this.ready();
       let synced = 0;
+      let droppedPartnerSets = 0;
       for (;;) {
         const next = this.getAll()[0];
-        if (!next) return { synced, remaining: 0, stoppedOnError: false };
+        if (!next) return { synced, remaining: 0, stoppedOnError: false, droppedPartnerSets };
         const res = await landEntry(next);
+        if (!res.success && next.kind === 'partner-set' && !isRetryable(res)) {
+          // A partner write the database refused for good (her session
+          // ended before this landed) never clears - drop it or every
+          // save behind it waits forever.
+          this.removeFromQueue(next.id);
+          droppedPartnerSets += 1;
+          logger.warn(
+            this.logContext,
+            `Dropped partner set ${next.id} (${next.args.exercise.exerciseName}): ${res.error.message}`,
+          );
+          continue;
+        }
         if (!res.success) {
           logger.warn(
             this.logContext,
@@ -366,6 +383,7 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
             synced,
             remaining: this.count(),
             stoppedOnError: true,
+            droppedPartnerSets,
           };
         }
         this.removeFromQueue(next.id);
@@ -381,6 +399,11 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
     }
   }
 }
+
+/** The same two names WorkoutService.isRetryable treats as worth a retry. */
+const isRetryable = (res: { success: false; error: { code: RepositoryErrorCode } }): boolean =>
+  res.error.code === RepositoryErrorCode.NETWORK_ERROR ||
+  res.error.code === RepositoryErrorCode.UNKNOWN;
 
 /** Land one queued entry through the service, in the queue's order. */
 async function landEntry(
