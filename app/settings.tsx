@@ -3,47 +3,47 @@
 // interval-thesis.md §8): "This is how it's set."
 //
 // SETTINGS SECTIONS (Q7): the home is a short page of grouped rows in
-// the index's own row grammar (56 tall, a hairline under, the title in
-// ink, the value in the muted ink, the chevron; the a11y label reads
-// title, value, "opens"). Every row opens one screen under
-// app/settings/ that holds today's content, unrestyled: TRAINING
+// the index's own row grammar (56 tall, a hairline under): TRAINING
 // (Program, Rest days, Deload week, Body weight), PARTNER (Training
 // partner), YOUR SETUPS (Setups), APPEARANCE (Theme, Weight unit), then
 // ACCOUNT (the signed-in line and the one verb, Sign out) and the
 // colophon row. A value is a fact read from the same queries the
 // screens read (no new data paths); one still loading prints nothing,
 // never a placeholder word.
+//
+// SETTINGS INLINE (Q8): a setting one line tall is a control ON its row
+// (D1: no chevron, no value text; D4: the row is not a button, its
+// cells are) - Rest days, Deload week, Theme, Weight unit. A row that
+// leads to multi-line content keeps its value and the chevron and its
+// screen - Program, Body weight, Training partner, Setups. The title is
+// the desk pages' own heading treatment (SettingsBoardShell).
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
-  BoardShell,
+  SettingsBoardShell,
   SettingsRow,
+  SettingsControlRow,
+  SettingsDeloadSegment,
+  SettingsThemeSegment,
+  SettingsUnitSegment,
+  SettingsRestDaysCells,
   SettingsSectionLabel,
-  UNIT_LABELS,
   PROGRAM_EDITION_LABELS,
-  PREFERENCE_LABELS,
   formatBodyWeightValue,
   formatPartnerValue,
-  formatRestDaysValue,
   settingsStyles,
 } from '../components/composed';
 import { useAuth, useAppTheme, useToast } from '../context';
 import {
   navigateToPremiumShowcase,
-  navigateToSettingsAppearance,
   navigateToSettingsBodyWeight,
-  navigateToSettingsDeload,
   navigateToSettingsPartner,
   navigateToSettingsProgram,
-  navigateToSettingsRestDays,
   navigateToSettingsSetups,
-  replaceWithLogin,
-  safeGoBack,
 } from '../navigation';
-import { useProfile, usePwaPrompt, useSessionHistory } from '../hooks';
-import { useAuthStore, useDeloadStore } from '../stores';
-import { DAY_OF_WEEK_LABELS, PRESS_DIP } from '../constants';
+import { useSessionHistory, usePwaPrompt, useProfile } from '../hooks';
+import { PRESS_DIP } from '../constants';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
 import { getPartner, getWeightHistory } from '../utils/supabase/repositories';
@@ -88,18 +88,10 @@ function ColophonRow({
 }
 
 export default function SettingsScreen() {
-
-  // THE GUEST GATE - settings is the account surface (preferences
-  // persist per lifter, server-side). Guests land on the gate.
-  // Reactive on status - the restore window must not slip past it.
-  const authStatus = useAuthStore((s) => s.status);
-  useEffect(() => {
-    if (authStatus === 'unauthenticated') {
-      replaceWithLogin();
-    }
-  }, [authStatus]);
+  // THE GUEST GATE lives in SettingsBoardShell (settings is the account
+  // surface; a guest lands on the gate, reactive on status).
   const { session, signOut } = useAuth();
-  const { preference, colors } = useAppTheme();
+  const { colors } = useAppTheme();
   const { showToast } = useToast();
   const pwaPrompt = usePwaPrompt();
   // The showcase route only exists where dev surfaces do - linking it
@@ -107,12 +99,10 @@ export default function SettingsScreen() {
   const devSurfaces = process.env.EXPO_PUBLIC_DEV_SURFACES === '1';
 
   // THE ROW VALUES - the same reads the screens make (D5): the profile
-  // (rest days, unit), the deload flag, the weight log, the partner,
-  // the session history. A value still loading prints nothing (D3).
+  // (unit), the weight log, the partner, the session history. A value
+  // still loading prints nothing (D3).
   const profileQuery = useProfile();
-  const restDays = profileQuery.data?.restDays;
   const weightUnit = profileQuery.data?.weightUnit;
-  const deload = useDeloadStore((s) => s.active);
 
   const weightHistoryQuery = useQuery({
     queryKey: queryKeys.bodyWeight.history(),
@@ -138,8 +128,6 @@ export default function SettingsScreen() {
   const setupCount = setupGroups.reduce((sum, group) => sum + group.setups.length, 0);
 
   const programValue = PROGRAM_EDITION_LABELS.map((e) => e.label).join(', ');
-  const restDaysValue = formatRestDaysValue(restDays, DAY_OF_WEEK_LABELS);
-  const deloadValue = deload ? 'On' : 'Off';
   const bodyWeightValue = formatBodyWeightValue(
     weightHistoryQuery.data?.[0],
     weightHistoryQuery.isSuccess && weightUnit != null,
@@ -147,21 +135,9 @@ export default function SettingsScreen() {
   );
   const partnerValue = formatPartnerValue(partnerQuery.data, partnerQuery.isSuccess);
   const setupsValue = historyQuery.isSuccess ? `${setupCount} setups` : '';
-  const themeValue = PREFERENCE_LABELS[preference];
-  const unitValue = weightUnit ? UNIT_LABELS[weightUnit] : '';
 
   return (
-    <BoardShell
-      surface="analytics"
-      onBack={safeGoBack}
-      testID="colophon-scroll"
-      contentContainerStyle={settingsStyles.bodyContent}
-      header={
-        <Text style={[settingsStyles.headerTitle, { color: colors.text }]} numberOfLines={1}>
-          Settings
-        </Text>
-      }
-    >
+    <SettingsBoardShell title="Settings" testID="colophon-scroll">
       {/* TRAINING */}
       <View style={settingsStyles.block} testID="settings-group-training">
         <SettingsSectionLabel>Training</SettingsSectionLabel>
@@ -171,18 +147,12 @@ export default function SettingsScreen() {
           onPress={navigateToSettingsProgram}
           testID="settings-row-program"
         />
-        <SettingsRow
-          title="Rest days"
-          value={restDaysValue}
-          onPress={navigateToSettingsRestDays}
-          testID="settings-row-rest-days"
-        />
-        <SettingsRow
-          title="Deload week"
-          value={deloadValue}
-          onPress={navigateToSettingsDeload}
-          testID="settings-row-deload"
-        />
+        <SettingsControlRow title="Rest days" testID="settings-row-rest-days">
+          <SettingsRestDaysCells />
+        </SettingsControlRow>
+        <SettingsControlRow title="Deload week" testID="settings-row-deload">
+          <SettingsDeloadSegment />
+        </SettingsControlRow>
         <SettingsRow
           title="Body weight"
           value={bodyWeightValue}
@@ -216,18 +186,12 @@ export default function SettingsScreen() {
       {/* APPEARANCE */}
       <View style={settingsStyles.block} testID="settings-group-appearance">
         <SettingsSectionLabel>Appearance</SettingsSectionLabel>
-        <SettingsRow
-          title="Theme"
-          value={themeValue}
-          onPress={navigateToSettingsAppearance}
-          testID="settings-row-appearance"
-        />
-        <SettingsRow
-          title="Weight unit"
-          value={unitValue}
-          onPress={navigateToSettingsAppearance}
-          testID="settings-row-weight-unit"
-        />
+        <SettingsControlRow title="Theme" testID="settings-row-appearance">
+          <SettingsThemeSegment />
+        </SettingsControlRow>
+        <SettingsControlRow title="Weight unit" testID="settings-row-weight-unit">
+          <SettingsUnitSegment />
+        </SettingsControlRow>
       </View>
 
       {/* ACCOUNT - the signed-in line and the one verb: Sign out as a
@@ -283,6 +247,6 @@ export default function SettingsScreen() {
         ) : null}
         <ColophonRow label="Version" value="0.1.0" />
       </View>
-    </BoardShell>
+    </SettingsBoardShell>
   );
 }

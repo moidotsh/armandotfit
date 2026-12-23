@@ -1,22 +1,33 @@
 // components/composed/SettingsShared.tsx
-// SETTINGS SECTIONS (Q7): the pieces every Settings screen shares. The
-// home (app/settings.tsx) is a short page of grouped rows in the index's
-// own row grammar (56 tall, a hairline under, the title in ink, the value
-// in the muted ink, the chevron); each row opens one screen under
-// app/settings/ that holds today's content, unrestyled. The ruled
-// segment, the section label and the shared styles move here so the
-// screens stay thin. The value formatters are pure: a value is a fact,
+// SETTINGS SECTIONS (Q7) + SETTINGS INLINE (Q8): the pieces every
+// Settings screen shares. The home (app/settings.tsx) is a short page of
+// grouped rows in the index's own row grammar (56 tall, a hairline
+// under). Two kinds of row (D1, D4): a screen row is one button - the
+// title in ink, the value in the muted ink, the chevron - opening the
+// screen under app/settings/ that holds multi-line content; a control
+// row is not a button - the title at the left, the control itself at
+// the right (the kit's ruled segment or the weekday cells), no chevron,
+// no value text. The four controls and today's writes live here so the
+// home stays thin. The value formatters are pure: a value is a fact,
 // never a guess, and one still loading prints nothing.
+//
+// THE HEADER (Q8): the desk pages' treatment - the chevron rides alone
+// in BoardShell's header row and the screen's own heading is THE
+// STATEMENT, the first body block in the Headline rank (mobileHero, the
+// exercise page's `headline`), 4 under the header at the gutter.
 
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { ChevronRight } from '@tamagui/lucide-icons-2';
 import { useAppTheme, type ColorSchemePreference } from '../../context';
-import { PRESS_DIP, PRESS_DIP_PLATE, theme } from '../../constants';
+import { DAY_OF_WEEK_LABELS, PRESS_DIP, PRESS_DIP_PLATE, theme } from '../../constants';
 import { formatWeight, joinFacts } from '../../utils';
-import { useAuthStore } from '../../stores';
+import { logger } from '../../utils/logger';
+import { useProfile, useUpdateProfile } from '../../hooks';
+import { useAuthStore, useDeloadStore } from '../../stores';
 import { replaceWithLogin, safeGoBack } from '../../navigation';
 import { BoardShell } from './BoardShell';
+import type { WeightUnit } from '../../shared/types';
 
 // ─── The plain words (the stored keys stay the stores' own) ────────────
 
@@ -46,19 +57,6 @@ export function formatMonthDay(isoDate: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-/** The rest-days value: the chosen weekdays as short names (`Mon Thu`),
- *  `None` when none; nothing until the profile is read. */
-export function formatRestDaysValue(
-  restDays: ReadonlyArray<number> | undefined,
-  dayLabels: ReadonlyArray<{ id: number; label: string }>,
-): string {
-  if (!restDays) return '';
-  const names = [...restDays]
-    .sort((a, b) => a - b)
-    .map((dow) => dayLabels.find((d) => d.id === dow)?.label.slice(0, 3) ?? '');
-  return names.length > 0 ? names.join(' ') : 'None';
 }
 
 /** The body-weight value: the latest entry through formatWeight with its
@@ -97,10 +95,12 @@ export function formatSettingsRowLabel(title: string, value: string): string {
 // ─── The pieces ────────────────────────────────────────────────────────
 
 /**
- * Every Settings screen's shell: BoardShell with the kit's page header
- * (the back chevron is BoardShell's own, the title beside it) and the
- * guest gate - Settings is the account surface, so a guest lands on the
- * gate, reactive on status (the restore window must not slip past it).
+ * Every Settings screen's shell: BoardShell with the desk pages' header
+ * treatment (the chevron rides alone; the title is THE STATEMENT, the
+ * first body block in the Headline rank, as on the exercise page) and
+ * the guest gate - Settings is the account surface, so a guest lands on
+ * the gate, reactive on status (the restore window must not slip past
+ * it).
  */
 export function SettingsBoardShell({
   title,
@@ -124,12 +124,8 @@ export function SettingsBoardShell({
       onBack={safeGoBack}
       testID={testID}
       contentContainerStyle={settingsStyles.bodyContent}
-      header={
-        <Text style={[settingsStyles.headerTitle, { color: colors.text }]} numberOfLines={1}>
-          {title}
-        </Text>
-      }
     >
+      <Text style={[settingsStyles.headline, { color: colors.text }]}>{title}</Text>
       {children}
     </BoardShell>
   );
@@ -186,6 +182,31 @@ export function SettingsRow({
       </Text>
       <ChevronRight size={20} color={colors.textMuted} />
     </Pressable>
+  );
+}
+
+/**
+ * A control row (Q8, D1 + D4): the same 56 row and hairline, the title
+ * at the left, the control itself at the right - no chevron, no value
+ * text. The row is not a button; its cells are.
+ */
+export function SettingsControlRow({
+  title,
+  testID,
+  children,
+}: {
+  title: string;
+  testID: string;
+  children: React.ReactNode;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <View testID={testID} style={[settingsStyles.row, { borderBottomColor: colors.border }]}>
+      <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+      <View style={settingsStyles.rowControl}>{children}</View>
+    </View>
   );
 }
 
@@ -259,16 +280,164 @@ export function SettingsSegment<T>({
   );
 }
 
+// ─── The four controls that live on their row (Q8; today's writes) ─────
+
+/** Deload week on its row: Off | On, the persisted UI flag. */
+export function SettingsDeloadSegment() {
+  const deload = useDeloadStore((s) => s.active);
+  const setDeload = useDeloadStore((s) => s.setActive);
+  return (
+    <SettingsSegment
+      label="Deload week"
+      value={deload}
+      onChange={setDeload}
+      cells={([false, true] as const).map((v) => ({
+        value: v,
+        label: v ? 'On' : 'Off',
+        accessibilityLabel: `Deload week ${v ? 'on' : 'off'}`,
+        testID: `deload-tile-${v ? 'on' : 'off'}`,
+      }))}
+    />
+  );
+}
+
+/** Theme on its row: Light | Dark | Auto - the statement's own control. */
+export function SettingsThemeSegment() {
+  const { preference, setPreference } = useAppTheme();
+  return (
+    <SettingsSegment
+      label="Theme"
+      value={preference}
+      onChange={setPreference}
+      cells={PREFERENCE_ORDER.map((pref) => ({
+        value: pref,
+        label: PREFERENCE_LABELS[pref],
+        accessibilityLabel: `Theme ${PREFERENCE_LABELS[pref]}`,
+        testID: `theme-tile-${pref}`,
+      }))}
+    />
+  );
+}
+
+/** Weight unit on its row: Kilograms | Pounds - the display conversion
+ *  (storage stays kilograms; every read converts). */
+export function SettingsUnitSegment() {
+  const profileQuery = useProfile();
+  const updateProfile = useUpdateProfile();
+  const weightUnit = profileQuery.data?.weightUnit ?? 'kg';
+  return (
+    <SettingsSegment
+      label="Weight unit"
+      value={weightUnit}
+      onChange={(u) => {
+        if (u === weightUnit) return;
+        updateProfile.mutate({ weightUnit: u }, {
+          onError: (err) => {
+            logger.warn('mutations', 'weight-unit update failed:', err.message);
+          },
+        });
+      }}
+      cells={[
+        {
+          value: 'kg' as WeightUnit,
+          label: UNIT_LABELS.kg,
+          accessibilityLabel: 'Weights in kilograms',
+          testID: 'unit-tile-kg',
+        },
+        {
+          value: 'lb' as WeightUnit,
+          label: UNIT_LABELS.lb,
+          accessibilityLabel: 'Weights in pounds',
+          testID: 'unit-tile-lb',
+        },
+      ]}
+    />
+  );
+}
+
+/** Rest days on their row: the seven weekday cells, 32 square. Reads
+ *  from the profile cache; mutates via the patch-profile mutation, which
+ *  optimistically updates the cache so the toggle feels instant. */
+export function SettingsRestDaysCells() {
+  const { colors } = useAppTheme();
+  const profileQuery = useProfile();
+  const updateProfile = useUpdateProfile();
+  // The profile read gates its own measure: rest-days derive the next
+  // set FROM the cached list, so a toggle before the read lands would
+  // mutate from [] and clobber the stored preference. Until the read
+  // succeeds the measure stays silent (loading asserts nothing).
+  const profileReady = profileQuery.isSuccess;
+  const restDays = profileQuery.data?.restDays ?? [];
+
+  const handleToggleRestDay = useCallback(
+    (id: string) => {
+      const dow = Number(id);
+      if (!profileReady) return;
+      if (!Number.isInteger(dow) || dow < 0 || dow > 6) return;
+      const next = restDays.includes(dow)
+        ? restDays.filter((d) => d !== dow)
+        : [...restDays, dow].sort((a, b) => a - b);
+      updateProfile.mutate({ restDays: next }, {
+        onError: (err) => {
+          logger.warn('mutations', 'rest-day update failed:', err.message);
+        },
+      });
+    },
+    [profileReady, restDays, updateProfile],
+  );
+
+  const restDayIds = restDays.map(String);
+
+  return (
+    <View style={settingsStyles.restDayRow}>
+      {DAY_OF_WEEK_LABELS.map((d) => {
+        const isRest = restDayIds.includes(String(d.id));
+        return (
+          <Pressable
+            key={d.id}
+            onPress={() => handleToggleRestDay(String(d.id))}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: isRest, disabled: !profileReady }}
+            accessibilityLabel={`${d.label} rest day`}
+            hitSlop={{ top: 6, bottom: 6 }}
+            style={({ pressed }) => [
+              settingsStyles.restDayCell,
+              {
+                backgroundColor: isRest ? colors.text : 'transparent',
+                borderColor: colors.border,
+              },
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
+            testID={`rest-day-${d.id}`}
+          >
+            <Text
+              style={[
+                settingsStyles.restDayLetter,
+                { color: isRest ? colors.background : colors.text },
+              ]}
+            >
+              {d.label.slice(0, 1)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 // ─── The shared styles (moved from app/settings.tsx unrestyled) ───────
 
 export const settingsStyles = StyleSheet.create({
   bodyContent: {
     paddingHorizontal: 20,
-    paddingTop: 0,
+    // The exercise page's own body: the headline 4 under the header.
+    paddingTop: 4,
     paddingBottom: 32,
   },
-  headerTitle: {
-    ...theme.typography.mobileTitle,
+  // THE STATEMENT - the desk pages' heading rank (the exercise page's
+  // `headline`), the first body block at the gutter.
+  headline: {
+    ...theme.typography.mobileHero,
   },
   block: {
     marginTop: 24,
@@ -297,15 +466,16 @@ export const settingsStyles = StyleSheet.create({
     ...theme.typography.mobileLedger,
     fontWeight: '600',
   },
-  // THE REST-DAY CELLS - seven framed initials, 44 tall; a rest day is
-  // an ink field.
+  // THE REST-DAY CELLS - seven framed initials, 32 square (they fit on
+  // the row at 375; the 6 hit slop above and below keeps the hit box 44
+  // tall); a rest day is an ink field.
   restDayRow: {
     flexDirection: 'row',
     gap: 2,
   },
   restDayCell: {
-    flex: 1,
-    height: 44,
+    width: 32,
+    height: 32,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -337,6 +507,12 @@ export const settingsStyles = StyleSheet.create({
   },
   rowTitle: {
     ...theme.typography.mobileItemTitle,
+  },
+  // The control's slot at a control row's right end: it takes what the
+  // title leaves and never shrinks.
+  rowControl: {
+    marginLeft: 'auto',
+    flexShrink: 0,
   },
   rowValue: {
     ...theme.typography.mobileFigure,

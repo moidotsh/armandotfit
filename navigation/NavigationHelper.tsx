@@ -89,14 +89,12 @@ export enum NavigationPath {
   SPLIT_SELECTION = 'split-selection',
   COUPLE = 'couple',
   SPLIT_LAB = 'split-lab',
-  // Settings sections (Q7): each row of Settings opens one screen.
+  // Settings sections (Q7): the screen rows of Settings (the one-line
+  // settings are controls on their row since Q8 - no route).
   SETTINGS_PROGRAM = 'settings/program',
-  SETTINGS_REST_DAYS = 'settings/rest-days',
-  SETTINGS_DELOAD = 'settings/deload',
   SETTINGS_BODY_WEIGHT = 'settings/body-weight',
   SETTINGS_PARTNER = 'settings/partner',
   SETTINGS_SETUPS = 'settings/setups',
-  SETTINGS_APPEARANCE = 'settings/appearance',
 }
 
 /**
@@ -127,12 +125,9 @@ export const navigationHierarchy: Record<string, NavigationPath> = {
   [NavigationPath.SPLIT_LAB]: NavigationPath.PROGRAM,
   // Every Settings section backs to the Settings home (Q7).
   [NavigationPath.SETTINGS_PROGRAM]: NavigationPath.SETTINGS,
-  [NavigationPath.SETTINGS_REST_DAYS]: NavigationPath.SETTINGS,
-  [NavigationPath.SETTINGS_DELOAD]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_BODY_WEIGHT]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_PARTNER]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_SETUPS]: NavigationPath.SETTINGS,
-  [NavigationPath.SETTINGS_APPEARANCE]: NavigationPath.SETTINGS,
 };
 
 // ─── Push helpers (drill in) ────────────────────────────────────────────
@@ -157,18 +152,11 @@ export function navigateToSettings() {
   push('/settings');
 }
 
-// Settings sections (Q7): one push helper per row of the Settings home.
+// Settings sections (Q7): one push helper per screen row of the Settings
+// home (the one-line settings are controls on their row since Q8).
 
 export function navigateToSettingsProgram() {
   push('/settings/program');
-}
-
-export function navigateToSettingsRestDays() {
-  push('/settings/rest-days');
-}
-
-export function navigateToSettingsDeload() {
-  push('/settings/deload');
 }
 
 export function navigateToSettingsBodyWeight() {
@@ -181,10 +169,6 @@ export function navigateToSettingsPartner() {
 
 export function navigateToSettingsSetups() {
   push('/settings/setups');
-}
-
-export function navigateToSettingsAppearance() {
-  push('/settings/appearance');
 }
 
 /**
