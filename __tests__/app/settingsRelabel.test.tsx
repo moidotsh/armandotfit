@@ -1,5 +1,5 @@
 // __tests__/app/settingsRelabel.test.tsx
-// End-to-end tests on SettingsScreen (app/settings.tsx) for Run B:
+// End-to-end tests on the Setups screen (app/settings/setups.tsx, Q7) for Run B:
 // - D9: holders (active draft, pinned program slot, queued offline save)
 //   follow a relabel and revert on inline UNDO
 // - D10: partial failure (complete: false) surfaces honestly on Settings'
@@ -25,7 +25,8 @@ import {
 import { AuthService } from '../../utils/supabase';
 import { ok, type TrackedLoadBasisResult, type TrackedRelabelResult } from '../../utils/supabase/repositories';
 import { fromDisplayWeight } from '../../utils';
-import SettingsScreen from '../../app/settings';
+// Q7: the list moved with its section to app/settings/setups.tsx.
+import SettingsScreen from '../../app/settings/setups';
 import type { Profile, SessionWithDetails } from '../../shared/types';
 
 const SIGNED_IN_PROFILE: Profile = {

@@ -102,6 +102,24 @@ export {
   PARTNER_QR_SIZE,
   type PartnerInviteQrProps,
 } from './PartnerInviteQr';
+export {
+  PROGRAM_EDITION_LABELS,
+  PREFERENCE_LABELS,
+  PREFERENCE_ORDER,
+  SETTINGS_BODY_STYLE,
+  SettingsRow,
+  SettingsBoardShell,
+  SettingsSectionLabel,
+  SettingsSegment,
+  UNIT_LABELS,
+  formatBodyWeightValue,
+  formatMonthDay,
+  formatPartnerValue,
+  formatRestDaysValue,
+  formatSettingsRowLabel,
+  settingsStyles,
+  type SegmentCell,
+} from './SettingsShared';
 
 // Shell composed layer (synced from arqavellum)
 export { RootGestureProvider } from './RootGestureProvider';

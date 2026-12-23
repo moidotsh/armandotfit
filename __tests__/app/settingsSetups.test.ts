@@ -1,6 +1,7 @@
 // __tests__/app/settingsSetups.test.ts
 // Pure helper tests for Settings' "YOUR SETUPS" list, row formatting,
 // grouping, omitted movements, merge target choices, and merge copy.
+// Q7: the helpers moved with their section to app/settings/setups.tsx.
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,7 +12,7 @@ import {
   formatSettingsSetupLabel,
   formatSettingsSetupRow,
   type SettingsSetupGroup,
-} from '../../app/settings';
+} from '../../app/settings/setups';
 import { joinSetupSentenceParts } from '../../components/composed';
 import { deriveSetupList, type PlanSession } from '../../services';
 import { fromDisplayWeight, joinFacts } from '../../utils';

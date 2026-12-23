@@ -1,0 +1,252 @@
+// app/settings/partner.tsx
+// SETTINGS SECTIONS (Q7): the Training partner row's screen. The couples
+// link. Nobody types a code (Q2): the invite is a link with the code
+// inside it, shown as a QR code over two text buttons (share, email) and
+// sendable as a link; the typed code stays only as the fallback under
+// it. Linked: the partner's line and a text button, and the invite block
+// says the link is for a relink (the QR still shows). A failed connect
+// prints under the field (red on paper), never a toast - the message
+// belongs to the line that caused it. Today's content, moved unrestyled.
+
+import React, { useMemo, useState } from 'react';
+import { Linking, Pressable, Share, Text, View } from 'react-native';
+import { setStringAsync } from 'expo-clipboard';
+import { MobileInput } from '../../components/MobilePremium';
+import {
+  PartnerInviteQr,
+  SettingsBoardShell,
+  formatMonthDay,
+  settingsStyles,
+} from '../../components/composed';
+import { useAppTheme } from '../../context';
+import { PRESS_DIP } from '../../constants';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../lib/react-query';
+import {
+  getMyPartnerCode,
+  getPartner,
+  connectPartner,
+  disconnectPartner,
+} from '../../utils/supabase/repositories';
+import {
+  buildPartnerInviteMailto,
+  buildPartnerInviteUrl,
+  getPartnerInviteOrigin,
+  isWeb,
+  PARTNER_INVITE_SHARE_TITLE,
+} from '../../utils';
+
+export default function PartnerSettingsScreen() {
+  const { colors } = useAppTheme();
+  const queryClient = useQueryClient();
+  const [partnerCode, setPartnerCode] = useState('');
+  const [partnerConnecting, setPartnerConnecting] = useState(false);
+  const [partnerMessage, setPartnerMessage] = useState<string | null>(null);
+  const [inviteNote, setInviteNote] = useState<string | null>(null);
+  const myCodeQuery = useQuery({
+    queryKey: queryKeys.partner.myCode(),
+    queryFn: async () => {
+      const r = await getMyPartnerCode();
+      if (!r.success) throw r.error;
+      return r.data;
+    },
+    staleTime: Infinity,
+  });
+  const partnerQuery = useQuery({
+    queryKey: queryKeys.partner.current(),
+    queryFn: async () => {
+      const r = await getPartner();
+      if (!r.success) throw r.error;
+      return r.data;
+    },
+  });
+  const handleConnectPartner = async () => {
+    if (!partnerCode.trim() || partnerConnecting) return;
+    setPartnerConnecting(true);
+    const r = await connectPartner(partnerCode);
+    setPartnerConnecting(false);
+    if (r.success) {
+      setPartnerCode('');
+      setPartnerMessage(null);
+      queryClient.invalidateQueries({ queryKey: queryKeys.partner.all });
+    } else {
+      setPartnerMessage(r.error?.message ?? 'Connection failed');
+    }
+  };
+  const handleDisconnectPartner = async () => {
+    const r = await disconnectPartner();
+    if (r.success) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.partner.all });
+    }
+  };
+
+  // THE INVITE LINK - `<origin>/partner?code=<my code>`, the page's own
+  // origin on the web. One note line under the buttons speaks the
+  // outcome in words (the native share sheet and the mail app speak for
+  // themselves).
+  const inviteUrl = useMemo(
+    () => (myCodeQuery.data ? buildPartnerInviteUrl(myCodeQuery.data, getPartnerInviteOrigin()) : ''),
+    [myCodeQuery.data],
+  );
+  const handleShareInvite = async () => {
+    if (!inviteUrl) return;
+    setInviteNote(null);
+    if (!isWeb) {
+      await Share.share({ url: inviteUrl });
+      return;
+    }
+    const nav = navigator as Navigator & {
+      share?: (data: { title: string; url: string }) => Promise<void>;
+    };
+    if (typeof nav.share === 'function') {
+      await nav.share({ title: PARTNER_INVITE_SHARE_TITLE, url: inviteUrl });
+      return;
+    }
+    // No share sheet: the clipboard, then the words.
+    if (nav.clipboard?.writeText) {
+      await nav.clipboard.writeText(inviteUrl);
+    } else {
+      await setStringAsync(inviteUrl);
+    }
+    setInviteNote('Link copied');
+  };
+  const handleEmailInvite = () => {
+    if (!inviteUrl) return;
+    setInviteNote(null);
+    void Linking.openURL(buildPartnerInviteMailto(inviteUrl));
+  };
+
+  const connectDisabled = partnerConnecting || !partnerCode.trim();
+
+  return (
+    <SettingsBoardShell title="Training partner" testID="settings-partner-scroll">
+      <View style={settingsStyles.block}>
+        {partnerQuery.data ? (
+          <View style={[settingsStyles.ruledRow, { borderBottomColor: colors.border }]}>
+            <Text style={[settingsStyles.rowText, { color: colors.text }]}>
+              {partnerQuery.data.partnerDisplayName || 'Connected'}
+            </Text>
+            <Text style={[settingsStyles.note, { color: colors.textSecondary }]}>
+              Linked since {formatMonthDay(partnerQuery.data.connectedAt)}
+            </Text>
+            <Pressable
+              onPress={handleDisconnectPartner}
+              accessibilityRole="button"
+              accessibilityLabel="Disconnect training partner"
+              style={({ pressed }) => [
+                settingsStyles.textButton,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
+              testID="partner-disconnect"
+            >
+              <Text style={[settingsStyles.textButtonWord, { color: colors.text }]}>
+                Disconnect
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {inviteUrl ? (
+          <View style={settingsStyles.inviteBlock} testID="settings-partner-invite">
+            <Text style={[settingsStyles.subLabel, { color: colors.textMuted }]}>Your invite</Text>
+            <PartnerInviteQr url={inviteUrl} testID="settings-partner-qr" />
+            <View style={settingsStyles.inviteRow}>
+              <Pressable
+                onPress={handleShareInvite}
+                accessibilityRole="button"
+                accessibilityLabel="Share the link"
+                style={({ pressed }) => [
+                  settingsStyles.textButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="settings-partner-share"
+              >
+                <Text style={[settingsStyles.textButtonWord, { color: colors.text }]}>
+                  Share the link
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleEmailInvite}
+                accessibilityRole="button"
+                accessibilityLabel="Send by email"
+                style={({ pressed }) => [
+                  settingsStyles.textButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="settings-partner-email"
+              >
+                <Text style={[settingsStyles.textButtonWord, { color: colors.text }]}>
+                  Send by email
+                </Text>
+              </Pressable>
+            </View>
+            {inviteNote ? (
+              <Text style={[settingsStyles.note, { color: colors.textSecondary }]} testID="settings-partner-note">
+                {inviteNote}
+              </Text>
+            ) : null}
+            <Text style={[settingsStyles.note, { color: colors.textSecondary }]}>
+              {partnerQuery.data
+                ? 'You are linked. Share the link only to relink.'
+                : 'They scan it, or you send the link. No code to type.'}
+            </Text>
+          </View>
+        ) : null}
+        {partnerQuery.data ? null : (
+          <View>
+            <Text style={[settingsStyles.subLabel, { color: colors.textMuted }]}>Or enter a code</Text>
+            <View style={settingsStyles.fieldLine}>
+              <MobileInput
+                label=""
+                value={partnerCode}
+                onChangeText={(text) => {
+                  setPartnerCode(text);
+                  if (partnerMessage) setPartnerMessage(null);
+                }}
+                placeholder="Their partner code"
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[settingsStyles.bareField, settingsStyles.fieldFlush, settingsStyles.fieldGrow]}
+                testID="partner-code-input"
+              />
+              <Pressable
+                onPress={handleConnectPartner}
+                accessibilityRole="button"
+                accessibilityLabel="Connect training partner"
+                disabled={connectDisabled}
+                style={({ pressed }) => [
+                  settingsStyles.textButton,
+                  settingsStyles.lineButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="partner-connect"
+              >
+                <Text
+                  style={[
+                    settingsStyles.textButtonWord,
+                    { color: connectDisabled ? colors.textMuted : colors.text },
+                  ]}
+                >
+                  {partnerConnecting ? 'Connecting…' : 'Connect'}
+                </Text>
+              </Pressable>
+            </View>
+            {partnerMessage ? (
+              <Text style={[settingsStyles.fieldError, { color: colors.brandText }]}>
+                {partnerMessage}
+              </Text>
+            ) : null}
+          </View>
+        )}
+        {myCodeQuery.data ? (
+          <Text
+            style={[settingsStyles.note, settingsStyles.noteSpaced, { color: colors.textSecondary }]}
+            selectable
+            testID="settings-partner-code"
+          >
+            Your code: {myCodeQuery.data}
+          </Text>
+        ) : null}
+      </View>
+    </SettingsBoardShell>
+  );
+}

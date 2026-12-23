@@ -1,5 +1,5 @@
 // __tests__/app/settingsPartnerInvite.test.tsx
-// Settings, Training partner (Q2): the invite block - `Your invite`
+// Settings, Training partner screen (Q2; Q7 moved it to its own screen): the invite block - `Your invite`
 // over the QR, two text buttons, the meta line - with no partner, and
 // the linked words with one; the fallback field and `Your code:` stay.
 // Share the link uses navigator.share when the browser has it, else
@@ -27,7 +27,8 @@ import {
   buildPartnerInviteMailto,
   buildPartnerInviteUrl,
 } from '../../utils';
-import SettingsScreen from '../../app/settings';
+// Q7: the invite moved with its section to app/settings/partner.tsx.
+import SettingsScreen from '../../app/settings/partner';
 import type { Profile } from '../../shared/types';
 
 const MY_CODE = 'pc_KOBA_2026';
@@ -46,7 +47,9 @@ function byId(container: HTMLElement, id: string): HTMLElement | null {
   return container.querySelector(`[testid="${id}"]`);
 }
 
-function renderSettings(partner: { partnerDisplayName: string } | null) {
+function renderSettings(
+    partner: { partnerDisplayName: string; connectedAt?: string } | null,
+  ) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } },
   });
@@ -96,7 +99,7 @@ afterEach(() => {
 
 const inviteUrl = () => buildPartnerInviteUrl(MY_CODE, window.location.origin);
 
-describe('SettingsScreen, the partner invite (Q2)', () => {
+describe('Settings, the Training partner screen (Q2)', () => {
   it('with no partner: the invite block, the meta line, the fallback field and Your code', async () => {
     const { container, getByText, queryByText } = renderSettings(null);
 
