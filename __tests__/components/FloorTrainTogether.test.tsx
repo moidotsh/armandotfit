@@ -991,3 +991,70 @@ describe('Floor - train together (Q14): a swap carries over', () => {
     expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe('Flat Barbell Bench Press');
   });
 });
+
+// Q17: a station is shared when her PLAN holds the lift, not only once she
+// has logged it - the coach logs her first set.
+describe('Floor - train together (Q17): shared by plan', () => {
+  const PLAN = [{ position: 1, exerciseName: ' lat pulldown ', setupLabel: null }];
+
+  function plannedSession(): SessionWithDetails {
+    return { ...makePartnerSession(0), plan: PLAN };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  it('(a) her plan holds the lift, none logged: the switch renders and her first set logs, the lift created', async () => {
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      ok({ loggedExerciseId: 'le-tina-new', queued: false }),
+    );
+    spyOnPartner({ running: plannedSession() });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+    expect(logSpy.mock.calls[0][0]).toBe(PARTNER_SESSION);
+    expect(logSpy.mock.calls[0][1]).toEqual({ exerciseName: 'Lat Pulldown' });
+  });
+
+  it('(b) her plan without the lift, none logged: no switch, no write', async () => {
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner');
+    spyOnPartner({
+      running: { ...makePartnerSession(0), plan: [{ position: 1, exerciseName: 'Row', setupLabel: null }] },
+    });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it('(c) no plan on her session, a logged lift: shared (the older-session fallback)', async () => {
+    spyOnPartner({ running: makePartnerSession(1) });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+  });
+});

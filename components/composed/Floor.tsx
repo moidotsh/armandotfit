@@ -1068,8 +1068,13 @@ export function Floor() {
   const partnerLoggedSets = partnerStation?.lift?.sets ?? [];
   const partnerSetCount = partnerLoggedSets.length + partnerPendingSets.length;
   // Shared stations only: the switch, her due set and her writes exist
-  // only where her session holds this station's lift.
-  const sharedStation = attached && partnerLiftsToday.length > 0;
+  // only where her session holds this station's lift - on her plan (Q15,
+  // from the moment she starts) or, on an older session with no plan, as a
+  // logged lift.
+  const partnerHasStation = (name: string) =>
+    (partner.plan ?? []).some((s) => s.exerciseName.trim().toLowerCase() === name) ||
+    (partner.plan === null && partnerLiftsToday.length > 0);
+  const sharedStation = attached && partnerHasStation(movementName);
 
   // Q14: a swap she made on a station I share. Pending while my station
   // still holds the old lift; after it applies the note follows the
