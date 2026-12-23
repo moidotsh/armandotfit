@@ -3346,6 +3346,20 @@ export function Floor() {
             onSwap={(next) => {
               const target = pickerFor;
               if (!target) return;
+              // Q13: a swap on a shared attached station (the Q12
+              // condition) is written to the partner's running session
+              // as one tagged row, so her phone reads the change too.
+              if (exercise && sharedStation && partnerAttachedId) {
+                void WorkoutService.recordPartnerSwap(partnerAttachedId, {
+                  position: exercise.position,
+                  fromName: exercise.exerciseName,
+                  toName: next.exerciseName,
+                  setupLabel: exercise.setupLabel,
+                  loadBasis: exercise.loadBasis,
+                  loadUnit: exercise.loadUnit,
+                  eachSide: exercise.eachSide,
+                });
+              }
               swapDraftExercise(target, next, history);
               setPickerFor(null);
               showToast('success', next.exerciseName);

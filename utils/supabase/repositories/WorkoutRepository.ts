@@ -864,6 +864,9 @@ export class WorkoutRepository
     sessionId: string,
     lifts: ReadonlyArray<LoggedExerciseInputDTO>,
     loggedByPartner: boolean,
+    /** Keep each DTO's own `position` instead of numbering after the
+     *  session's last row (the partner swap row sits at its station). */
+    keepPosition = false,
   ): Promise<RepositoryResult<LoggedExerciseWithSets[]>> {
     try {
       const who = await this.signedInUserId();
@@ -881,13 +884,14 @@ export class WorkoutRepository
       const built: LoggedExerciseWithSets[] = [];
       for (const input of lifts) {
         position += 1;
+        const atPosition = keepPosition ? input.position : position;
         const exerciseIdRes = await this.resolveExerciseId(input.exerciseName, userId);
         if (!exerciseIdRes.success) throw exerciseIdRes.error;
 
         const { data: exRow, error: exErr } = await supabase
           .from(WorkoutRepository.LOGGED_EXERCISES)
           .insert({
-            ...toLoggedExerciseInsert(sessionId, exerciseIdRes.data, { ...input, position }),
+            ...toLoggedExerciseInsert(sessionId, exerciseIdRes.data, { ...input, position: atPosition }),
             logged_by: loggedByPartner ? userId : null,
           })
           .select('*')
@@ -2151,7 +2155,9 @@ export function toLoggedExerciseInsert(
     session_id: sessionId,
     exercise_id: exerciseId,
     position: input.position,
-    tags: isLegacyDto ? (input.tags ?? []) : [],
+    // A new-shape row keeps the tags a caller sends on purpose (Q13: the
+    // partner swap marker); the save path sends none and writes [].
+    tags: input.tags ?? [],
     setup_label: isLegacyDto ? null : normalizeSetupLabel(input.setupLabel),
     load_basis: isLegacyDto ? null : (toLoadBasis(input.loadBasis) ?? 'total'),
     load_unit: isLegacyDto ? null : toLoadUnit(input.loadUnit),

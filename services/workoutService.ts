@@ -90,6 +90,48 @@ export interface PartnerSetLog {
   queued: boolean;
 }
 
+/** A swap made on one phone, to carry to the partner's session (Q13). */
+export interface PartnerSwap {
+  position: number;
+  fromName: string;
+  toName: string;
+  setupLabel: string | null;
+  loadBasis: LoadBasis | null;
+  loadUnit: WeightUnit | null;
+  eachSide: boolean | null;
+}
+
+/** A swap read back from a session's rows: the station and the change. */
+export interface PartnerSwapRead {
+  position: number;
+  fromName: string;
+  toName: string;
+}
+
+/** The marker on a swap row's tag: `swapped:<the old lift, lowercased and trimmed>`. */
+export const SWAP_TAG_PREFIX = 'swapped:';
+
+/** The old lift's name as the tag carries it: lowercased and trimmed. */
+export function swapTagName(fromName: string): string {
+  return fromName.toLowerCase().trim();
+}
+
+/** The old lift's name from a row's tags, verbatim; null when the row is not a swap. */
+export function swapTagFromName(tags: ReadonlyArray<string>): string | null {
+  const tag = tags.find((item) => item.startsWith(SWAP_TAG_PREFIX));
+  return tag ? tag.slice(SWAP_TAG_PREFIX.length) : null;
+}
+
+/** Every swap recorded in a session, in row order (the Floor's read side). */
+export function partnerSwapsToday(
+  partnerSession: Pick<SessionWithDetails, 'exercises'> | null | undefined,
+): PartnerSwapRead[] {
+  return (partnerSession?.exercises ?? []).flatMap((lift) => {
+    const fromName = swapTagFromName(lift.tags);
+    return fromName == null ? [] : [{ position: lift.position, fromName, toName: lift.exerciseName }];
+  });
+}
+
 /** The partner link as the phone last read it, per lifter. */
 interface PartnerLinkCache {
   userId: string;
@@ -408,8 +450,9 @@ export class WorkoutService {
     sessionId: ID,
     lifts: ReadonlyArray<LoggedExerciseInputDTO>,
     loggedByPartner: boolean,
+    keepPosition = false,
   ): Promise<RepositoryResult<LoggedExerciseWithSets[]>> {
-    return workoutRepository.appendLifts(sessionId, lifts, loggedByPartner);
+    return workoutRepository.appendLifts(sessionId, lifts, loggedByPartner, keepPosition);
   }
 
   /** Write rating / tags / note / setup facts on an existing lift. */
@@ -489,6 +532,48 @@ export class WorkoutService {
     );
     if (!created.success) return failed(created);
     return ok({ loggedExerciseId: created.data[0]?.id ?? null, queued: false });
+  }
+
+  /**
+   * Record a swap made while training together (Q13) as ONE row in
+   * the partner's running session - the same `appendLifts` path a
+   * missing partner lift takes - marked by its tag, with no sets.
+   * Idempotent: a row already at this position with the same tag and
+   * the same new lift writes nothing (answers null).
+   */
+  static async recordPartnerSwap(
+    partnerSessionId: ID,
+    swap: PartnerSwap,
+  ): Promise<RepositoryResult<ID | null>> {
+    const found = await workoutRepository.findByIdWithDetails(partnerSessionId);
+    if (!found.success) return err(found.error.message, found.error.code);
+    const duplicate = found.data?.exercises.some(
+      (lift) =>
+        lift.position === swap.position &&
+        lift.exerciseName === swap.toName &&
+        swapTagFromName(lift.tags) === swapTagName(swap.fromName),
+    );
+    if (duplicate) return ok(null);
+
+    const created = await workoutRepository.appendLifts(
+      partnerSessionId,
+      [
+        {
+          exerciseName: swap.toName,
+          position: swap.position,
+          setupLabel: swap.setupLabel,
+          loadBasis: swap.loadBasis,
+          loadUnit: swap.loadUnit,
+          eachSide: swap.eachSide,
+          tags: [SWAP_TAG_PREFIX + swapTagName(swap.fromName)],
+          sets: [],
+        },
+      ],
+      true,
+      true,
+    );
+    if (!created.success) return err(created.error.message, created.error.code);
+    return ok(created.data[0]?.id ?? null);
   }
 
   /** Recent sessions for the home dashboard (headers only). */

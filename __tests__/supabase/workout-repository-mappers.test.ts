@@ -198,13 +198,13 @@ describe('each_side - the sides fact round trip (20a-each-side-data)', () => {
 });
 
 describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
-  it('writes normalized setup_label, explicit load_basis, and empty tags for new rows', () => {
+  it('writes normalized setup_label, explicit load_basis, and the tags the caller sends (none -> []; Q13: a swap row carries its marker)', () => {
     const dto: LoggedExerciseInputDTO = {
       exerciseName: 'Dumbbell Curl',
       position: 2,
       setupLabel: '  incline   bench  ',
       loadBasis: 'per-side',
-      tags: ['per-arm', 'seated'], // ignored on new writes — no transitional marker
+      tags: ['per-arm', 'seated'], // kept as sent; the save path sends none
       note: '30 deg',
       rating: 'right',
       sets: [{ reps: 10, weight: 15 }],
@@ -214,7 +214,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       session_id: 's-1',
       exercise_id: 'ex-1',
       position: 2,
-      tags: [],
+      tags: ['per-arm', 'seated'],
       setup_label: 'incline bench',
       load_basis: 'per-side',
       load_unit: null,

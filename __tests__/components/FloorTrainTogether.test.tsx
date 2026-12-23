@@ -798,3 +798,96 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
+
+// Q13 (owner, 2026-12-23): "the swaps on one phone carry over". A swap
+// applied on a station that is attached AND shared (the Q12 condition)
+// is written to the partner's running session with the station's facts;
+// on any other station nothing is written.
+describe('Floor - train together (Q13): the swap carries to her session', () => {
+  function reactProps(el: Element): Record<string, unknown> {
+    const key = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+    return key ? (el[key as unknown as keyof typeof el] as unknown as Record<string, unknown>) : {};
+  }
+  function pick(name: string) {
+    const row = document.querySelector(`[aria-label="Swap to ${name}"]`);
+    expect(row).toBeTruthy();
+    fireEvent.click(row!);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  it('a swap on a shared attached station writes recordPartnerSwap with the station facts; an unshared station writes nothing', async () => {
+    const swapSpy = vi.spyOn(WorkoutService, 'recordPartnerSwap').mockResolvedValue(ok('le-1'));
+    spyOnPartner({});
+    seedDraft(
+      [
+        makeExercise(),
+        makeExercise({
+          localId: 'ex-2',
+          exerciseSlug: 'flat-barbell-bench-press',
+          exerciseName: 'Flat Barbell Bench Press',
+          position: 2,
+          setupLabel: 'paused',
+        }),
+      ],
+      PARTNER_SESSION,
+    );
+    const { container, unmount } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    // Station 1: Tina holds Lat Pulldown here too - the swap is hers to see.
+    fireEvent.click(container.querySelector('[aria-label="Change Lat Pulldown"]')!);
+    const search = document.querySelector('[testid="live-swap-picker-search"]');
+    expect(search).not.toBeNull();
+    await act(async () => {
+      (reactProps(search!).onChangeText as (t: string) => void)('flat barbell bench press');
+    });
+    pick('Flat Barbell Bench Press');
+    await waitFor(() =>
+      expect(swapSpy).toHaveBeenCalledWith(PARTNER_SESSION, {
+        position: 1,
+        fromName: 'Lat Pulldown',
+        toName: 'Flat Barbell Bench Press',
+        setupLabel: null,
+        loadBasis: 'total',
+        loadUnit: null,
+        eachSide: null,
+      }),
+    );
+    swapSpy.mockClear();
+    unmount();
+
+    // Station 1 alone, now Flat Barbell Bench Press (Tina does not hold
+    // it): attached but not shared - no write.
+    seedDraft(
+      [makeExercise({ exerciseSlug: 'flat-barbell-bench-press', exerciseName: 'Flat Barbell Bench Press' })],
+      PARTNER_SESSION,
+    );
+    const again = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(again.container.querySelector('[testid="logger-who"]')).toBeNull());
+    fireEvent.click(again.container.querySelector('[aria-label="Change Flat Barbell Bench Press"]')!);
+    const search2 = document.querySelector('[testid="live-swap-picker-search"]');
+    await act(async () => {
+      (reactProps(search2!).onChangeText as (t: string) => void)('lat pulldown');
+    });
+    pick('Lat Pulldown');
+    expect(swapSpy).not.toHaveBeenCalled();
+  });
+});
