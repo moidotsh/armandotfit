@@ -19,8 +19,8 @@ export interface FakeDb {
   sets: Row[];
   users: Row[];
   exercises: Array<{ id: string; name: string; user_id: string | null }>;
-  /** The signed-in lifter's training_partners row, or null. */
-  partner: { partner_id: string } | null;
+  /** The signed-in lifter (user-1)'s own training_partners row, or null. */
+  partner: { user_id: string; partner_id: string } | null;
   writes: string[];
 }
 
@@ -39,7 +39,7 @@ export function resetDb(): FakeDb {
     sets: [],
     users: [{ id: 'user-2', display_name: 'Tina', weight_unit: 'kg' }],
     exercises: [{ id: 'ex-lat', name: 'Lat Pulldown', user_id: null }],
-    partner: { partner_id: 'user-2' },
+    partner: { user_id: 'user-1', partner_id: 'user-2' },
     writes: [],
   };
   pendingFailure = null;

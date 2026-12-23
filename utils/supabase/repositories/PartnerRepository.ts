@@ -1,8 +1,19 @@
 // utils/supabase/repositories/PartnerRepository.ts
 //
-// THE TRAINING PARTNER REPOSITORY — the eighth table's data layer.
+// THE TRAINING PARTNER REPOSITORY - the eighth table's data layer.
 // Connect by partner code (mutual), disconnect, and read-through for
 // the partner's recent sessions (the couple page's live section).
+//
+// THE CONNECT (Q1, 2026-12-22): the two rows of a link are written in
+// TWO statements, the caller's own row first and the partner's
+// reciprocal row second, so the reciprocal policy
+// (training_partners_reciprocal_insert, 20270503000003) sees the
+// caller's row when it checks the second. Every step is checked and a
+// refused one returns the database's message in words. Every read of
+// training_partners is scoped to the caller's own row: a linked
+// lifter sees two rows (their own and the partner's pointing at them),
+// so an unscoped single-row read fails. The signed-in id comes from
+// the session (supabase.auth.getUser), never from the client.
 
 import { supabase } from '../client';
 import { ok, err, RepositoryErrorCode, type RepositoryResult } from './types';
@@ -23,10 +34,34 @@ export interface PartnerSessionSummary {
   tonnageKg: number;
 }
 
+/** A message in words for any error shape. A PostgREST error is a
+ *  plain object (message, hint, code, error_description), an Error
+ *  carries its message: read those, never String(e) - which prints
+ *  "[object Object]". */
+function errorMessage(e: unknown): string {
+  if (e instanceof Error && e.message) return e.message;
+  if (e && typeof e === 'object') {
+    const o = e as Record<string, unknown>;
+    for (const key of ['message', 'hint', 'code', 'error_description']) {
+      const v = o[key];
+      if (typeof v === 'string' && v.trim()) return v;
+    }
+  }
+  if (typeof e === 'string' && e.trim()) return e;
+  return 'Something went wrong';
+}
+
 function fail(op: string, e: unknown): RepositoryResult<never> {
-  const message = e instanceof Error ? e.message : String(e);
+  const message = errorMessage(e);
   logger.warn('general', `PartnerRepository.${op}: ${message}`);
   return err(`Partner: ${message}`, RepositoryErrorCode.UNKNOWN);
+}
+
+/** The signed-in lifter's id from the session, or null. */
+async function signedInId(): Promise<string | null> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return null;
+  return data.user.id;
 }
 
 /** Look up a user by their partner code (read-only, RLS-public). */
@@ -49,39 +84,62 @@ export async function findByPartnerCode(
   }
 }
 
-/** Connect to a partner — writes both directions (mutual). */
+/** Connect to a partner - writes both directions (mutual), the
+ *  caller's row first so the reciprocal policy admits the partner's. */
 export async function connectPartner(
   partnerCode: string,
 ): Promise<RepositoryResult<TrainingPartner>> {
   try {
+    // (a) the lookup
     const lookup = await findByPartnerCode(partnerCode);
     if (!lookup.success) return lookup;
     const partner = lookup.data;
 
+    // (b) the signed-in id (from the session), and the lifter's own row
+    const meId = await signedInId();
+    if (!meId) return err('Not signed in', RepositoryErrorCode.UNAUTHORIZED);
+    if (meId === partner.id) {
+      return err('That is your own partner code', RepositoryErrorCode.VALIDATION_ERROR);
+    }
     const { data: me, error: meErr } = await supabase
       .from('users')
       .select('id, display_name')
-      .single();
-    if (meErr) throw meErr;
-    if (!me) return err('Not signed in', RepositoryErrorCode.UNKNOWN);
+      .eq('id', meId)
+      .maybeSingle();
+    if (meErr) return fail('connectPartner', meErr);
+    if (!me) return err('Not signed in', RepositoryErrorCode.UNAUTHORIZED);
 
-    await supabase.from('training_partners').delete().eq('user_id', me.id);
-    await supabase.from('training_partners').delete().eq('partner_id', me.id);
+    // (c) clear both directions: my row, and any stale row pointing at
+    //     me (training_partners_reciprocal_delete admits both).
+    const { error: ownDelErr } = await supabase
+      .from('training_partners')
+      .delete()
+      .eq('user_id', meId);
+    if (ownDelErr) return fail('connectPartner', ownDelErr);
+    const { error: staleDelErr } = await supabase
+      .from('training_partners')
+      .delete()
+      .eq('partner_id', meId);
+    if (staleDelErr) return fail('connectPartner', staleDelErr);
 
-    const { error: insErr } = await supabase.from('training_partners').insert([
-      {
-        user_id: me.id,
-        partner_id: partner.id,
-        partner_display_name: partner.displayName,
-      },
-      {
-        user_id: partner.id,
-        partner_id: me.id,
-        partner_display_name: me.display_name ?? '',
-      },
-    ]);
-    if (insErr) throw insErr;
+    // (d) MY row first
+    const { error: ownInsErr } = await supabase.from('training_partners').insert({
+      user_id: meId,
+      partner_id: partner.id,
+      partner_display_name: partner.displayName,
+    });
+    if (ownInsErr) return fail('connectPartner', ownInsErr);
 
+    // (e) the partner's row second - a separate statement, admitted by
+    //     training_partners_reciprocal_insert because (d) exists now.
+    const { error: recipInsErr } = await supabase.from('training_partners').insert({
+      user_id: partner.id,
+      partner_id: meId,
+      partner_display_name: me.display_name ?? '',
+    });
+    if (recipInsErr) return fail('connectPartner', recipInsErr);
+
+    // (f) the partner
     return ok({
       partnerId: partner.id,
       partnerDisplayName: partner.displayName,
@@ -92,31 +150,36 @@ export async function connectPartner(
   }
 }
 
-/** Disconnect — removes both directions. */
+/** Disconnect - removes both directions (one delete; either
+ *  direction is admitted by training_partners_reciprocal_delete). */
 export async function disconnectPartner(): Promise<RepositoryResult<null>> {
   try {
-    const { data: me } = await supabase.from('users').select('id').single();
-    if (!me) return err('Not signed in', RepositoryErrorCode.UNKNOWN);
+    const meId = await signedInId();
+    if (!meId) return err('Not signed in', RepositoryErrorCode.UNAUTHORIZED);
 
     const { error } = await supabase
       .from('training_partners')
       .delete()
-      .or(`user_id.eq.${me.id},partner_id.eq.${me.id}`);
-    if (error) throw error;
+      .or(`user_id.eq.${meId},partner_id.eq.${meId}`);
+    if (error) return fail('disconnectPartner', error);
     return ok(null);
   } catch (e) {
     return fail('disconnectPartner', e);
   }
 }
 
-/** Get the current partner (if connected). */
+/** Get the current partner (if connected): the CALLER's own row. */
 export async function getPartner(): Promise<RepositoryResult<TrainingPartner | null>> {
   try {
+    const meId = await signedInId();
+    if (!meId) return err('Not signed in', RepositoryErrorCode.UNAUTHORIZED);
+
     const { data, error } = await supabase
       .from('training_partners')
       .select('partner_id, partner_display_name, created_at')
+      .eq('user_id', meId)
       .maybeSingle();
-    if (error) throw error;
+    if (error) return fail('getPartner', error);
     if (!data) return ok(null);
     return ok({
       partnerId: data.partner_id,
@@ -128,30 +191,40 @@ export async function getPartner(): Promise<RepositoryResult<TrainingPartner | n
   }
 }
 
-/** Get the signed-in user's own partner code. */
+/** Get the signed-in user's own partner code: their own users row,
+ *  exactly one (id = the signed-in id). */
 export async function getMyPartnerCode(): Promise<RepositoryResult<string>> {
   try {
+    const meId = await signedInId();
+    if (!meId) return err('Not signed in', RepositoryErrorCode.UNAUTHORIZED);
+
     const { data, error } = await supabase
       .from('users')
       .select('partner_code')
-      .single();
-    if (error) throw error;
+      .eq('id', meId)
+      .maybeSingle();
+    if (error) return fail('getMyPartnerCode', error);
     return ok(data?.partner_code ?? '');
   } catch (e) {
     return fail('getMyPartnerCode', e);
   }
 }
 
-/** The partner's recent sessions (read-through via RLS). */
+/** The partner's recent sessions (read-through via RLS): the partner
+ *  id is read from the caller's own row. */
 export async function getPartnerRecentSessions(
   limit = 5,
 ): Promise<RepositoryResult<PartnerSessionSummary[]>> {
   try {
+    const meId = await signedInId();
+    if (!meId) return err('Not signed in', RepositoryErrorCode.UNAUTHORIZED);
+
     const { data: partner, error: pErr } = await supabase
       .from('training_partners')
       .select('partner_id')
+      .eq('user_id', meId)
       .maybeSingle();
-    if (pErr) throw pErr;
+    if (pErr) return fail('getPartnerRecentSessions', pErr);
     if (!partner) return ok([]);
 
     const { data, error } = await supabase
@@ -171,7 +244,7 @@ export async function getPartnerRecentSessions(
       .order('started_at', { ascending: false })
       .limit(limit);
 
-    if (error) throw error;
+    if (error) return fail('getPartnerRecentSessions', error);
 
     const summaries: PartnerSessionSummary[] = (data ?? []).map(
       (s: Record<string, unknown>) => {
