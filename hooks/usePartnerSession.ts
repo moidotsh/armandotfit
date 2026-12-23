@@ -9,6 +9,15 @@
 // front and after every partner write (`refresh`). It reports `running`.
 // Without a linked partner it does nothing at all.
 //
+// THE TICK (Q5, owner report 2026-12-22): two people at the same bench keep
+// the app in the foreground, so the front rule alone never re-reads - she
+// starts her session and his Home never shows the row. While a partner is
+// linked and the app is active, the RUNNING session read alone repeats
+// every PARTNER_RUNNING_POLL_MS; the facts and the history are not polled
+// (they change only by a write, which `refresh` already covers). The timer
+// stops on unmount and while the app is in the background, and restarts
+// with the front rule on return.
+//
 // The partner's facts are READ here, never copied (D2): nothing in this
 // hook writes, and nothing of the partner's reaches the signed-in
 // lifter's draft or history - the Floor resolves the partner's side from
@@ -63,6 +72,12 @@ export const EMPTY_PARTNER_SESSION: PartnerSessionContext = {
   refresh: async () => {},
 };
 
+/** How often the running-session read repeats while a partner is linked
+ *  and the app is in the foreground (Q5). Long enough to be quiet, short
+ *  enough that a session the partner starts shows on Home while both
+ *  lifters stand at the bench. */
+export const PARTNER_RUNNING_POLL_MS = 20_000;
+
 type Reads = Omit<PartnerSessionContext, 'partnerId' | 'refresh'>;
 
 const IDLE_READS: Reads = {
@@ -81,6 +96,7 @@ export function usePartnerSession(): PartnerSessionContext {
   const queryClient = useQueryClient();
   const [partnerId, setPartnerId] = useState<ID | null>(null);
   const [reads, setReads] = useState<Reads>(IDLE_READS);
+  const [active, setActive] = useState(() => AppState.currentState === 'active');
 
   // THE LINK - the signed-in lifter's partner, fresh online and kept per
   // lifter for an offline moment (P1's resolveTrainingPartner). Without
@@ -143,6 +159,7 @@ export function usePartnerSession(): PartnerSessionContext {
   useEffect(() => {
     if (!partnerId) return;
     const onChange = (state: string) => {
+      setActive(state === 'active');
       if (state !== 'active') return;
       void load();
       const openId = useWorkoutStore.getState().draft?.serverSessionId ?? null;
@@ -157,6 +174,34 @@ export function usePartnerSession(): PartnerSessionContext {
     const subscription = AppState.addEventListener('change', onChange);
     return () => subscription.remove();
   }, [partnerId, load]);
+
+  // THE TICK - only the running session, and never a `loading` flip: the
+  // first read has landed by now, and a poll every 20 seconds must not
+  // blink the screens that wait on `loading`. A failed poll keeps the last
+  // known state, as `load` does.
+  const pollRunning = useCallback(async () => {
+    if (!partnerId) return;
+    const running = await WorkoutService.getRunningSession(partnerId);
+    if (!running.success) return;
+    const session = running.data;
+    setReads((prev) => ({
+      ...prev,
+      running: session != null,
+      session,
+      known: true,
+    }));
+  }, [partnerId]);
+
+  // While a partner is linked and the app is active, the read repeats on
+  // the timer; unmount, a lost link or the background clears it. Without
+  // a partner the timer is never created (no read, no timer).
+  useEffect(() => {
+    if (!partnerId || !active) return;
+    const timer = setInterval(() => {
+      void pollRunning();
+    }, PARTNER_RUNNING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [partnerId, active, pollRunning]);
 
   return { partnerId, ...reads, refresh: load };
 }

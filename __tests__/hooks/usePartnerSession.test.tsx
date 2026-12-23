@@ -7,13 +7,22 @@
 // return to the front the open session's rows refetch once with it, and
 // nothing refetches for a lifter without a partner. The service is spied
 // at its boundary (T2).
+//
+// Q5 (the live row): while a partner is linked and the app is active, only
+// the running-session read repeats on the timer (fake timers on the
+// interval pair only; waitFor polls on setInterval, so the block settles
+// the reads by hand).
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import * as RN from 'react-native';
-import { usePartnerSession, EMPTY_PARTNER_SESSION } from '../../hooks/usePartnerSession';
+import {
+  usePartnerSession,
+  EMPTY_PARTNER_SESSION,
+  PARTNER_RUNNING_POLL_MS,
+} from '../../hooks/usePartnerSession';
 import { WorkoutService } from '../../services/workoutService';
 import { ok } from '../../utils/supabase/repositories';
 import { queryKeys } from '../../lib/react-query';
@@ -226,5 +235,126 @@ describe('usePartnerSession (train together, P2)', () => {
     expect(running).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
     useWorkoutStore.setState({ draft: null, isSessionActive: false });
+  });
+});
+
+describe('usePartnerSession (Q5, the live row: the running-session tick)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    useNetworkStore.getState().setOnline();
+    onAppState = null;
+    vi.spyOn(RN.AppState, 'addEventListener').mockImplementation((_type, handler) => {
+      onAppState = handler as (state: string) => void;
+      return { remove: () => {} };
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useAuthStore.setState({ userId: null, status: 'unauthenticated' } as never);
+  });
+
+  async function tick(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  // waitFor polls on setInterval, which is faked here: flush the reads by
+  // hand until the condition holds (bounded, then asserted).
+  async function settle(check: () => boolean) {
+    for (let i = 0; i < 20 && !check(); i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(check()).toBe(true);
+  }
+
+  it('Q5: with a partner linked and the app active, the running-session read repeats every 20 s; the facts and the history are read once', async () => {
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    let current: SessionWithDetails | null = null;
+    const running = vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () => ok(current));
+    const facts = vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(
+      ok({ displayName: 'Tina', weightUnit: 'kg' }),
+    );
+    const history = vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    const { result } = renderPartner();
+    await settle(() => result.current.known);
+    expect(PARTNER_RUNNING_POLL_MS).toBe(20_000);
+    expect(running).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(result.current.running).toBe(false);
+
+    // 19 s: nothing yet. At 20 s: one more running read, nothing else.
+    await tick(19_000);
+    expect(running).toHaveBeenCalledTimes(1);
+    await tick(1_000);
+    expect(running).toHaveBeenCalledTimes(2);
+    expect(facts).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
+
+    // She starts her session at the bench: the next tick reports it live.
+    current = session('s-run', false);
+    await tick(20_000);
+    expect(running).toHaveBeenCalledTimes(3);
+    expect(result.current.running).toBe(true);
+    expect(result.current.session?.id).toBe('s-run');
+    expect(result.current.loading).toBe(false);
+    expect(result.current.name).toBe('Tina');
+
+    // Every 20 s, not faster: two more periods, two more reads.
+    await tick(40_000);
+    expect(running).toHaveBeenCalledTimes(5);
+    expect(facts).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
+  });
+
+  it('Q5: the timer stops while the app is backgrounded and resumes on active, and it stops on unmount', async () => {
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    const running = vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(null));
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    const { result, unmount } = renderPartner();
+    await settle(() => result.current.known);
+    expect(running).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Backgrounded: the timer is gone and a minute passes without a read.
+    await act(async () => { onAppState?.('background'); });
+    expect(vi.getTimerCount()).toBe(0);
+    await tick(60_000);
+    expect(running).toHaveBeenCalledTimes(1);
+
+    // Back to the front: the front rule re-reads once, and the tick restarts.
+    await act(async () => { onAppState?.('active'); });
+    await settle(() => running.mock.calls.length === 2);
+    expect(vi.getTimerCount()).toBe(1);
+    await tick(20_000);
+    expect(running).toHaveBeenCalledTimes(3);
+
+    // Unmount: the timer is cleared and nothing more is read.
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await tick(60_000);
+    expect(running).toHaveBeenCalledTimes(3);
+  });
+
+  it('Q5: without a partner no timer starts - no read after 20 s', async () => {
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    const resolve = vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue(null);
+    const running = vi.spyOn(WorkoutService, 'getRunningSession');
+    const { result } = renderPartner();
+    await settle(() => resolve.mock.calls.length === 1);
+    await settle(() => result.current.partnerId === null && !result.current.loading);
+    expect(onAppState).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    await tick(60_000);
+    expect(running).not.toHaveBeenCalled();
+    expect(result.current.running).toBe(false);
+    expect(result.current.known).toBe(false);
   });
 });
