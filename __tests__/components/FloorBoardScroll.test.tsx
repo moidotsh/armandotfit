@@ -585,7 +585,7 @@ describe('d24 — the station says it is finished (count tag, body-type question
     expect(container.querySelector('[testid="stage-next-station"]')?.getAttribute('accessibilitylabel')).toBe('Next station: Barbell Bench Press');
   });
 
-  it('A2 on the Floor — the add cell reads "Add set" over the range on a hairline; A3 bodyweight reads "rate the set"', () => {
+  it('A2 on the Floor — a finished station offers no extra strip cell (Q21); A3 bodyweight reads "rate the set"', () => {
     const qc = makeFloorQueryClient('lb');
     seedDraft([
       d24Station({
@@ -597,11 +597,15 @@ describe('d24 — the station says it is finished (count tag, body-type question
       }),
     ]);
     const { container } = renderFloor(qc);
-    const addCell = container.querySelector('[testid="stage-set-live"]')!;
-    expect(addCell.textContent).toContain('Add set');
-    expect(addCell.textContent).not.toContain('Set 3');
-    expect(flattenedStyle(addCell).borderWidth).toBe(1);
-    expect(flattenedStyle(addCell).borderColor).toBe(theme.colors.light.border);
+    // 2 of 2 logged: the strip ends at the second set — no add cell — and
+    // the revealed board's row holds two cells on one line (no
+    // fourth-column wrap).
+    expect(container.querySelector('[testid="stage-set-live"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-set-planned-3"]')).toBeNull();
+    (container.querySelector('[testid="floor-scroll"]') as unknown as { scrollTo: () => void }).scrollTo = () => {};
+    fireEvent.click(container.querySelector('[testid="stage-map"]')!);
+    expect(container.querySelectorAll('[testid="floor-map-row-0-line-0"] > view')).toHaveLength(2);
+    expect(container.querySelector('[testid="floor-map-row-0-line-1"]')).toBeNull();
     expect(container.querySelector('[testid="armed-set-kicker"]')?.textContent).toBe(
       joinFacts(['All sets done', 'rate the set']),
     );

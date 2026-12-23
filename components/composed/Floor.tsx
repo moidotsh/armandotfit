@@ -1834,7 +1834,11 @@ export function Floor() {
         };
       });
 
-      if (isCurrent) {
+      // Q21 — the current station's live cell leaves the board once the
+      // plan is exactly done, so a finished 3-set lift keeps one row (the
+      // fourth column is what wrapped every row); it returns with a set
+      // beyond the plan, a higher target, or on a free station.
+      if (isCurrent && (exPlanned === 0 || done !== exPlanned)) {
         const nextNum = done + 1;
         cells.push({
           key: `${ex.localId}-live`,

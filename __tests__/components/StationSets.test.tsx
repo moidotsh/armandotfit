@@ -188,10 +188,13 @@ describe('StationSets', () => {
   });
 
   it('d24 — the add cell keeps "Add set" with no target range, stays the live testID, and the done cells keep their ink (a bodyweight station)', () => {
-    const { container, getByText, queryByText } = render(
+    const { container, getAllByText, getByText, queryByText } = render(
       <Wrap>
         <StationSets
-          sets={[{ localId: 'bw1', position: 1, displayWeight: '0', reps: 15 }]}
+          sets={[
+            { localId: 'bw1', position: 1, displayWeight: '0', reps: 15 },
+            { localId: 'bw2', position: 2, displayWeight: '0', reps: 15 },
+          ]}
           plannedSets={1}
           targetRange=""
           unit="lb"
@@ -201,19 +204,59 @@ describe('StationSets', () => {
       </Wrap>,
     );
 
-    // Plan reached: the next cell is the quiet add cell, no range to show.
+    // Plan passed by a logged set: the next cell is the quiet add cell,
+    // no range to show.
     const addCell = container.querySelector('[testid="stage-set-live"]');
     expect(addCell).not.toBeNull();
     expect(getByText('Add set')).toBeTruthy();
     expect(addCell?.textContent).toBe('Add set');
-    expect(queryByText('Set 2')).toBeNull();
+    expect(queryByText('Set 3')).toBeNull();
     expect(flattenedStyle(addCell).borderWidth).toBe(1);
     expect(flattenedStyle(addCell).borderColor).toBe(theme.colors.light.border);
 
     // The logged cell stays a done cell in ink, untouched by the change.
     const done = container.querySelector('[testid="stage-set-row-1"]');
     expect(flattenedStyle(done).backgroundColor).toBe(theme.colors.light.cardAlt);
-    expect(flattenedStyle(getByText(`${X} 15`)).color).toBe(theme.colors.light.text);
+    expect(flattenedStyle(getAllByText(`${X} 15`)[0]).color).toBe(theme.colors.light.text);
+  });
+
+  it('Q21 — no extra cell once the plan is exactly done; it returns with a higher target or a set beyond the plan', () => {
+    const logged = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        localId: `s${i + 1}`,
+        position: i + 1,
+        displayWeight: '100',
+        reps: 8,
+      }));
+    const renderStrip = (sets: ReturnType<typeof logged>, plannedSets: number) =>
+      render(
+        <Wrap>
+          <StationSets sets={sets} plannedSets={plannedSets} targetRange={`8${R}10`} unit="lb" onRemove={() => {}} />
+        </Wrap>,
+      ).container;
+
+    // Target 3, three logged: the strip ends at Set 3 — no planned-4, no
+    // live/add cell, one line.
+    const done3 = renderStrip(logged(3), 3);
+    expect(done3.querySelector('[testid="stage-set-planned-4"]')).toBeNull();
+    expect(done3.querySelector('[testid="stage-set-live"]')).toBeNull();
+    layoutAt(done3, 350);
+    expect(slotWidths(done3, 0)).toHaveLength(3);
+    expect(done3.querySelector('[testid="stage-set-line-1"]')).toBeNull();
+
+    // Target 3, sets still owed: Set 3 is the live cell at two logged, a
+    // planned cell at one.
+    expect(renderStrip(logged(2), 3).querySelector('[testid="stage-set-live"]')?.textContent).toContain('Set 3');
+    expect(renderStrip(logged(1), 3).querySelector('[testid="stage-set-planned-3"]')?.textContent).toContain('Set 3');
+
+    // Target 3, a fourth set logged (the dock's Log set): the fourth cell
+    // is back — done, with the quiet add cell after it.
+    const done4 = renderStrip(logged(4), 3);
+    expect(done4.querySelector('[testid="stage-set-row-4"]')).not.toBeNull();
+    expect(done4.querySelector('[testid="stage-set-live"]')?.textContent).toContain('Add set');
+
+    // Target 4 (planned in the programme): planned-4 from the start.
+    expect(renderStrip(logged(2), 4).querySelector('[testid="stage-set-planned-4"]')).not.toBeNull();
   });
 
   it('shares the strip equally and wraps past five cells at the same width — never sideways', () => {
@@ -225,11 +268,11 @@ describe('StationSets', () => {
     }));
     const { container } = render(
       <Wrap>
-        <StationSets sets={six} plannedSets={6} targetRange={`8${R}10`} unit="lb" onRemove={() => {}} />
+        <StationSets sets={six} plannedSets={5} targetRange={`8${R}10`} unit="lb" onRemove={() => {}} />
       </Wrap>,
     );
 
-    // Six logged sets plus the quiet "Add set" cell: at 350 the share
+    // Six logged sets (one beyond the plan) plus the quiet "Add set" cell: at 350 the share
     // (50) is below the floor, so five go on line 1 at 70 and two wrap.
     layoutAt(container, 350);
     expect(slotWidths(container, 0)).toEqual([70, 70, 70, 70, 70]);

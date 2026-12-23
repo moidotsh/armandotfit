@@ -4,10 +4,11 @@
 // active station's sets under THE TIMETABLE: one done cell per logged set
 // (tinted, with top-left PR stamp on records and top-right 44×44 remove
 // hit target), one red-outlined live cell for the next set, one muted planned
-// cell per remaining planned set, and once the plan is reached that live
+// cell per remaining planned set, and once the plan is passed that live
 // cell goes QUIET as the add cell (d24): a hairline, muted ink, reading
 // "Add set" over the target range. The offer of a set beyond the plan never
-// wears the red of a required one; the count line says the plan is done. Nothing here scrolls sideways (d21):
+// wears the red of a required one; the count line says the plan is done.
+// With the plan exactly done the strip ends at the last set (Q21). Nothing here scrolls sideways (d21):
 // the cells share the strip's measured width equally and wrap onto
 // further lines — same width on every line — once the equal share would
 // fall below the cell floor, all decided by `fitColumns` from
@@ -76,9 +77,15 @@ export function StationSets({
     remainingPlanned.push(n);
   }
 
+  // Q21 — no extra cell on its own: once the plan is exactly done the
+  // strip ends at the last logged set. The cell returns when the target
+  // is higher (planned cells), when a set beyond the plan is logged, or
+  // on a free station; the dock's Log set is the way to add one.
+  const showNext = plannedSets === 0 || sets.length !== plannedSets;
+
   // The strip has no leading cell: every column is a set cell, and the
   // live cell counts as one.
-  const cellCount = sets.length + 1 + remainingPlanned.length;
+  const cellCount = sets.length + (showNext ? 1 : 0) + remainingPlanned.length;
   const { columnWidth, lines } = useMemo(
     () => fitColumns(stripWidth, 0, cellCount),
     [stripWidth, cellCount],
