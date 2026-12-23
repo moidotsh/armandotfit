@@ -19,14 +19,16 @@
 // Stored values, handlers, testIDs and routes are untouched.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { X } from '@tamagui/lucide-icons-2';
+import { setStringAsync } from 'expo-clipboard';
 import {
   MobileInput,
   MobilePrimaryButton,
 } from '../components/MobilePremium';
 import {
   BoardShell,
+  PartnerInviteQr,
   RegisterLine,
   SetupRelabelResultLine,
   SetupRelabelSheet,
@@ -80,7 +82,16 @@ import {
 } from '../services';
 import { SYSTEM_EXERCISES } from '../shared/exercises';
 import { logger } from '../utils/logger';
-import { joinFacts, roundDisplayWeight, toDisplayWeight } from '../utils';
+import {
+  buildPartnerInviteMailto,
+  buildPartnerInviteUrl,
+  getPartnerInviteOrigin,
+  isWeb,
+  joinFacts,
+  PARTNER_INVITE_SHARE_TITLE,
+  roundDisplayWeight,
+  toDisplayWeight,
+} from '../utils';
 import type { WeightUnit } from '../shared/types';
 
 const MS_PER_DAY = 86_400_000;
@@ -399,13 +410,16 @@ export default function SettingsScreen() {
     }
   };
 
-  // THE TRAINING PARTNER — the couples link. Enter each other's
-  // partner code in Settings; the couple page gains its live section.
-  // A failed connect prints under the field (red on paper), never a
-  // toast — the message belongs to the line that caused it.
+  // THE TRAINING PARTNER - the couples link. Nobody types a code
+  // (Q2): the invite is a link with the code inside it, shown as a
+  // QR code over two text buttons (share, email) and sendable as a
+  // link; the typed code stays only as the fallback under it. A
+  // failed connect prints under the field (red on paper), never a
+  // toast - the message belongs to the line that caused it.
   const [partnerCode, setPartnerCode] = useState('');
   const [partnerConnecting, setPartnerConnecting] = useState(false);
   const [partnerMessage, setPartnerMessage] = useState<string | null>(null);
+  const [inviteNote, setInviteNote] = useState<string | null>(null);
   const myCodeQuery = useQuery({
     queryKey: queryKeys.partner.myCode(),
     queryFn: async () => {
@@ -442,6 +456,42 @@ export default function SettingsScreen() {
     if (r.success) {
       queryClient.invalidateQueries({ queryKey: queryKeys.partner.all });
     }
+  };
+
+  // THE INVITE LINK — `<origin>/partner?code=<my code>`, the page's
+  // own origin on the web. One note line under the buttons speaks the
+  // outcome in words (the native share sheet and the mail app speak
+  // for themselves).
+  const inviteUrl = useMemo(
+    () => (myCodeQuery.data ? buildPartnerInviteUrl(myCodeQuery.data, getPartnerInviteOrigin()) : ''),
+    [myCodeQuery.data],
+  );
+  const handleShareInvite = async () => {
+    if (!inviteUrl) return;
+    setInviteNote(null);
+    if (!isWeb) {
+      await Share.share({ url: inviteUrl });
+      return;
+    }
+    const nav = navigator as Navigator & {
+      share?: (data: { title: string; url: string }) => Promise<void>;
+    };
+    if (typeof nav.share === 'function') {
+      await nav.share({ title: PARTNER_INVITE_SHARE_TITLE, url: inviteUrl });
+      return;
+    }
+    // No share sheet: the clipboard, then the words.
+    if (nav.clipboard?.writeText) {
+      await nav.clipboard.writeText(inviteUrl);
+    } else {
+      await setStringAsync(inviteUrl);
+    }
+    setInviteNote('Link copied');
+  };
+  const handleEmailInvite = () => {
+    if (!inviteUrl) return;
+    setInviteNote(null);
+    void Linking.openURL(buildPartnerInviteMailto(inviteUrl));
   };
 
   // YOUR SETUPS (D1–D5, Run B): grouped per movement from the cached
@@ -582,11 +632,14 @@ export default function SettingsScreen() {
         />
       </View>
 
-      {/* THE TRAINING PARTNER — the couples link. One partner at a
-          time; enter their code, they enter yours. Linked: the
-          partner's line and a text button. Not linked: the rule field
-          with Connect at the right end of the same line; a failed
-          connect prints its message under the field. */}
+      {/* THE TRAINING PARTNER - the couples link. One partner at a
+          time. THE INVITE (Q2): `Your invite` over the QR of the
+          link, two text buttons on one row (share, email), one note
+          line under them, then the meta line. Linked: the partner's
+          line and a text button, and the invite block says the link
+          is for a relink (the QR still shows). The fallback: `Or
+          enter a code` with the field and Connect as before; a
+          failed connect prints its message under the field. */}
       <View style={styles.block}>
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Training partner</Text>
         {partnerQuery.data ? (
@@ -609,13 +662,56 @@ export default function SettingsScreen() {
               </Text>
             </Pressable>
           </View>
-        ) : (
-          <View>
-            {myCodeQuery.data ? (
-              <Text style={[styles.note, { color: colors.textSecondary }]}>
-                Your code: {myCodeQuery.data}
+        ) : null}
+        {inviteUrl ? (
+          <View style={styles.inviteBlock} testID="settings-partner-invite">
+            <Text style={[styles.subLabel, { color: colors.textMuted }]}>Your invite</Text>
+            <PartnerInviteQr url={inviteUrl} testID="settings-partner-qr" />
+            <View style={styles.inviteRow}>
+              <Pressable
+                onPress={handleShareInvite}
+                accessibilityRole="button"
+                accessibilityLabel="Share the link"
+                style={({ pressed }) => [
+                  styles.textButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="settings-partner-share"
+              >
+                <Text style={[styles.textButtonWord, { color: colors.text }]}>
+                  Share the link
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleEmailInvite}
+                accessibilityRole="button"
+                accessibilityLabel="Send by email"
+                style={({ pressed }) => [
+                  styles.textButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="settings-partner-email"
+              >
+                <Text style={[styles.textButtonWord, { color: colors.text }]}>
+                  Send by email
+                </Text>
+              </Pressable>
+            </View>
+            {inviteNote ? (
+              <Text style={[styles.note, { color: colors.textSecondary }]} testID="settings-partner-note">
+                {inviteNote}
               </Text>
             ) : null}
+            <Text style={[styles.note, { color: colors.textSecondary }]}>
+              {partnerQuery.data
+                ? 'You are linked. Share the link only to relink.'
+                : 'They scan it, or you send the link. No code to type.'}
+            </Text>
+          </View>
+        ) : null}
+        {partnerQuery.data ? null : (
+          <View>
+            <Text style={[styles.subLabel, { color: colors.textMuted }]}>Or enter a code</Text>
             <View style={styles.fieldLine}>
               <MobileInput
                 label=""
@@ -659,6 +755,15 @@ export default function SettingsScreen() {
             ) : null}
           </View>
         )}
+        {myCodeQuery.data ? (
+          <Text
+            style={[styles.note, styles.noteSpaced, { color: colors.textSecondary }]}
+            selectable
+            testID="settings-partner-code"
+          >
+            Your code: {myCodeQuery.data}
+          </Text>
+        ) : null}
       </View>
 
       {/* THE PROGRAM EDITION — which split the app trains. */}
@@ -1206,6 +1311,24 @@ const styles = StyleSheet.create({
   // signed-in line over the plate).
   noteSpaced: {
     marginBottom: 8,
+  },
+  // THE INVITE BLOCK (Q2) - a sub-label in label caps 16 under the
+  // row above it, the QR on the paper, the two text buttons on one
+  // row with 16 between them.
+  subLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  inviteBlock: {
+    marginTop: 8,
+  },
+  inviteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginTop: 8,
   },
   // THE LOG PLATE — the kit's ink plate at the row measure: at least
   // 96 wide, 44 tall, the compact label. The word is written sentence

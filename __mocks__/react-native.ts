@@ -350,6 +350,11 @@ export const Linking = {
   sendIntent: () => Promise.resolve(),
 };
 
+// The native share sheet (Q2 partner invite). Web never calls it.
+export const Share = {
+  share: () => Promise.resolve({ action: 'sharedAction' }),
+};
+
 export const AsyncStorage = {
   getItem: () => Promise.resolve(null),
   setItem: () => Promise.resolve(),

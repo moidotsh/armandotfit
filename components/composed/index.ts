@@ -97,6 +97,11 @@ export { SectionWhisper, type SectionWhisperProps } from './SectionWhisper';
 export { WeekLine, buildWeekLineDays, type WeekLineProps, type WeekDay } from './WeekLine';
 export { QueryErrorNote, type QueryErrorNoteProps } from './QueryErrorNote';
 export { TrendGraph, type TrendGraphProps, type TrendPoint } from './TheCharts';
+export {
+  default as PartnerInviteQr,
+  PARTNER_QR_SIZE,
+  type PartnerInviteQrProps,
+} from './PartnerInviteQr';
 
 // Shell composed layer (synced from arqavellum)
 export { RootGestureProvider } from './RootGestureProvider';

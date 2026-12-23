@@ -118,6 +118,13 @@ vi.mock('expo-clipboard', () => ({
   getStringAsync: vi.fn(() => Promise.resolve('')),
 }));
 
+// Mock expo-linking. The partner invite (Q2, utils/partnerInvite.ts)
+// builds its native origin through createURL; expo-linking pulls
+// expo-modules-core, which vitest's jsdom env cannot resolve.
+vi.mock('expo-linking', () => ({
+  createURL: (path: string) => `armandotfit://${path.replace(/^\//, '')}`,
+}));
+
 // Mock tamagui.
 vi.mock('tamagui', () => ({
   View: 'View',
