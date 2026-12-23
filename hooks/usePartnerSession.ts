@@ -69,9 +69,11 @@ export interface PartnerSessionContext {
   /** Q15: the partner's published plan (the running session's `plan`),
    *  or null while nothing is published. */
   plan: SessionPlanStation[] | null;
-  /** Q15: the partner's plan names exactly my draft's lifts (`sameStationsAs`) -
-   *  "already doing the same day, nothing to activate". False while
-   *  either plan is empty. */
+  /** Q15: the partner's plan names exactly my lifts (`sameStationsAs`) -
+   *  "already doing the same day, nothing to activate". My side is the
+   *  draft's stations while a draft exists (Q20), else the caller's
+   *  `todayPlan` (Home's Today's plan rows). False while either side is
+   *  empty. */
   sameDay: boolean;
   /** True while the reads are in flight (from the moment a partner is
    *  linked until the first read lands). */
@@ -117,7 +119,11 @@ const IDLE_READS: Reads = {
   known: false,
 };
 
-export function usePartnerSession(): PartnerSessionContext {
+/**
+ * @param todayPlan My lifts planned for today, the same rows Home prints
+ *  under Today's plan - compared only while no draft exists (Q20).
+ */
+export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: string }>): PartnerSessionContext {
   const userId = useAuthStore((s) => s.userId);
   const online = useIsOnline();
   const queryClient = useQueryClient();
@@ -231,9 +237,11 @@ export function usePartnerSession(): PartnerSessionContext {
   }, [partnerId, active, pollRunning]);
 
   // Q15: the partner's plan is read off the running session row; the
-  // same-day check compares it with my open draft's stations.
+  // same-day check compares it with my open draft's stations, or, with
+  // no draft, with today's planned lifts (Q20: an absent draft is not
+  // an empty day).
   const plan = reads.session?.plan ?? null;
-  const myPlan = useWorkoutStore((s) => s.draft?.exercises);
+  const myPlan = useWorkoutStore((s) => s.draft?.exercises) ?? todayPlan;
   const sameDay = sameStationsAs(myPlan, plan);
 
   return { partnerId, ...reads, plan, sameDay, refresh: load };

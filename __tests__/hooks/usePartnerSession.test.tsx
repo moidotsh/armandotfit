@@ -38,9 +38,9 @@ let queryClient: QueryClient;
 function Wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
-function renderPartner() {
+function renderPartner(todayPlan?: { exerciseName: string }[]) {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return renderHook(() => usePartnerSession(), { wrapper: Wrapper });
+  return renderHook(() => usePartnerSession(todayPlan), { wrapper: Wrapper });
 }
 
 function session(id: string, _ended: boolean, plan?: SessionWithDetails['plan']): SessionWithDetails {
@@ -318,6 +318,74 @@ describe('usePartnerSession (Q15: the partner plan and the same-day flag)', () =
     expect(result.current.plan).toBeNull();
     expect(result.current.sameDay).toBe(false);
     expect(EMPTY_PARTNER_SESSION).toMatchObject({ plan: null, sameDay: false });
+  });
+});
+
+describe('usePartnerSession (Q20: no draft - same day compares her plan with today\'s plan)', () => {
+  const plan = [
+    { position: 1, exerciseName: 'Lat Pulldown', setupLabel: null },
+    { position: 2, exerciseName: 'Pull-up', setupLabel: null },
+  ];
+  const today = [{ exerciseName: 'Pull-up' }, { exerciseName: 'Lat Pulldown' }];
+
+  beforeEach(() => {
+    useNetworkStore.getState().setOnline();
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useWorkoutStore.getState().resetSession();
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(session('s-run', false, plan)));
+    vi.spyOn(RN.AppState, 'addEventListener').mockReturnValue({ remove: () => {} } as never);
+  });
+  afterEach(() => {
+    useWorkoutStore.getState().resetSession();
+    useAuthStore.getState().setSession(null);
+    vi.restoreAllMocks();
+  });
+
+  it('no draft, today\'s plan equal to her plan: sameDay true', async () => {
+    const { result } = renderPartner(today);
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current.sameDay).toBe(true);
+  });
+
+  it('no draft, one different lift in today\'s plan: false; no today plan given: false', async () => {
+    const { result } = renderPartner([{ exerciseName: 'Lat Pulldown' }, { exerciseName: 'Row' }]);
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current.sameDay).toBe(false);
+    const bare = renderPartner();
+    await waitFor(() => expect(bare.result.current.known).toBe(true));
+    expect(bare.result.current.sameDay).toBe(false);
+  });
+
+  it('a draft present decides, not today\'s plan', async () => {
+    const { result } = renderPartner(today);
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current.sameDay).toBe(true);
+    // A draft with no stations yet: the draft decides (false) even
+    // though today's plan still names her lifts.
+    act(() => {
+      useWorkoutStore.getState().startSession({
+        date: '2026-12-22',
+        program: { kind: 'edition', split: 'twoADay' },
+        day: 1,
+        sessionMode: 'am',
+      });
+    });
+    expect(result.current.sameDay).toBe(false);
+    act(() => {
+      useWorkoutStore.setState(({ draft }) => ({
+        draft: draft && {
+          ...draft,
+          exercises: [
+            { ...openDraft().exercises[0], localId: 'a', exerciseName: 'Lat Pulldown', position: 1 } as never,
+            { ...openDraft().exercises[0], localId: 'b', exerciseName: 'Pull-up', position: 2 } as never,
+          ],
+        },
+      }));
+    });
+    expect(result.current.sameDay).toBe(true);
   });
 });
 

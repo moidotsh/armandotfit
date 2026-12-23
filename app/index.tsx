@@ -165,6 +165,37 @@ export default function HomeScreen() {
   const requestAdoptPartnerDay = useWorkoutStore((s) => s.requestAdoptPartnerDay);
   const unit = useWeightUnit();
 
+  const hydrated = useHydrated();
+  // Read the local clock once after hydration so SSR and the first client
+  // render always agree; the real weekday + AM/PM window swap in under the
+  // ink boot plate with zero React error #418.
+  const now = useMemo(() => (hydrated ? new Date() : null), [hydrated]);
+
+  const streak = summaryQuery.data?.streak;
+  const recent = recentQuery.data ?? [];
+  const deload = useDeloadStore((s) => s.active);
+
+  // THE SUGGESTION'S REASON — how long since the last session. A long
+  // gap earns one honest line: open lighter.
+  const daysSinceLast = useMemo(() => {
+    if (recent.length === 0 || !now) return null;
+    const last = new Date(recent[0].startedAt).getTime();
+    return Math.max(0, Math.floor((now.getTime() - last) / 86_400_000));
+  }, [recent, now]);
+  const longGap = daysSinceLast != null && daysSinceLast >= 10;
+
+  // THE FUNNEL ENTRY: day suggestion sticks to today's logged day (AM
+  // then PM share it) within the live program's own rotation, the
+  // window follows the clock, the program is the live one.
+  const suggestedDay = recent.length > 0 && now
+    ? suggestNextSplitDay(recent, liveRotationLength(liveProgram), now)
+    : 1;
+  const suggestedWindow: SessionMode = now ? suggestSessionWindow(now) : 'am';
+  const suggestedSlots = useMemo(
+    () => resolveLiveSlots(liveProgram, suggestedDay, suggestedWindow, programOverrides, edition),
+    [liveProgram, suggestedDay, suggestedWindow, programOverrides, edition],
+  );
+
   // THE WAY IN (train together, P3; Q6): the partner's context. The
   // row shows whenever a partner is linked and the lifter's own
   // session (open or not) has no partner session attached - not only
@@ -173,7 +204,12 @@ export default function HomeScreen() {
   // while the read is in flight it says she has not started (never a
   // blank). Without a linked partner the context is empty and nothing
   // renders.
-  const partner = usePartnerSession();
+
+  const partner = usePartnerSession(
+    suggestedSlots.map((slot) => ({
+      exerciseName: SYSTEM_EXERCISES_BY_SLUG[slot.exercise]?.name ?? slot.exercise,
+    })),
+  );
   const partnerName = partner.name ?? TRAIN_TOGETHER_FALLBACK_NAME;
   const partnerRunningNow =
     partner.running && partner.session != null;
@@ -209,37 +245,6 @@ export default function HomeScreen() {
     if (isSessionActive) navigateToWorkoutDetail();
     else navigateToSplitSelection();
   };
-
-  const hydrated = useHydrated();
-  // Read the local clock once after hydration so SSR and the first client
-  // render always agree; the real weekday + AM/PM window swap in under the
-  // ink boot plate with zero React error #418.
-  const now = useMemo(() => (hydrated ? new Date() : null), [hydrated]);
-
-  const streak = summaryQuery.data?.streak;
-  const recent = recentQuery.data ?? [];
-  const deload = useDeloadStore((s) => s.active);
-
-  // THE SUGGESTION'S REASON — how long since the last session. A long
-  // gap earns one honest line: open lighter.
-  const daysSinceLast = useMemo(() => {
-    if (recent.length === 0 || !now) return null;
-    const last = new Date(recent[0].startedAt).getTime();
-    return Math.max(0, Math.floor((now.getTime() - last) / 86_400_000));
-  }, [recent, now]);
-  const longGap = daysSinceLast != null && daysSinceLast >= 10;
-
-  // THE FUNNEL ENTRY: day suggestion sticks to today's logged day (AM
-  // then PM share it) within the live program's own rotation, the
-  // window follows the clock, the program is the live one.
-  const suggestedDay = recent.length > 0 && now
-    ? suggestNextSplitDay(recent, liveRotationLength(liveProgram), now)
-    : 1;
-  const suggestedWindow: SessionMode = now ? suggestSessionWindow(now) : 'am';
-  const suggestedSlots = useMemo(
-    () => resolveLiveSlots(liveProgram, suggestedDay, suggestedWindow, programOverrides, edition),
-    [liveProgram, suggestedDay, suggestedWindow, programOverrides, edition],
-  );
   const dayTitle = liveDayTitle(liveProgram, suggestedDay, edition) || `Day ${suggestedDay}`;
   // While a session runs, Home's day line names the day and window the
   // session will save for (`draft.date`), matching the header and receipt.
