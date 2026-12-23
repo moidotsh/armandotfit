@@ -14,6 +14,11 @@
 // lifter sees two rows (their own and the partner's pointing at them),
 // so an unscoped single-row read fails. The signed-in id comes from
 // the session (supabase.auth.getUser), never from the client.
+//
+// THE LOOKUP (Q3, 2026-12-22): findByPartnerCode calls the
+// security-definer function find_partner_by_code (20270503000005)
+// through supabase.rpc, the one read of another lifter's identity
+// before a link exists. Every other read of users stays under RLS.
 
 import { supabase } from '../client';
 import { ok, err, RepositoryErrorCode, type RepositoryResult } from './types';
@@ -64,21 +69,31 @@ async function signedInId(): Promise<string | null> {
   return data.user.id;
 }
 
-/** Look up a user by their partner code (read-only, RLS-public). */
+/** One row of find_partner_by_code: id and display name, nothing else. */
+interface PartnerLookupRow {
+  id: string;
+  display_name: string | null;
+}
+
+/** Look up a user by their partner code (Q3, 2026-12-22): the
+ *  security-definer function find_partner_by_code
+ *  (20270503000005) reads past users_owner - the lifter being looked
+ *  up is not linked yet, so a plain select on users cannot see them
+ *  and no connect by code ever completed. The function returns at
+ *  most one row (id, display_name); no rows is NOT_FOUND. */
 export async function findByPartnerCode(
   code: string,
 ): Promise<RepositoryResult<{ id: string; displayName: string }>> {
   try {
-    const { data, error } = await supabase
-      .from('users')
-      .select('id, display_name')
-      .eq('partner_code', code.trim())
-      .maybeSingle();
+    const { data, error } = await supabase.rpc('find_partner_by_code', {
+      code: code.trim(),
+    });
     if (error) throw error;
-    if (!data) {
+    const row = ((data as PartnerLookupRow[] | null) ?? [])[0];
+    if (!row) {
       return err('No lifter found with that partner code', RepositoryErrorCode.NOT_FOUND);
     }
-    return ok({ id: data.id, displayName: data.display_name ?? '' });
+    return ok({ id: row.id, displayName: row.display_name ?? '' });
   } catch (e) {
     return fail('findByPartnerCode', e);
   }

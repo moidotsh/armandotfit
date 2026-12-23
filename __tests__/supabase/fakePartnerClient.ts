@@ -17,12 +17,25 @@
 // `calls` records every statement in order with its table, op, filters
 // and payload; `failNext(table, op, error)` makes the next write on
 // that table fail with that error object.
+//
+// Q3 (2026-12-22): the lookup by code goes through the RPC
+// find_partner_by_code (20270503000005, security definer), so the
+// fake learns `rpc` for that ONE function name. It simulates the
+// function honestly: it sees every users row past RLS (that is the
+// point of security definer), matches partner_code against the
+// trimmed code, and returns at most one row of { id, display_name } -
+// no other column. The call is recorded as a select on the table
+// name LOOKUP_RPC with filters { code }, so it never counts as a
+// write; `failNext(LOOKUP_RPC, 'select', error)` fails it.
 
 import { vi } from 'vitest';
 import { supabase } from '../../utils/supabase/client';
 
 export type Row = Record<string, unknown>;
 export type Policies = 'old' | 'new';
+
+/** The one RPC the fake knows: recorded as this "table" with op select. */
+export const LOOKUP_RPC = 'find_partner_by_code';
 
 export interface FakeDb {
   users: Row[];
@@ -288,6 +301,26 @@ function chain(
   return builder;
 }
 
+/** find_partner_by_code, as the migration defines it: the lifter
+ *  whose partner_code equals trim(code), at most one row of
+ *  (id, display_name), seen past RLS (security definer). No rows for
+ *  a code that matches nobody. */
+function rpcFindPartnerByCode(args: unknown): Row {
+  const raw = (args as { code?: unknown } | null | undefined)?.code;
+  const code = typeof raw === 'string' ? raw : '';
+  calls.push({ table: LOOKUP_RPC, op: 'select', filters: { code } });
+  if (pendingFailure && pendingFailure.key === `${LOOKUP_RPC}.select`) {
+    const error = pendingFailure.error;
+    pendingFailure = null;
+    return { data: null, error };
+  }
+  const rows = db.users.filter((u) => u.partner_code === code.trim()).slice(0, 1);
+  return {
+    data: rows.map((u) => ({ id: u.id, display_name: u.display_name ?? null })),
+    error: null,
+  };
+}
+
 /** Install the fake on the client for one test (call in beforeEach). */
 export function installFakeClient(
   userId: string | null = ME,
@@ -303,5 +336,9 @@ export function installFakeClient(
     select: () => chain(name, 'select'),
     insert: (p: unknown) => chain(name, 'insert', p),
     delete: () => chain(name, 'delete'),
+  }) as never);
+  vi.spyOn(supabase, 'rpc').mockImplementation(((fn: string, args: unknown) => {
+    if (fn !== LOOKUP_RPC) throw new Error(`fake: unsupported rpc ${fn}`);
+    return Promise.resolve(rpcFindPartnerByCode(args));
   }) as never);
 }

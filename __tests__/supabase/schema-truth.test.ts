@@ -90,8 +90,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 5]).toBe('20270502000000_setup_model.sql');
-    expect(files[files.length - 4]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 7]).toBe('20270502000000_setup_model.sql');
+    expect(files[files.length - 6]).toBe('20270503000000_equipment_unit.sql');
 
     const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
     // The header carries the owner's sanction and the three refusals.
@@ -123,7 +123,7 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 3]).toBe('20270503000001_each_side.sql');
+    expect(files[files.length - 5]).toBe('20270503000001_each_side.sql');
 
     const sql = read('supabase/migrations/20270503000001_each_side.sql');
     // The header carries the owner's sanction and his example, and the refusals.
@@ -157,8 +157,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 4]).toBe('20270503000000_equipment_unit.sql');
-    expect(files[files.length - 2]).toBe('20270503000002_training_together.sql');
+    expect(files[files.length - 6]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 4]).toBe('20270503000002_training_together.sql');
 
     const sql = read('supabase/migrations/20270503000002_training_together.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -220,13 +220,13 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     expect(sql).not.toMatch(/create policy \w+_partner_\w+ on public\.sessions/i);
   });
 
-  it('partner_connect migration sorts last, after training_together: exactly two named policies on training_partners, no grant, no CHECK, no backfill (Q1-partner-connect-fix)', () => {
+  it('partner_connect migration sorts after training_together and before the two 2027050300000_4/_5 files: exactly two named policies on training_partners, no grant, no CHECK, no backfill (Q1-partner-connect-fix)', () => {
     const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 2]).toBe('20270503000002_training_together.sql');
-    expect(files[files.length - 1]).toBe('20270503000003_partner_connect.sql');
+    expect(files[files.length - 4]).toBe('20270503000002_training_together.sql');
+    expect(files[files.length - 3]).toBe('20270503000003_partner_connect.sql');
 
     const sql = read('supabase/migrations/20270503000003_partner_connect.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -261,6 +261,80 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     // (one partner each stays - training_partners_user_unique is not here).
     expect(statements.join(' ')).not.toMatch(/\bconstraint\b/i);
     expect(sql).not.toMatch(/alter table|create table|create index|drop /i);
+  });
+
+  it('link_arman_tina and partner_lookup sort after partner_connect, in that order: the link is two inserts and nothing else; the lookup is ONE security-definer function, its revoke and its grant (Q3-partner-lookup)', () => {
+    const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files[files.length - 3]).toBe('20270503000003_partner_connect.sql');
+    expect(files[files.length - 2]).toBe('20270503000004_link_arman_tina.sql');
+    expect(files[files.length - 1]).toBe('20270503000005_partner_lookup.sql');
+
+    // --- The one-time link: the owner's words are its sanction; the
+    // SQL is exactly two inserts on training_partners, no schema, no
+    // grant, no policy.
+    const link = read('supabase/migrations/20270503000004_link_arman_tina.sql');
+    expect(link).toContain('2026-12-22');
+    expect(link).toContain('No lifter found with that partner code');
+    const linkStatements = link
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim().replace(/\s+/g, ' '))
+      .filter((s) => s.length > 0);
+    expect(linkStatements).toHaveLength(2);
+    for (const statement of linkStatements) {
+      expect(statement).toMatch(/^insert into public\.training_partners \(user_id, partner_id, partner_display_name\)/);
+    }
+    expect(linkStatements.join(' ')).not.toMatch(/grant\s|create policy|alter table|create table|drop /i);
+
+    // --- The lookup: the header carries the owner's words (verbatim)
+    // and why the no-grants rule yields.
+    const sql = read('supabase/migrations/20270503000005_partner_lookup.sql');
+    // The header with its comment markers stripped, on one line.
+    const flat = sql.replace(/^--\s?/gm, '').replace(/\s+/g, ' ');
+    expect(flat).toContain('2026-12-22');
+    expect(flat).toContain(
+      '"When i write the code in either, i get \'No lifter found with that partner code.\'"',
+    );
+    expect(flat).toContain('security-definer function');
+    expect(flat).toContain('no policy on users widens');
+    expect(flat).toContain('WHY A GRANT');
+
+    // The SQL (comments stripped): one create or replace function, one
+    // revoke, one grant - and nothing else (no table, column, index,
+    // policy, CHECK, trigger or backfill).
+    const body = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n');
+    expect(sql.match(/create or replace function/gi)).toHaveLength(1);
+    expect(sql.match(/revoke all on function/gi)).toHaveLength(1);
+    expect(sql.match(/grant execute on function/gi)).toHaveLength(1);
+    expect(body.match(/grant\s/gi)).toHaveLength(1);
+    expect(body).not.toMatch(/create policy|alter table|create table|create index|drop |insert |update |trigger|constraint/i);
+
+    // The function names itself, its shape and its gate.
+    expect(body).toContain('create or replace function public.find_partner_by_code(code text)');
+    expect(body).toContain('returns table (id uuid, display_name text)');
+    expect(body).toContain('language plpgsql');
+    expect(body).toContain('security definer');
+    expect(body).toContain('set search_path = public');
+    expect(body).toContain('where u.partner_code = trim(code)');
+    expect(body).toContain('limit 1');
+    // Exactly two columns cross: id and display_name - never email,
+    // weight_unit or rest_days.
+    expect(body).toMatch(/return query\s+select u\.id, u\.display_name\s+from public\.users u/);
+    expect(body).not.toMatch(/email|weight_unit|rest_days/);
+    expect(body).toContain(
+      'revoke all on function public.find_partner_by_code(code text) from public, anon;',
+    );
+    expect(body).toContain(
+      'grant execute on function public.find_partner_by_code(code text) to authenticated;',
+    );
   });
 
   it('verify-live-schema.ts pins rating, setup_label, and load_basis on logged_exercises (D11)', () => {

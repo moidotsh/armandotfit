@@ -24,6 +24,7 @@ import {
   db_,
   failNext,
   installFakeClient,
+  LOOKUP_RPC,
   ME,
   resetDb,
   TINA,
@@ -166,10 +167,14 @@ describe('PartnerRepository - the partner connect (Q1)', () => {
     failNext('training_partners', 'insert', new Error('the wire dropped'));
     expect(await message(() => connectPartner('pc_tina'))).toBe('Partner: the wire dropped');
 
-    // The lookup (a), the same `fail`: a read refused on users.
-    failNext('users', 'select', { message: 'relation "users" does not exist', code: '42P01' });
+    // The lookup (a), the same `fail`: the RPC refused (Q3 - the
+    // lookup is find_partner_by_code, no longer a users select).
+    failNext(LOOKUP_RPC, 'select', {
+      message: 'permission denied for function find_partner_by_code',
+      code: '42501',
+    });
     expect(await message(() => connectPartner('pc_tina'))).toBe(
-      'Partner: relation "users" does not exist',
+      'Partner: permission denied for function find_partner_by_code',
     );
     // The disconnect's path.
     failNext('training_partners', 'delete', { message: 'permission denied for table training_partners', code: '42501' });
@@ -200,11 +205,14 @@ describe('PartnerRepository - the partner connect (Q1)', () => {
     expect((await getPartner()).success).toBe(false);
     expect((await getMyPartnerCode()).success).toBe(false);
     expect((await getPartnerRecentSessions()).success).toBe(false);
-    // Nothing was written and training_partners was never read (the
-    // one users read is the lookup by code, step (a), which is public).
+    // Nothing was written and training_partners was never read. The
+    // lookup by code, step (a), is the ONE call: the RPC
+    // find_partner_by_code (Q3) - never a users select, which RLS
+    // would answer with nothing for a lifter not linked yet.
     expect(writes()).toHaveLength(0);
     expect(calls_().some((c) => c.table === 'training_partners')).toBe(false);
-    expect(calls_().filter((c) => c.table === 'users')).toHaveLength(1);
+    expect(calls_().filter((c) => c.table === 'users')).toHaveLength(0);
+    expect(calls_().filter((c) => c.table === LOOKUP_RPC)).toHaveLength(1);
   });
 
   it('getPartner and getPartnerRecentSessions scope their read to the caller\'s row and work when the partner\'s row is also visible (two rows in the table)', async () => {
