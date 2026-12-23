@@ -20,8 +20,9 @@
 //
 // The partner's facts are READ here, never copied (D2): nothing in this
 // hook writes, and nothing of the partner's reaches the signed-in
-// lifter's draft or history - the Floor resolves the partner's side from
-// these reads alone.
+// lifter's draft or history but the swaps she made on shared stations
+// (Q14, the Floor applies them) - the Floor resolves the partner's side
+// from these reads alone.
 
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';

@@ -5,6 +5,9 @@
 
 export {
   WorkoutService,
+  partnerSwapsToday,
+  swapTagName,
+  type PartnerSwapRead,
   type PartnerExercise,
   type PartnerSetupFacts,
   type PartnerSetInput,

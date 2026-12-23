@@ -891,3 +891,103 @@ describe('Floor - train together (Q13): the swap carries to her session', () => 
     expect(swapSpy).not.toHaveBeenCalled();
   });
 });
+
+// Q14: the swap she made carries to my station, and the note says so.
+describe('Floor - train together (Q14): a swap carries over', () => {
+  const SWAP_ROW = { id: 'le-tina-swap', sessionId: PARTNER_SESSION, exerciseId: 'ex-bench', position: 1, tags: ['swapped:lat pulldown'], setupLabel: null, loadBasis: 'total' as const, loadUnit: 'kg' as const, eachSide: null, note: null, rating: null, loggedBy: null, exerciseName: 'Flat Barbell Bench Press', sets: [] };
+
+  /** Tina swapped Lat Pulldown for Flat Barbell Bench Press at station 1. */
+  function swappedSession(): SessionWithDetails {
+    const session = makePartnerSession(1);
+    session.exercises.push(SWAP_ROW);
+    return session;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  const note = (c: HTMLElement) => c.querySelector('[testid="stage-partner-swap-note-text"]')?.textContent ?? null;
+
+  it('(a) a shared station with no sets takes the swap, prints the note, and the station is shared again', async () => {
+    spyOnPartner({ running: swappedSession() });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(note(container)).toBe('Swapped with Tina: Flat Barbell Bench Press'));
+    expect(container.querySelector('[testid="stage-partner-swap-apply"]')).toBeNull();
+    const station = useWorkoutStore.getState().draft!.exercises[0];
+    expect(station.exerciseName).toBe('Flat Barbell Bench Press');
+    expect(station.position).toBe(1);
+    expect(station.sets).toEqual([]);
+    expect(useWorkoutStore.getState().draft!.appliedPartnerSwapIds).toEqual(['le-tina-swap']);
+    // Q12: both hold the new lift - the switch is on the station.
+    await waitSwitch(container);
+  });
+
+  it('(b) a station with my sets does not take it; the note carries Swap, which applies it', async () => {
+    spyOnPartner({ running: swappedSession() });
+    const withSets = makeExercise({
+      sets: [{ localId: 'set-1', position: 1, reps: 8, weight: 100, note: null }],
+    });
+    seedDraft([withSets], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(note(container)).toBe('Swapped with Tina: Flat Barbell Bench Press'));
+    expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe('Lat Pulldown');
+    fireEvent.click(container.querySelector('[testid="stage-partner-swap-apply"]')!);
+    await waitFor(() =>
+      expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe('Flat Barbell Bench Press'),
+    );
+    // The sets stay with the station; the note stays, the button leaves.
+    expect(useWorkoutStore.getState().draft!.exercises[0].sets).toHaveLength(1);
+    expect(note(container)).toBe('Swapped with Tina: Flat Barbell Bench Press');
+    expect(container.querySelector('[testid="stage-partner-swap-apply"]')).toBeNull();
+  });
+
+  it('(c) an unshared station is untouched, and (d) the same swap applies once', async () => {
+    spyOnPartner({ running: swappedSession() });
+    seedDraft(
+      [
+        makeExercise(),
+        makeExercise({ localId: 'ex-2', exerciseSlug: 'flat-barbell-bench-press', exerciseName: 'Flat Barbell Bench Press', position: 2 }),
+      ],
+      PARTNER_SESSION,
+    );
+    const qc = makeQueryClient('lb');
+    const { container, unmount } = renderFloor(qc);
+    await waitFor(() =>
+      expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe('Flat Barbell Bench Press'),
+    );
+    await waitFor(() => expect(note(container)).toBe('Swapped with Tina: Flat Barbell Bench Press'));
+    // Another read of the same session (the 20s tick): nothing more to apply.
+    await act(async () => {
+      await qc.refetchQueries();
+    });
+    expect(useWorkoutStore.getState().draft!.appliedPartnerSwapIds).toEqual(['le-tina-swap']);
+    unmount();
+
+    // Only the unshared station in the draft: no note, no change.
+    seedDraft(
+      [makeExercise({ exerciseSlug: 'flat-barbell-bench-press', exerciseName: 'Flat Barbell Bench Press' })],
+      PARTNER_SESSION,
+    );
+    const alone = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(alone.container);
+    expect(note(alone.container)).toBeNull();
+    expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe('Flat Barbell Bench Press');
+  });
+});

@@ -103,6 +103,8 @@ export interface PartnerSwap {
 
 /** A swap read back from a session's rows: the station and the change. */
 export interface PartnerSwapRead {
+  /** The swap row's id - the key the other phone remembers (Q14). */
+  rowId: ID;
   position: number;
   fromName: string;
   toName: string;
@@ -128,7 +130,9 @@ export function partnerSwapsToday(
 ): PartnerSwapRead[] {
   return (partnerSession?.exercises ?? []).flatMap((lift) => {
     const fromName = swapTagFromName(lift.tags);
-    return fromName == null ? [] : [{ position: lift.position, fromName, toName: lift.exerciseName }];
+    return fromName == null
+        ? []
+        : [{ rowId: lift.id, position: lift.position, fromName, toName: lift.exerciseName }];
   });
 }
 

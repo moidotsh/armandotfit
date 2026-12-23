@@ -51,7 +51,7 @@ import type { ProgramEdition, ResolvedSlot, SessionWindow } from '../shared/exer
 import { RepositoryErrorCode, type LoadBasisChangeMode } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises/data';
 import { CARDIO_STATIONS, type CardioStationKey } from '../shared/exercises/cardio';
-import { WorkoutService, sessionSaveQueue } from '../services';
+import { WorkoutService, sessionSaveQueue, swapTagName } from '../services';
 import { useAuthStore } from './authStore';
 import { useNetworkStore } from './networkStore';
 import {
@@ -181,6 +181,9 @@ export interface DraftSession {
    * built before it stay valid; the store always writes it.
    */
   partnerSessionId?: string | null;
+  /** Q14: the partner's swap rows already applied to this draft, so a
+   *  swap carries over once. Optional only so older fixtures stay valid. */
+  appliedPartnerSwapIds?: string[];
   /**
    * TRAIN TOGETHER (Q6, the switch appears by itself): the intent to
    * train together, set by the way in on Home whether or not the
@@ -407,6 +410,16 @@ interface WorkoutState {
     sessions?: ReadonlyArray<PlanSession>,
   ) => void;
   setDraftExerciseNote: (exerciseLocalId: string, note: string | null) => void;
+  /** Q14: carry the partner's swap onto my station: the lift is the
+   *  catalog entry named `toName` (nothing when the catalog has none).
+   *  My setup stays when the new lift has that label, else the new
+   *  lift's default; position and sets stay. Remembers `swapRowId`. */
+  applyPartnerSwap: (
+    exerciseLocalId: string,
+    toName: string,
+    swapRowId: string,
+    sessions?: ReadonlyArray<PlanSession>,
+  ) => void;
   /** The draft as a save payload. The lifter's unit resolves every
    *  station that carries no chosen one; the cached history gives each
    *  of those the unit of its setup's most recent row. */
@@ -1116,6 +1129,52 @@ export const useWorkoutStore = create<WorkoutState>()(
                     setupTouched: false,
                   }
                 : e
+            ),
+          },
+        });
+      },
+
+      applyPartnerSwap: (exerciseLocalId, toName, swapRowId, sessions) => {
+        const draft = get().draft;
+        const station = draft?.exercises.find((e) => e.localId === exerciseLocalId);
+        if (!draft || !station) return;
+        const wanted = swapTagName(toName);
+        const catalog = SYSTEM_EXERCISES.find((lift) => swapTagName(lift.name) === wanted);
+        if (!catalog) return;
+        const history = sessions ?? [];
+        const keepsSetup =
+          station.setupLabel != null &&
+          deriveSetupList(history, catalog.name).some(
+            (item) => item.key === setupKey(catalog.name, station.setupLabel as string),
+          );
+        const resolved = keepsSetup
+          ? null
+          : resolveDefaultSetup({
+              sessions: history,
+              exerciseName: catalog.name,
+              catalogBasis: catalogBasisFor(catalog.slug, catalog.name),
+            });
+        set({
+          draft: {
+            ...draft,
+            appliedPartnerSwapIds: [...(draft.appliedPartnerSwapIds ?? []), swapRowId],
+            exercises: draft.exercises.map((e) =>
+              e.localId === exerciseLocalId
+                ? {
+                    ...e,
+                    exerciseName: catalog.name,
+                    exerciseSlug: catalog.slug,
+                    authoredLabel: null,
+                    ...(keepsSetup
+                      ? { setupTouched: true }
+                      : {
+                          setupLabel: resolved?.label ?? null,
+                          loadBasis: resolved?.loadBasis ?? e.loadBasis,
+                          eachSide: null,
+                          setupTouched: false,
+                        }),
+                  }
+                : e,
             ),
           },
         });

@@ -70,7 +70,7 @@ describe('WorkoutService.recordPartnerSwap (Q13)', () => {
     // The old lift's name is read back from the row the first write made.
     const session = await WorkoutService.getSessionDetail(SESSION);
     expect(partnerSwapsToday(session.success ? session.data : null)).toEqual([
-      { position: 2, fromName: 'cable crunches', toName: 'Floor Crunches' },
+      { rowId: expect.any(String), position: 2, fromName: 'cable crunches', toName: 'Floor Crunches' },
     ]);
   });
 

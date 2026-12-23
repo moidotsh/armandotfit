@@ -102,6 +102,8 @@ import {
   rowLoadBasis,
   defaultLoadBasis,
   setupKey,
+  partnerSwapsToday,
+  swapTagName,
   totalLoadKg,
   currentStationIndex,
   SINGLE_IMPLEMENT_DUMBBELL_SLUGS,
@@ -109,6 +111,7 @@ import {
   type LoadBasis,
   type PlanResult,
   type PartnerSetLogArgs,
+  type PartnerSwapRead,
   type StationCopy,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
@@ -273,6 +276,9 @@ function injectPlateKeyframes() {
 /** TRAIN TOGETHER (P2) - her queued sets on her side of the set row. */
 export const PARTNER_SYNCING_TEXT = 'syncing';
 const COMPACT_HEIGHT_BREAKPOINT = 667;
+// Q14: stable empties, so the partner-swap memo does not churn.
+const NO_SWAPS: PartnerSwapRead[] = [];
+const NO_SWAP_IDS: string[] = [];
 const COMPACT_TITLE_SIZE = 26;
 const COMPACT_TITLE_LINE_HEIGHT = 28;
 const REMOVE_CONFIRM_GUARD_MS = 400;
@@ -410,6 +416,7 @@ export function Floor() {
     (s) => s.setDraftExerciseNote,
   );
   const swapDraftExercise = useWorkoutStore((s) => s.swapDraftExercise);
+  const applyPartnerSwap = useWorkoutStore((s) => s.applyPartnerSwap);
   // CARDIO (pass C2): the machines' stations + their dock actions.
   const cardioDrafts = useWorkoutStore((s) => s.draft?.cardio) ?? [];
   const updateCardioArmed = useWorkoutStore((s) => s.updateCardioArmed);
@@ -863,7 +870,8 @@ export function Floor() {
   // most recent row's, else her profile's), her setup's basis and sides
   // (her today lift, else her setup's most recent row, else the lift's
   // defaults), her plan (derivePlan over her history). Nothing of hers
-  // enters the draft; nothing of the signed-in lifter's enters her write.
+  // enters the draft but a swap on a shared station (Q14, by her own
+  // hand); nothing of the signed-in lifter's enters her write.
   const partner = usePartnerSession();
   const partnerAttachedId = draftSession?.partnerSessionId ?? null;
   const partnerAttached = partnerAttachedId != null;
@@ -1062,6 +1070,36 @@ export function Floor() {
   // Shared stations only: the switch, her due set and her writes exist
   // only where her session holds this station's lift.
   const sharedStation = attached && partnerLiftsToday.length > 0;
+
+  // Q14: a swap she made on a station I share. Pending while my station
+  // still holds the old lift; after it applies the note follows the
+  // remembered row (the station now holds the new lift). It leaves with
+  // her session.
+  const appliedSwapIds = draftSession?.appliedPartnerSwapIds ?? NO_SWAP_IDS;
+  const partnerSwaps = attached && exercise ? partnerSwapsToday(partner.session) : NO_SWAPS;
+  const partnerSwap = useMemo(
+    () =>
+      partnerSwaps.find(
+        (swap) =>
+          swapTagName(swap.fromName) === movementName && !appliedSwapIds.includes(swap.rowId),
+      ) ??
+      partnerSwaps.find(
+        (swap) => swapTagName(swap.toName) === movementName && appliedSwapIds.includes(swap.rowId),
+      ) ??
+      null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [partnerSwaps, movementName, appliedSwapIds],
+  );
+  const partnerSwapPending = partnerSwap != null && !appliedSwapIds.includes(partnerSwap.rowId);
+  const carryPartnerSwap = useCallback(() => {
+    if (!partnerSwap) return;
+    applyPartnerSwap(exercise!.localId, partnerSwap.toName, partnerSwap.rowId, history);
+  }, [partnerSwap, applyPartnerSwap, exercise, history]);
+  // Never over a set I logged on the old lift: the note's Swap does it.
+  useEffect(() => {
+    if (!partnerSwapPending || (exercise?.sets.length ?? 0) > 0) return;
+    carryPartnerSwap();
+  }, [partnerSwapPending, exercise, carryPartnerSwap]);
   const partnerSetDue = sharedStation && targetSets > 0 && partnerSetCount < targetSets;
   const partnerSetItems = useMemo(() => {
     const logged = partnerLoggedSets.map((set) => ({
@@ -2693,6 +2731,34 @@ export function Floor() {
                   </View>
                 );
               })() : null}
+
+              {/* Q14: the swap she made here, carried to my station. */}
+              {partnerSwap ? (
+                <View style={styles.continuityNoteWrap} testID="stage-partner-swap-note">
+                  <View style={styles.continuityNoteRow}>
+                    <Text
+                      style={[styles.continuityNoteText, { color: colors.textMuted }]}
+                      testID="stage-partner-swap-note-text"
+                    >
+                      {`Swapped with ${partnerName}: ${partnerSwap.toName}`}
+                    </Text>
+                    {partnerSwapPending ? (
+                      <Pressable
+                        onPress={carryPartnerSwap}
+                        accessibilityRole="button"
+                        accessibilityLabel="Swap"
+                        style={({ pressed }) => [
+                          styles.continuityUndoButton,
+                          pressed ? { opacity: PRESS_DIP } : null,
+                        ]}
+                        testID="stage-partner-swap-apply"
+                      >
+                        <Text style={[styles.continuityUndoWord, { color: colors.text }]}>Swap</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
 
               {/* Q6: the switch is wanted and her session is not the one
                   attached - one muted meta line in the note slot. It
