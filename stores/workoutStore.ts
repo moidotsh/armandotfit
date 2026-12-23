@@ -1397,6 +1397,17 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (!draft || draft.serverSessionId) return;
         const online = useNetworkStore.getState().isOnline;
         const userId = useAuthStore.getState().userId;
+        if (!userId) {
+          // Q23: after a cold launch the auth restore has not landed yet.
+          // Re-run once when it does; the same-draft guard below keeps
+          // it to this session (a guest never fires).
+          const unsubscribe = useAuthStore.subscribe((state) => {
+            if (!state.userId) return;
+            unsubscribe();
+            void get().openSessionOnServer();
+          });
+          return;
+        }
         const partnerId = await WorkoutService.resolveTrainingPartner({ online, userId });
         // Without a linked partner nothing changes: no row until the save.
         if (!partnerId) return;
@@ -1421,6 +1432,8 @@ export const useWorkoutStore = create<WorkoutState>()(
           if (current?.serverSessionId === input.id) {
             set({ draft: { ...current, serverSessionId: null } });
           }
+          // The refusal shows on the Floor's error line: never silent.
+          set({ sessionError: res.error.message });
           return;
         }
         sessionSaveQueue.enqueueSessionStart(input);

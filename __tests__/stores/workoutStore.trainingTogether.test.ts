@@ -188,6 +188,25 @@ describe('workoutStore - train together (P1)', () => {
     expect(sessionSaveQueue.getAll()).toEqual([]);
   });
 
+  it('Q23: a start before the auth restore lands opens on the server once setSession arrives - exactly once, with the draft', async () => {
+    useAuthStore.setState({ userId: null });
+    start();
+    await flushMicrotasks();
+    // Nothing read or written while signed out.
+    expect(db_().writes).toEqual([]);
+    expect(useWorkoutStore.getState().draft?.serverSessionId).toBeNull();
+
+    const startSpy = vi.spyOn(WorkoutService, 'startSession');
+    useAuthStore.getState().setSession({ userId: 'user-1', email: 'u@example.com' });
+    await flushMicrotasks();
+    expect(startSpy).toHaveBeenCalledTimes(1);
+    expect(db_().sessions.map((s) => s.id)).toEqual([
+      useWorkoutStore.getState().draft?.serverSessionId,
+    ]);
+    expect(startSpy.mock.calls[0]![0].id).toBe(useWorkoutStore.getState().draft?.serverSessionId);
+    startSpy.mockRestore();
+  });
+
   it('a guest (no signed-in lifter) has no partner to resolve: nothing is read or written at start', async () => {
     useAuthStore.setState({ userId: null });
     start();
