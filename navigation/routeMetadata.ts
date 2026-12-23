@@ -27,7 +27,6 @@ const ROUTE_AI_METADATA: Record<string, AiRouteMeta> = {
   progression: { title: 'Progression', contextLabel: 'Lifetime totals' },
   analytics: { title: 'Analytics', contextLabel: 'History' },
   settings: { title: 'Settings', contextLabel: 'Preferences' },
-  'settings/program': { title: 'Program', contextLabel: 'Settings' },
   'settings/body-weight': { title: 'Body weight', contextLabel: 'Settings' },
   'settings/partner': { title: 'Training partner', contextLabel: 'Settings' },
   'settings/setups': { title: 'Setups', contextLabel: 'Settings' },

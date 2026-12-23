@@ -11,7 +11,6 @@ export {
   navigateToRegister,
   navigateToForgotPassword,
   navigateToSettings,
-  navigateToSettingsProgram,
   navigateToSettingsBodyWeight,
   navigateToSettingsPartner,
   navigateToSettingsSetups,

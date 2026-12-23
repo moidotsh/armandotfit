@@ -23,7 +23,7 @@ import { DAY_OF_WEEK_LABELS, PRESS_DIP, PRESS_DIP_PLATE, theme } from '../../con
 import { formatWeight, joinFacts } from '../../utils';
 import { logger } from '../../utils/logger';
 import { useProfile, useUpdateProfile } from '../../hooks';
-import { useAuthStore, useDeloadStore } from '../../stores';
+import { useAuthStore, useDeloadStore, useSplitPreferenceStore } from '../../stores';
 import { replaceWithLogin, safeGoBack } from '../../navigation';
 import { BoardShell } from './BoardShell';
 import type { WeightUnit } from '../../shared/types';
@@ -300,6 +300,26 @@ export function SettingsDeloadSegment() {
         label: v ? 'On' : 'Off',
         accessibilityLabel: `Deload week ${v ? 'on' : 'off'}`,
         testID: `deload-tile-${v ? 'on' : 'off'}`,
+      }))}
+    />
+  );
+}
+
+/** Program on its row (Q10): Upper focus | Lower focus - the edition
+ *  the app trains, the same control the screen carried, moved unrestyled. */
+export function SettingsProgramSegment() {
+  const edition = useSplitPreferenceStore((s) => s.edition);
+  const setSplitPreference = useSplitPreferenceStore((s) => s.setPreference);
+  return (
+    <SettingsSegment
+      label="Program"
+      value={edition}
+      onChange={(ed) => setSplitPreference({ edition: ed })}
+      cells={PROGRAM_EDITION_LABELS.map((ed) => ({
+        value: ed.value,
+        label: ed.label,
+        accessibilityLabel: `${ed.label} program`,
+        testID: `edition-tile-${ed.value}`,
       }))}
     />
   );

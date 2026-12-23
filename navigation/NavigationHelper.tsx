@@ -91,7 +91,6 @@ export enum NavigationPath {
   SPLIT_LAB = 'split-lab',
   // Settings sections (Q7): the screen rows of Settings (the one-line
   // settings are controls on their row since Q8 - no route).
-  SETTINGS_PROGRAM = 'settings/program',
   SETTINGS_BODY_WEIGHT = 'settings/body-weight',
   SETTINGS_PARTNER = 'settings/partner',
   SETTINGS_SETUPS = 'settings/setups',
@@ -124,7 +123,6 @@ export const navigationHierarchy: Record<string, NavigationPath> = {
   // The lab drills in from the program overview and backs to it.
   [NavigationPath.SPLIT_LAB]: NavigationPath.PROGRAM,
   // Every Settings section backs to the Settings home (Q7).
-  [NavigationPath.SETTINGS_PROGRAM]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_BODY_WEIGHT]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_PARTNER]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_SETUPS]: NavigationPath.SETTINGS,
@@ -154,10 +152,6 @@ export function navigateToSettings() {
 
 // Settings sections (Q7): one push helper per screen row of the Settings
 // home (the one-line settings are controls on their row since Q8).
-
-export function navigateToSettingsProgram() {
-  push('/settings/program');
-}
 
 export function navigateToSettingsBodyWeight() {
   push('/settings/body-weight');

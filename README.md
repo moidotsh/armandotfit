@@ -68,7 +68,7 @@ The full 47-pattern constitution lives in `ARCHITECTURE.md`. The 13-audit pre-co
 | `/exercise-database`, `/exercise-detail` | The library (plain-word search and full zone names) + spec sheet (still two-frame plate, per-setup trajectory, number to beat) |
 | `/progression` | Progress — streak in ink, per-setup bests, PR timeline |
 | `/analytics` | Analytics — ranked muscle-share bars, per-setup top-lift trends, weekly volume, the lifetime calendar, bodyweight trend (7/30/90 ranges) |
-| `/login`, `/register`, `/forgot-password`, `/settings` | Shell auth + preferences. `/settings` is a page of grouped rows (Training, Partner, Your setups, Appearance); a one-line setting is a control on its own row (rest days, deload week, theme Light/Dark/Auto, weight unit kg/lb); a screen row opens one screen: `/settings/program`, `/settings/body-weight`, `/settings/partner`, `/settings/setups` (Your setups rename/merge) |
+| `/login`, `/register`, `/forgot-password`, `/settings` | Shell auth + preferences. `/settings` is a page of grouped rows (Training, Partner, Your setups, Appearance); a one-line setting is a control on its own row (program Upper focus/Lower focus, rest days, deload week, theme Light/Dark/Auto, weight unit kg/lb); a screen row opens one screen: `/settings/body-weight`, `/settings/partner`, `/settings/setups` (Your setups rename/merge) |
 | `/dev/premium` | Design-system showcase (dev only) |
 
 ## Plate hosting (TEMPORARY static project — see docs/architecture/plate-hosting.md)

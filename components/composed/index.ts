@@ -114,6 +114,7 @@ export {
   SettingsSegment,
   SettingsDeloadSegment,
   SettingsThemeSegment,
+  SettingsProgramSegment,
   SettingsUnitSegment,
   SettingsRestDaysCells,
   UNIT_LABELS,

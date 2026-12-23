@@ -8,8 +8,9 @@
 // SETTINGS INLINE (Q8): the four one-line settings are controls ON
 // their row (Rest days, Deload week, Theme, Weight unit - no chevron,
 // no value text, the row is not a button; D1, D4) and their screens and
-// routes are gone; the four screen rows keep their value and the
-// chevron. Each control works on the page through today's write.
+// routes are gone; the screen rows keep their value and the chevron.
+// Each control works on the page through today's write. Q10: Program
+// is a control row too (its screen and route are gone).
 
 import React from 'react';
 import { existsSync } from 'node:fs';
@@ -19,7 +20,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsScreen from '../../app/settings';
-import ProgramSettingsScreen from '../../app/settings/program';
 import BodyWeightSettingsScreen from '../../app/settings/body-weight';
 import PartnerSettingsScreen from '../../app/settings/partner';
 import SetupsSettingsScreen from '../../app/settings/setups';
@@ -157,12 +157,12 @@ function isScreenRow(row: HTMLElement): boolean {
 }
 
 const SCREEN_ROWS = [
-  'settings-row-program',
   'settings-row-body-weight',
   'settings-row-partner',
   'settings-row-setups',
 ];
 const CONTROL_ROWS = [
+  'settings-row-program',
   'settings-row-rest-days',
   'settings-row-deload',
   'settings-row-appearance',
@@ -240,9 +240,8 @@ describe('Settings home, the sections (Q7)', () => {
       .map((el) => el.getAttribute('testid'));
     expect(rows).toEqual(ROW_ORDER);
 
-    // The four screen rows: one button, the value, the chevron; the
+    // The three screen rows: one button, the value, the chevron; the
     // a11y label reads title, value, "opens".
-    expect(byId(container, 'settings-row-program')?.textContent).toBe('ProgramUpper focus, Lower focus');
     expect(byId(container, 'settings-row-body-weight')?.textContent).toBe('Body weightNot logged yet');
     expect(byId(container, 'settings-row-partner')?.textContent).toBe('Training partnerNot linked');
     expect(byId(container, 'settings-row-setups')?.textContent).toBe('Setups3 setups');
@@ -251,13 +250,11 @@ describe('Settings home, the sections (Q7)', () => {
       expect(isScreenRow(row), `${id}: a button with a chevron`).toBe(true);
       expect(byId(container, `${id}-value`), `${id}: its value`).toBeTruthy();
     }
-    expect(byId(container, 'settings-row-program')?.getAttribute('aria-label')).toBe(
-      'Program, Upper focus, Lower focus, opens',
-    );
 
-    // The four control rows (Q8): not a button, no chevron, no value
+    // The five control rows (Q8): not a button, no chevron, no value
     // text - the control itself sits on the row, its cells are the
     // buttons, the words are D2's.
+    expect(byId(container, 'settings-row-program')?.textContent).toBe('ProgramUpper focusLower focus');
     expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Rest daysSMTWTFS');
     expect(byId(container, 'settings-row-deload')?.textContent).toBe('Deload weekOffOn');
     expect(byId(container, 'settings-row-appearance')?.textContent).toBe('ThemeLightDarkAuto');
@@ -272,6 +269,7 @@ describe('Settings home, the sections (Q7)', () => {
     }
     // The controls' own a11y labels stay as they were on the screens.
     expect(byId(container, 'deload-tile-off')?.getAttribute('aria-label')).toBe('Deload week off');
+    expect(byId(container, 'edition-tile-lower')?.getAttribute('aria-label')).toBe('Lower focus program');
     expect(byId(container, 'theme-tile-system')?.getAttribute('aria-label')).toBe('Theme Auto');
     expect(byId(container, 'unit-tile-lb')?.getAttribute('aria-label')).toBe('Weights in pounds');
     expect(byId(container, 'rest-day-3')?.getAttribute('aria-label')).toBe('Wednesday rest day');
@@ -310,7 +308,6 @@ describe('Settings home, the sections (Q7)', () => {
     await waitFor(() => expect(byId(container, 'settings-row-setups')).toBeTruthy());
 
     const routes: Array<[string, string]> = [
-      ['settings-row-program', '/settings/program'],
       ['settings-row-body-weight', '/settings/body-weight'],
       ['settings-row-partner', '/settings/partner'],
       ['settings-row-setups', '/settings/setups'],
@@ -330,7 +327,6 @@ describe('Settings home, the sections (Q7)', () => {
 
   it('Q7-2b - each remaining screen shows the control it owns, under the desk heading treatment', async () => {
     const screens: Array<[string, React.ReactElement, string]> = [
-      ['Program', <ProgramSettingsScreen key="program" />, 'edition-tile-upper'],
       [
         'Body weight',
         <BodyWeightSettingsScreen key="body-weight" />,
@@ -393,6 +389,14 @@ describe('Settings home, the sections (Q7)', () => {
       .mockResolvedValue({ success: true, data: SIGNED_IN_PROFILE });
     const { container } = renderHome({ partner: null, profile: SIGNED_IN_PROFILE, history: HISTORY });
     await waitFor(() => expect(byId(container, 'settings-row-setups-value')?.textContent).toBe('3 setups'));
+    // Program: the edition writes the split preference (Q10).
+    expect(byId(container, 'edition-tile-upper')?.getAttribute('accessibilitystate')).toContain('selected:true');
+    fireEvent.click(byId(container, 'edition-tile-lower')!);
+    expect(useSplitPreferenceStore.getState().edition).toBe('lower');
+    await waitFor(() =>
+      expect(byId(container, 'edition-tile-lower')?.getAttribute('accessibilitystate')).toContain('selected:true'),
+    );
+
     // Deload week: the persisted UI flag.
     expect(useDeloadStore.getState().active).toBe(false);
     fireEvent.click(byId(container, 'deload-tile-on')!);
@@ -441,16 +445,17 @@ describe('Settings home, the sections (Q7)', () => {
 
   it('Q8-3 - the deleted screens answer nothing: no file, no path, no helper, no title; the registry resolves the path to Settings', () => {
     const root = join(__dirname, '../..');
-    for (const file of ['deload', 'appearance', 'rest-days']) {
+    for (const file of ['deload', 'appearance', 'rest-days', 'program']) {
       expect(existsSync(join(root, `app/settings/${file}.tsx`)), file).toBe(false);
     }
-    for (const path of ['settings/deload', 'settings/appearance', 'settings/rest-days']) {
+    for (const path of ['settings/deload', 'settings/appearance', 'settings/rest-days', 'settings/program']) {
       expect(Object.values(NavigationPath).includes(path as NavigationPath), path).toBe(false);
       expect(getAiRouteMetadata(`/${path}`).title, path).toBe('Settings');
     }
     expect((NavigationBarrel as Record<string, unknown>).navigateToSettingsDeload).toBeUndefined();
     expect((NavigationBarrel as Record<string, unknown>).navigateToSettingsRestDays).toBeUndefined();
     expect((NavigationBarrel as Record<string, unknown>).navigateToSettingsAppearance).toBeUndefined();
+    expect((NavigationBarrel as Record<string, unknown>).navigateToSettingsProgram).toBeUndefined();
     // The app's rule for an unknown route: expo-router renders
     // app/+not-found.tsx (THE DEAD END, "Nothing runs here.", a row back
     // home), mirrored to 404.html by the web export.

@@ -13,10 +13,11 @@
 //
 // SETTINGS INLINE (Q8): a setting one line tall is a control ON its row
 // (D1: no chevron, no value text; D4: the row is not a button, its
-// cells are) - Rest days, Deload week, Theme, Weight unit. A row that
-// leads to multi-line content keeps its value and the chevron and its
-// screen - Program, Body weight, Training partner, Setups. The title is
-// the desk pages' own heading treatment (SettingsBoardShell).
+// cells are) - Program, Rest days, Deload week, Theme, Weight unit
+// (Program joined them in Q10; its screen and route are gone). A row
+// that leads to multi-line content keeps its value and the chevron and
+// its screen - Body weight, Training partner, Setups. The title is the
+// desk pages' own heading treatment (SettingsBoardShell).
 
 import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -26,10 +27,10 @@ import {
   SettingsControlRow,
   SettingsDeloadSegment,
   SettingsThemeSegment,
+  SettingsProgramSegment,
   SettingsUnitSegment,
   SettingsRestDaysCells,
   SettingsSectionLabel,
-  PROGRAM_EDITION_LABELS,
   formatBodyWeightValue,
   formatPartnerValue,
   settingsStyles,
@@ -39,7 +40,6 @@ import {
   navigateToPremiumShowcase,
   navigateToSettingsBodyWeight,
   navigateToSettingsPartner,
-  navigateToSettingsProgram,
   navigateToSettingsSetups,
 } from '../navigation';
 import { useSessionHistory, usePwaPrompt, useProfile } from '../hooks';
@@ -127,7 +127,6 @@ export default function SettingsScreen() {
   );
   const setupCount = setupGroups.reduce((sum, group) => sum + group.setups.length, 0);
 
-  const programValue = PROGRAM_EDITION_LABELS.map((e) => e.label).join(', ');
   const bodyWeightValue = formatBodyWeightValue(
     weightHistoryQuery.data?.[0],
     weightHistoryQuery.isSuccess && weightUnit != null,
@@ -141,12 +140,9 @@ export default function SettingsScreen() {
       {/* TRAINING */}
       <View style={settingsStyles.block} testID="settings-group-training">
         <SettingsSectionLabel>Training</SettingsSectionLabel>
-        <SettingsRow
-          title="Program"
-          value={programValue}
-          onPress={navigateToSettingsProgram}
-          testID="settings-row-program"
-        />
+        <SettingsControlRow title="Program" testID="settings-row-program">
+          <SettingsProgramSegment />
+        </SettingsControlRow>
         <SettingsControlRow title="Rest days" testID="settings-row-rest-days">
           <SettingsRestDaysCells />
         </SettingsControlRow>
