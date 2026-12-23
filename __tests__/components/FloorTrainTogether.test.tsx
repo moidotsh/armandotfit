@@ -435,7 +435,11 @@ describe('Floor - train together (P2): the switch', () => {
     ).toContain(`No history yet | Tina 61.5 kg`);
     unmount();
 
-    // A lift she does not have today: both of her figures read not today.
+    // A lift she does not have today: both of her figures read not today -
+    // and the station is not shared: no switch, a set on You keeps the
+    // dock on You, and nothing of hers is written or rated.
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner');
+    const rateSpy = vi.spyOn(WorkoutService, 'updateLiftFields');
     seedDraft(
       [
         makeExercise({
@@ -448,13 +452,26 @@ describe('Floor - train together (P2): the switch', () => {
       PARTNER_SESSION,
     );
     const second = renderFloor(makeQueryClient('lb'));
-    await waitSwitch(second.container);
-    expect(second.container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
-      'Tina not today',
+    await waitFor(
+      () =>
+        expect(second.container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
+          'Tina not today',
+        ),
+      { timeout: 3000 },
     );
     expect(second.container.querySelector('[testid="stage-station-lines-plan-partner"]')?.textContent).toBe(
       'Tina not today',
     );
+    expect(second.container.querySelector('[testid="logger-who"]')).toBeNull();
+
+    fireEvent.click(second.container.querySelector('[testid="armed-set-log"]')!);
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(1);
+    expect(second.container.querySelector('[testid="stage-rating-ex-2"]')).not.toBeNull();
+    fireEvent.click(second.container.querySelector('[testid="stage-rating-right"]')!);
+    expect(second.container.querySelector('[testid="logger-who"]')).toBeNull();
+    expect(second.container.querySelector('[testid="armed-set-rest"]')).not.toBeNull();
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(rateSpy).not.toHaveBeenCalled();
   });
 
   it('6. the flip waits for the rating: after a set on You the dock stays on You while the row is open; the verdict flips it to her; after her set, back to You; a manual flip stands', async () => {
@@ -713,7 +730,16 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
     spyOnPartner({ running: emptyPartnerSession() });
     seedDraft([makeExercise()], PARTNER_SESSION);
     const { container, unmount } = renderFloor(makeQueryClient('lb'));
-    await waitSwitch(container);
+    // Her history's plan prints at once; with no row of hers today the
+    // station is not shared, so no switch (Q12) and no write.
+    await waitFor(
+      () =>
+        expect(container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
+          `Tina 61.5 kg ${COPY_MULTIPLY} 10`,
+        ),
+      { timeout: 3000 },
+    );
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
     // No row of hers today, no write: her history's plan prints at once.
     expect(container.querySelector('[testid="stage-set-row-1"]')).toBeNull();
     expect(container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
@@ -737,10 +763,15 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
       PARTNER_SESSION,
     );
     const second = renderFloor(makeQueryClient('lb'));
-    await waitSwitch(second.container);
-    expect(second.container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
-      'Tina not today',
+    // Not a shared station: no switch (Q12), so the lines are the arrival mark.
+    await waitFor(
+      () =>
+        expect(second.container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
+          'Tina not today',
+        ),
+      { timeout: 3000 },
     );
+    expect(second.container.querySelector('[testid="logger-who"]')).toBeNull();
     expect(second.container.querySelector('[testid="stage-station-lines-plan-partner"]')?.textContent).toBe(
       'Tina not today',
     );

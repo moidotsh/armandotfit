@@ -118,9 +118,28 @@ function makePartnerSession(): SessionWithDetails {
     startedAt: '2026-12-22T10:00:00.000Z',
     note: null,
     splitDay: 1,
-    exercises: [],
+    exercises: [
+      {
+        id: 'le-tina-1',
+        sessionId: PARTNER_SESSION,
+        exerciseId: 'ex-lat',
+        position: 1,
+        tags: [],
+        setupLabel: null,
+        loadBasis: 'total',
+        loadUnit: 'kg',
+        eachSide: null,
+        note: null,
+        rating: null,
+        loggedBy: null,
+        exerciseName: 'Lat Pulldown',
+        sets: [
+          { id: 'set-tina-1', loggedExerciseId: 'le-tina-1', position: 1, reps: 10, weight: 61.5, note: null },
+        ],
+      },
+    ],
     cardio: [],
-  } as SessionWithDetails;
+  };
 }
 
 /** Tina's history: four rated sessions of 61.5 kg x 10, oldest first. */

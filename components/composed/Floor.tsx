@@ -1059,7 +1059,10 @@ export function Floor() {
   }, [partnerPendingCount, partnerAttachedId, partnerStation, movementName]);
   const partnerLoggedSets = partnerStation?.lift?.sets ?? [];
   const partnerSetCount = partnerLoggedSets.length + partnerPendingSets.length;
-  const partnerSetDue = targetSets > 0 && partnerSetCount < targetSets;
+  // Shared stations only: the switch, her due set and her writes exist
+  // only where her session holds this station's lift.
+  const sharedStation = attached && partnerLiftsToday.length > 0;
+  const partnerSetDue = sharedStation && targetSets > 0 && partnerSetCount < targetSets;
   const partnerSetItems = useMemo(() => {
     const logged = partnerLoggedSets.map((set) => ({
       localId: set.id,
@@ -2024,7 +2027,7 @@ export function Floor() {
   // boundary through her unit). Nothing reaches the signed-in lifter's
   // session; the rest clock is the bench's one clock.
   const handlePartnerLog = async () => {
-    if (!exercise || !attached || !partnerStation || !partnerAttachedId) return;
+    if (!exercise || !sharedStation || !partnerStation || !partnerAttachedId) return;
     if (partnerArmed.reps == null) {
       showToast('error', 'Set the reps first');
       return;
@@ -2069,6 +2072,7 @@ export function Floor() {
   // with no lift yet (her sets are queued) it rides the next set write.
   const partnerRating = partnerStation?.lift?.rating ?? partnerRatingPending[activeLocalIdForPartner] ?? null;
   const handlePartnerRate = async (rating: EffortRating) => {
+    if (!sharedStation) return;
     const stationKey = activeLocalIdForPartner;
     const lift = partnerStation?.lift;
     if (!lift) {
@@ -3058,7 +3062,7 @@ export function Floor() {
             twoImplements={twoImplements}
             onSwitchBasis={handleSwitchBasisForDock}
             who={
-              attached
+              sharedStation
                 ? { partner: partnerName, selected: who, onSelect: handleSelectWho }
                 : null
             }
