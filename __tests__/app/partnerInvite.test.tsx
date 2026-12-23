@@ -7,10 +7,16 @@
 // - a refused connect shows the database's words under the button
 // - signed out, Connect is the seam: the lifter is sent to the gate
 //   (pushed, the invite stays in the stack) and nothing is written
+// - HYDRATION (Q4): partner.html is built once with no query string,
+//   so the prerender's tree is the quiet slot; the code never reaches
+//   the first render on the server or on the client (0 recoverable
+//   errors on hydrateRoot, with no params and with a code)
 
-import React from 'react';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import React, { useLayoutEffect } from 'react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToString } from 'react-dom/server';
+import { hydrateRoot } from 'react-dom/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, ThemeProvider, ToastProvider } from '../../context';
@@ -169,5 +175,156 @@ describe('PartnerInviteScreen', () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'));
     expect(connectSpy).not.toHaveBeenCalled();
     expect(byId(container, 'partner-invite-done')).toBeNull();
+  });
+});
+
+describe('PartnerInviteScreen hydration (the static HTML is built once, with no code)', () => {
+  let container: HTMLDivElement;
+
+  function Providers() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    return (
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <ThemeProvider>
+            <ToastProvider>
+              <PartnerInviteScreen />
+            </ToastProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  /** The server's tree: what dist/partner.html holds. */
+  const serverHtml = () => renderToString(<Providers />);
+
+  beforeEach(() => {
+    cleanup();
+    useAuthStore.getState().reset();
+    useAuthStore.getState().setStatus('authenticated');
+    vi.spyOn(AuthService, 'onAuthStateChange').mockReturnValue(() => {});
+    vi.spyOn(AuthService, 'restoreSession').mockResolvedValue({
+      userId: 'user-1',
+      email: 'me@example.com',
+      accessToken: 'tok',
+      refreshToken: 'ref',
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    cleanup();
+    container.remove();
+  });
+
+  /** The prerender's tree: the heading, the quiet slot, Not now - nothing that depends on the code. */
+  function expectPrerenderTree(html: string) {
+    expect(html).toContain('Train together');
+    expect(html).toContain('partner-invite-pending');
+    expect(html).toContain('Not now');
+    expect(html).not.toContain('invited you');
+    expect(html).not.toContain(PARTNER_INVITE_UNKNOWN_LINE);
+    expect(html).not.toContain('Connect');
+    expect(html).not.toContain('partner-invite-name');
+    expect(html).not.toContain('partner-invite-connect');
+    expect(html).not.toContain('partner-invite-error');
+    expect(html).not.toContain('partner-invite-done');
+  }
+
+  it('a server render with no params is the prerender tree', () => {
+    vi.mocked(useLocalSearchParams).mockReturnValue({});
+    expectPrerenderTree(serverHtml());
+  });
+
+  it('a server render WITH a code equals the render with no params (the code never reaches the first paint)', () => {
+    vi.mocked(useLocalSearchParams).mockReturnValue({});
+    const withoutCode = serverHtml();
+    vi.mocked(useLocalSearchParams).mockReturnValue({ code: 'pc_TINA' });
+    const withCode = serverHtml();
+    expectPrerenderTree(withCode);
+    expect(withCode).toBe(withoutCode);
+  });
+
+  it('the client first render with no params equals the server render, with 0 recoverable errors', async () => {
+    vi.mocked(useLocalSearchParams).mockReturnValue({});
+    const ssrHtml = serverHtml();
+    container.innerHTML = ssrHtml;
+
+    const errors: unknown[] = [];
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    await act(async () => {
+      root = hydrateRoot(container, <Providers />, {
+        onRecoverableError: (e) => errors.push(e),
+      });
+    });
+
+    expect(errors).toEqual([]);
+    // After mount the no-code tree follows: the unknown line, no verb.
+    expect(container.querySelector('[testid="partner-invite-pending"]')).toBeNull();
+    expect(container.textContent).toContain(PARTNER_INVITE_UNKNOWN_LINE);
+    expect(container.querySelector('[testid="partner-invite-connect"]')).toBeNull();
+
+    await act(async () => {
+      root?.unmount();
+    });
+  });
+
+  it('hydration WITH a code against the param-less HTML: the first render is the same tree, then the code takes the slot', async () => {
+    vi.mocked(useLocalSearchParams).mockReturnValue({});
+    const ssrHtml = serverHtml();
+    vi.spyOn(partnerRepository, 'findByPartnerCode').mockResolvedValue(ok(TINA));
+
+    // The tree React commits on the hydration pass, before any effect.
+    let firstCommit = '';
+    function FirstCommit() {
+      useLayoutEffect(() => {
+        firstCommit = container.innerHTML;
+      }, []);
+      return null;
+    }
+
+    vi.mocked(useLocalSearchParams).mockReturnValue({ code: 'pc_TINA' });
+    container.innerHTML = ssrHtml;
+    const errors: unknown[] = [];
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    await act(async () => {
+      root = hydrateRoot(
+        container,
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+          <AuthProvider>
+            <ThemeProvider>
+              <ToastProvider>
+                <PartnerInviteScreen />
+                <FirstCommit />
+              </ToastProvider>
+            </ThemeProvider>
+          </AuthProvider>
+        </QueryClientProvider>,
+        { onRecoverableError: (e) => errors.push(e) },
+      );
+    });
+
+    expect(errors).toEqual([]);
+    // Frame 0: the prerender's tree, whatever the link carried.
+    expect(firstCommit).toContain('partner-invite-pending');
+    expect(firstCommit).not.toContain('partner-invite-name');
+    expect(firstCommit).not.toContain('partner-invite-connect');
+    expect(firstCommit).not.toContain(PARTNER_INVITE_UNKNOWN_LINE);
+    expect(firstCommit).not.toContain('invited you');
+
+    // After mount: the lookup answers and the name and Connect appear.
+    await waitFor(() => expect(container.querySelector('[testid="partner-invite-name"]')).toBeTruthy());
+    expect(container.querySelector('[testid="partner-invite-name"]')?.textContent).toBe(
+      'Tina invited you to log as training partners.',
+    );
+    expect(container.querySelector('[testid="partner-invite-connect"]')).toBeTruthy();
+    expect(container.querySelector('[testid="partner-invite-pending"]')).toBeNull();
+    expect(partnerRepository.findByPartnerCode).toHaveBeenCalledWith('pc_TINA');
+
+    await act(async () => {
+      root?.unmount();
+    });
   });
 });

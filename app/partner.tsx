@@ -13,6 +13,14 @@
 // its code whole; after sign-in the AuthGuard lands Home and Back
 // returns to this card. A bad or unknown code says so in words; a
 // refused connect prints the database's words under the button.
+//
+// HYDRATION (Q4, 2026-12-22): the static export builds partner.html
+// ONCE, with no query string, so the prerender is the no-code tree.
+// The code reaches the tree only after hydration (useHydrated, the
+// workout-detail gate of 984d14b7d): the first client render equals
+// the prerender whatever the link carried, and the name, the verb,
+// the unknown line and the words take the slot after mount. Before
+// that the slot holds one quiet blank line, so nothing wrong flashes.
 
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -21,6 +29,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MobilePrimaryButton } from '../components/MobilePremium';
 import { BoardShell } from '../components/composed';
 import { useAppTheme } from '../context';
+import { useHydrated } from '../hooks';
 import { navigateToLogin, replaceWithHome, safeGoBack } from '../navigation';
 import { useAuthStore } from '../stores';
 import { PRESS_DIP, theme } from '../constants';
@@ -40,8 +49,11 @@ export function readInviteCode(raw: unknown): string {
 }
 
 export default function PartnerInviteScreen() {
+  const hydrated = useHydrated();
   const { code: rawCode } = useLocalSearchParams<{ code?: string | string[] }>();
-  const code = readInviteCode(rawCode);
+  // The code is held back until hydration so a cold /partner?code=x
+  // matches dist/partner.html (built with no query string) on frame 0.
+  const code = hydrated ? readInviteCode(rawCode) : '';
   const { colors } = useAppTheme();
   const queryClient = useQueryClient();
   const authStatus = useAuthStore((s) => s.status);
@@ -103,7 +115,20 @@ export default function PartnerInviteScreen() {
       {/* THE STATEMENT - the heading. */}
       <Text style={[styles.statement, { color: colors.text }]}>Train together</Text>
 
-      {connectedName ? (
+      {!hydrated ? (
+        // THE SLOT BEFORE MOUNT - the prerender's quiet blank line; the
+        // prerender is built with no code, so this is the only tree the
+        // static HTML holds (the lookup is not even enabled yet).
+        <>
+          <Text
+            style={[styles.inviteLine, { color: colors.textSecondary }]}
+            testID="partner-invite-pending"
+          >
+            {'\u00A0'}
+          </Text>
+          <NotNow />
+        </>
+      ) : connectedName ? (
         <>
           {/* CONNECTED - the receipt of the link. */}
           <Text style={[styles.inviteLine, { color: colors.textSecondary }]} testID="partner-invite-done">
