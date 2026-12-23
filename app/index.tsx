@@ -36,6 +36,7 @@ import {
   QueryErrorNote,
 } from '../components/composed';
 import { useAppTheme } from '../context';
+import { UpdateBanner } from '../components/composed/UpdateBanner';
 import {
   theme,
   suggestNextSplitDay,
@@ -94,16 +95,22 @@ import {
 
 const RECENT_COUNT = 3;
 
-// TRAIN TOGETHER (P3, the way in): one row under the session card while
-// the partner's session runs and no partner session is attached. The
-// index's own row grammar (56px, hairline, the chevron), the partner's
-// name from the partner context, never invented.
+// TRAIN TOGETHER (P3, the way in; Q6, foolproof): one row under the
+// session card whenever a partner is linked and the lifter's own draft
+// is not already attached - running or not, loading or not. The caption
+// names the state; the tap opens the workout screen (the running one,
+// else the Start Workout picker) and sets the intent to train together,
+// so the switch appears by itself when she starts. The index's own row
+// grammar (56px, hairline, the chevron), the partner's name from the
+// partner context, never invented.
 const TRAIN_TOGETHER_TEXT = 'Train together';
 const TRAIN_TOGETHER_FALLBACK_NAME = 'Partner';
-const trainTogetherCaption = (name: string): string =>
-  `${name}'s session is running.`;
-const trainTogetherLabel = (name: string): string =>
-  `${trainTogetherCaption(name)} ${TRAIN_TOGETHER_TEXT}`;
+const trainTogetherRunningCaption = (name: string): string =>
+  `${name}'s session is running`;
+const trainTogetherNotStartedCaption = (name: string): string =>
+  `${name} has not started yet`;
+const trainTogetherLabel = (caption: string): string =>
+  `${caption}. ${TRAIN_TOGETHER_TEXT}`;
 
 type Prescription = ReturnType<typeof prescribeSlot>;
 
@@ -151,22 +158,34 @@ export default function HomeScreen() {
   const isSessionActive = useWorkoutStore((s) => s.isSessionActive);
   const activeDraft = useWorkoutStore((s) => s.draft);
   const attachPartnerSession = useWorkoutStore((s) => s.attachPartnerSession);
+  const requestTrainTogether = useWorkoutStore((s) => s.requestTrainTogether);
   const unit = useWeightUnit();
 
-  // THE WAY IN (train together, P3): the partner's context. The row
-  // shows while the partner's session runs and the lifter's own session
-  // (open or not) has no partner session attached; without a linked
-  // partner the context is empty and nothing renders.
+  // THE WAY IN (train together, P3; Q6): the partner's context. The
+  // row shows whenever a partner is linked and the lifter's own
+  // session (open or not) has no partner session attached - not only
+  // while she runs: her session starting is the switch appearing, and
+  // the row is where the intent is set. The caption follows the state;
+  // while the read is in flight it says she has not started (never a
+  // blank). Without a linked partner the context is empty and nothing
+  // renders.
   const partner = usePartnerSession();
   const partnerName = partner.name ?? TRAIN_TOGETHER_FALLBACK_NAME;
+  const partnerRunningNow =
+    partner.running && partner.session != null;
   const showTrainTogether =
-    partner.running &&
-    partner.session != null &&
-    activeDraft?.partnerSessionId == null;
+    partner.partnerId != null && activeDraft?.partnerSessionId == null;
+  const trainTogetherCaption = partnerRunningNow
+    ? trainTogetherRunningCaption(partnerName)
+    : trainTogetherNotStartedCaption(partnerName);
   const handleTrainTogether = () => {
-    const partnerSessionId = partner.session?.id;
-    if (!partnerSessionId) return;
-    attachPartnerSession(partnerSessionId);
+    // Running: today's attach (the draft's field, else the pending).
+    if (partnerRunningNow && partner.session) {
+      attachPartnerSession(partner.session.id);
+    }
+    // Q6: the intent, either way - the Floor attaches by itself when
+    // her session runs, on the next read.
+    requestTrainTogether();
     if (isSessionActive) navigateToWorkoutDetail();
     else navigateToSplitSelection();
   };
@@ -430,17 +449,19 @@ export default function HomeScreen() {
     </Pressable>
   );
 
-  // THE WAY IN (train together, P3) - while the partner's session runs
-  // and no partner session is attached: one 56px hairline row in the
-  // index's own grammar right under the session card (the plate, in
-  // either state of the hub); one tap attaches it and opens the workout
-  // screen. Without a linked partner, nothing renders.
+  // THE WAY IN (train together, P3; Q6) - whenever a partner is
+  // linked and no partner session is attached: one 56px hairline row in
+  // the index's own grammar right under the session card (the plate, in
+  // either state of the hub). The caption is ink while her session
+  // runs and the muted ink when it does not; the a11y label names the
+  // state. One tap sets the intent and opens the workout screen.
+  // Without a linked partner, nothing renders.
   const trainTogetherBlock = showTrainTogether ? (
     <View style={styles.block}>
       <Pressable
         onPress={handleTrainTogether}
         accessibilityRole="button"
-        accessibilityLabel={trainTogetherLabel(partnerName)}
+        accessibilityLabel={trainTogetherLabel(trainTogetherCaption)}
         testID="home-train-together"
         style={({ pressed }) => [
           styles.jumpRow,
@@ -451,8 +472,14 @@ export default function HomeScreen() {
         <Text style={[styles.jumpLabel, { color: colors.text }]}>
           {TRAIN_TOGETHER_TEXT}
         </Text>
-        <Text style={[styles.jumpCaption, { color: colors.textSecondary }]}>
-          {trainTogetherCaption(partnerName)}
+        <Text
+          style={[
+            styles.jumpCaption,
+            { color: partnerRunningNow ? colors.text : colors.textMuted },
+          ]}
+          testID="home-train-together-caption"
+        >
+          {trainTogetherCaption}
         </Text>
         <ChevronRight size={20} color={colors.textMuted} />
       </Pressable>
@@ -461,6 +488,10 @@ export default function HomeScreen() {
 
   return (
     <BoardShell surface="training" header={header} testID="home-scroll">
+      {/* AN OLD BUILD SAYS SO (Q6): one hairline row when the served
+          entry script differs from the loaded one; nothing otherwise,
+          nothing on native. Web only, rendered here alone. */}
+      <UpdateBanner />
       {showEmptyState ? (
         <View testID="home-empty-state">
           <Text style={[styles.emptyHero, { color: colors.text }]}>

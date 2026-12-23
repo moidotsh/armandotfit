@@ -43,7 +43,7 @@ describe('workoutStore - train together, the attached state (P2)', () => {
       version: number;
       state: { draft: DraftSession };
     };
-    expect(stored.version).toBe(7);
+    expect(stored.version).toBe(8);
     expect(stored.state.draft.partnerSessionId).toBe('sess-tina');
 
     const before = useWorkoutStore.getState().draft;
@@ -76,9 +76,11 @@ describe('workoutStore - train together, the attached state (P2)', () => {
     await Promise.resolve();
     const loaded = freshStore.getState().draft!;
     expect(loaded.partnerSessionId).toBeNull();
-    const { partnerSessionId: _added, ...rest } = loaded;
+    // Q6's trainTogetherWanted defaults false the same way and is read
+    // by its own test (workoutStore.persistence.test.ts).
+    const { partnerSessionId: _added, trainTogetherWanted: _q6, ...rest } = loaded;
     expect(rest).toEqual(v6.state.draft);
     const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as { version?: number };
-    expect(stored.version).toBe(7);
+    expect(stored.version).toBe(8);
   });
 });

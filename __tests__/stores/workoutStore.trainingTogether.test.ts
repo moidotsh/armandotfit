@@ -223,9 +223,12 @@ describe('workoutStore - train together (P1)', () => {
     // Nothing else of the draft moved (partnerSessionId, P2's field,
     // defaults null the same way and is read by its own test).
     expect(draft?.partnerSessionId).toBeNull();
-    const { serverSessionId: _added, partnerSessionId: _p2, ...rest } = draft!;
+    // Q6's trainTogetherWanted defaults false the same way and is read
+    // by its own test (workoutStore.persistence.test.ts).
+    expect(draft?.trainTogetherWanted).toBe(false);
+    const { serverSessionId: _added, partnerSessionId: _p2, trainTogetherWanted: _q6, ...rest } = draft!;
     expect(rest).toEqual(v5.state.draft);
     const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as { version?: number };
-    expect(stored.version).toBe(7);
+    expect(stored.version).toBe(8);
   });
 });

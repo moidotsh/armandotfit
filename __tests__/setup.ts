@@ -325,3 +325,12 @@ if (!hasWorkingStorage(window)) {
 
 // Suppress console errors in tests unless explicitly asserted.
 vi.spyOn(console, 'error').mockImplementation(() => {});
+
+// No fetch leaves the test process. Home mounts the update banner (Q6),
+// which probes `/` at runtime on the web; under jsdom the probe rejects
+// and the banner renders nothing. A test that puts the banner under
+// test stubs `fetch` with its own answer (vi.stubGlobal).
+vi.stubGlobal(
+  'fetch',
+  vi.fn(() => Promise.reject(new TypeError('fetch is not available in tests'))),
+);

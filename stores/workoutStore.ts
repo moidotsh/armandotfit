@@ -181,6 +181,17 @@ export interface DraftSession {
    * built before it stay valid; the store always writes it.
    */
   partnerSessionId?: string | null;
+  /**
+   * TRAIN TOGETHER (Q6, the switch appears by itself): the intent to
+   * train together, set by the way in on Home whether or not the
+   * partner's session runs yet. While it is set and the draft holds no
+   * partner session, the Floor attaches the partner's session the
+   * moment it runs (Q5's re-read brings the news) and prints one muted
+   * line while it does not. Cleared when the partner's session ends
+   * and by detachPartnerSession. False = nothing waits. Optional only
+   * so fixtures built before it stay valid; the store always writes it.
+   */
+  trainTogetherWanted?: boolean;
 }
 
 /** True when the draft holds no logged work (no set, no cardio
@@ -431,7 +442,8 @@ interface WorkoutState {
    */
   attachPartnerSession: (sessionId: string) => void;
   /** TRAIN TOGETHER (P2): the switch leaves (the partner's session
-   *  ended, or the lifter let go of it). */
+   *  ended, or the lifter let go of it). The intent to train together
+   *  goes with it (Q6), so nothing re-attaches on its own. */
   detachPartnerSession: () => void;
   /** TRAIN TOGETHER (P3, the way in): the partner's running session
    *  attached from Home or the couple page before a session of the
@@ -440,6 +452,19 @@ interface WorkoutState {
    *  Never persisted: it is an intent between two screens, and the Floor
    *  lets go of a partner session that is no longer running. */
   pendingPartnerSessionId: string | null;
+  /**
+   * TRAIN TOGETHER (Q6): the intent to train together, set by the way
+   * in on Home (requestTrainTogether) - on the open draft when there is
+   * one (DraftSession.trainTogetherWanted, persisted), else here until
+   * the next startSession / continueSession takes it. The Floor turns
+   * it into an attach the moment the partner's session runs.
+   */
+  pendingTrainTogether: boolean;
+  /** Q6: say that the lifter wants to train together. */
+  requestTrainTogether: () => void;
+  /** Q6: the intent goes (the partner's session ended, the lifter let
+   *  go); the pending and the draft's flag both clear. */
+  clearTrainTogether: () => void;
 }
 
 const newLocalId = (): string =>
@@ -503,6 +528,7 @@ export const useWorkoutStore = create<WorkoutState>()(
       sessionStartedAt: null,
       isSessionActive: false,
       pendingPartnerSessionId: null,
+      pendingTrainTogether: false,
 
       startSession: ({ date, startedAt: startedAtInput, program, day, sessionMode = 'am', adHoc = false }) => {
         const startedAt = startedAtInput ?? new Date().toISOString();
@@ -517,6 +543,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           cardio: [],
           serverSessionId: null,
           partnerSessionId: get().pendingPartnerSessionId,
+          trainTogetherWanted: get().pendingTrainTogether,
         };
         set({
           draft,
@@ -525,6 +552,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: null,
           sessionError: null,
           pendingPartnerSessionId: null,
+          pendingTrainTogether: false,
         });
         // TRAIN TOGETHER (P1): a lifter with a linked partner opens
         // the session on the server at once. Fire and forget - the
@@ -583,6 +611,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           })),
           serverSessionId: null,
           partnerSessionId: get().pendingPartnerSessionId,
+          trainTogetherWanted: get().pendingTrainTogether,
         };
         set({
           draft,
@@ -591,6 +620,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           selectedExerciseLocalId: draft.exercises[0]?.localId ?? null,
           sessionError: null,
           pendingPartnerSessionId: null,
+          pendingTrainTogether: false,
         });
         // TRAIN TOGETHER (P1): a continuation is a new session on the
         // server too, for a lifter with a linked partner.
@@ -1256,6 +1286,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           sessionError: null,
           isSaving: false,
           pendingPartnerSessionId: null,
+          pendingTrainTogether: false,
         });
       },
 
@@ -1323,13 +1354,39 @@ export const useWorkoutStore = create<WorkoutState>()(
 
       detachPartnerSession: () => {
         const draft = get().draft;
+        const state: Partial<WorkoutState> = { pendingPartnerSessionId: null, pendingTrainTogether: false };
+        // Q6: the intent goes with the attach - a detached session is
+        // not re-attached by the Floor on the next read.
+        if (draft && (draft.partnerSessionId != null || draft.trainTogetherWanted)) {
+          state.draft = { ...draft, partnerSessionId: null, trainTogetherWanted: false };
+        }
+        if (get().pendingPartnerSessionId == null && !get().pendingTrainTogether && state.draft === undefined) return;
+        set(state);
+      },
+
+      // TRAIN TOGETHER (Q6) - the intent. The way in on Home sets it
+      // whether or not the partner's session runs yet: on the open
+      // draft (persisted with it), else pending until the next session
+      // opens. Nothing is read or written to the partner's session here.
+      requestTrainTogether: () => {
+        const draft = get().draft;
         if (!draft) {
-          if (get().pendingPartnerSessionId == null) return;
-          set({ pendingPartnerSessionId: null });
+          if (!get().pendingTrainTogether) set({ pendingTrainTogether: true });
           return;
         }
-        if (draft.partnerSessionId == null) return;
-        set({ draft: { ...draft, partnerSessionId: null } });
+        if (!draft.trainTogetherWanted) {
+          set({ draft: { ...draft, trainTogetherWanted: true } });
+        }
+      },
+
+      clearTrainTogether: () => {
+        const draft = get().draft;
+        const state: Partial<WorkoutState> = { pendingTrainTogether: false };
+        if (draft && draft.trainTogetherWanted) {
+          state.draft = { ...draft, trainTogetherWanted: false };
+        }
+        if (!get().pendingTrainTogether && state.draft === undefined) return;
+        set(state);
       },
     }),
     {
@@ -1352,7 +1409,11 @@ export const useWorkoutStore = create<WorkoutState>()(
       // partner's running session attached to the workout screen, the
       // one the dock's switch logs into); every older draft loads null -
       // no switch on the Floor, as before.
-      version: 7,
+      // v8: DraftSession gains trainTogetherWanted (train together, Q6:
+      // the intent to train together, which the Floor turns into an
+      // attach the moment the partner's session runs); every older
+      // draft loads false - nothing waits, as before.
+      version: 8,
       migrate: (persisted, fromVersion) => {
         if (!persisted || typeof persisted !== 'object') return persisted;
         const state = persisted as Record<string, unknown>;
@@ -1444,6 +1505,11 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (fromVersion < 7) {
           // Only the new field is added; nothing else of the draft moves.
           draft = { ...draft, partnerSessionId: null };
+        }
+
+        if (fromVersion < 8) {
+          // Only the new field is added; nothing else of the draft moves.
+          draft = { ...draft, trainTogetherWanted: false };
         }
 
         return {

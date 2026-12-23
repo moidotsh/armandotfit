@@ -316,11 +316,11 @@ describe('workoutStore draft persistence', () => {
       expect(rest).toEqual(v3.state.draft.exercises[i]);
     }
     // The rest of the draft is untouched, and the blob now reads the
-    // latest version (v7: train together's partnerSessionId).
+    // latest version (v8: train together's trainTogetherWanted).
     expect(s.draft?.date).toBe(v3.state.draft.date);
     expect(s.draft?.notes).toBe('today felt strong');
     expect(s.draft?.day).toBe(2);
-    expect(readStored().version).toBe(7);
+    expect(readStored().version).toBe(8);
   });
 
   it('a v4 blob migrates to v5: every exercise gains eachSide null and nothing else of it changes (20a-each-side-data)', async () => {
@@ -373,7 +373,45 @@ describe('workoutStore draft persistence', () => {
       const { eachSide: _added, ...rest } = ex;
       expect(rest).toEqual(v4.state.draft.exercises[i]);
     }
-    expect(readStored().version).toBe(7);
+    expect(readStored().version).toBe(8);
+  });
+
+  it('Q6-5. a v7 blob migrates to v8: the draft gains trainTogetherWanted false (the intent is never assumed) and nothing else of it changes', async () => {
+    const v7 = {
+      state: {
+        draft: {
+          date: '2026-12-22T08:00:00.000Z',
+          program: { kind: 'edition', split: 'twoADay' },
+          day: 1,
+          adHoc: false,
+          sessionMode: 'am',
+          notes: null,
+          exercises: [],
+          cardio: [],
+          serverSessionId: 'srv-1',
+          partnerSessionId: 'sess-tina',
+        },
+        sessionStartedAt: '2026-12-22T08:00:00.000Z',
+        isSessionActive: true,
+        selectedExerciseLocalId: null,
+      },
+      version: 7,
+    };
+    window.localStorage.setItem(KEY, JSON.stringify(v7));
+    vi.resetModules();
+    const { useWorkoutStore: freshStore } = await import(
+      '../../stores/workoutStore'
+    );
+    await Promise.resolve();
+    const s = freshStore.getState();
+    expect(s.isSessionActive).toBe(true);
+    // The intent: false, never assumed by an old draft.
+    expect(s.draft?.trainTogetherWanted).toBe(false);
+    // The attach the old build held is kept; nothing else moved.
+    const { trainTogetherWanted: _added, ...rest } = s.draft!;
+    expect(rest).toEqual(v7.state.draft);
+    expect(s.pendingTrainTogether).toBe(false);
+    expect(readStored().version).toBe(8);
   });
 
   it('resetSession clears the persisted session', async () => {

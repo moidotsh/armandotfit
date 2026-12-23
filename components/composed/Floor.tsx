@@ -867,6 +867,13 @@ export function Floor() {
   const partner = usePartnerSession();
   const partnerAttachedId = draftSession?.partnerSessionId ?? null;
   const partnerAttached = partnerAttachedId != null;
+  // Q6, the switch appears by itself: the intent set by the way in on
+  // Home. While it stands and nothing is attached, the Floor attaches
+  // the partner's session the moment the context says it runs (Q5's
+  // re-read brings the news within 20 seconds, no tap, no app switch),
+  // and prints one muted line while it does not. The detach clears
+  // the intent with the attach, so nothing re-attaches on its own.
+  const trainTogetherWanted = draftSession?.trainTogetherWanted ?? false;
   // Attached: the partner's running session is the one the draft holds.
   // The switch shows only then; on her side (`onPartnerSide`) the dock
   // is hers. Every station opens on You.
@@ -1892,6 +1899,29 @@ export function Floor() {
     detachPartnerSession();
   }, [partnerAttachedId, partner.known, partner.session, detachPartnerSession]);
 
+  // Q6, the switch appears by itself: the intent is set, her session
+  // runs, nothing is attached - attach it. One effect, no tap: the
+  // context flips to running on Q5's tick and this is the whole move.
+  useEffect(() => {
+    if (!trainTogetherWanted) return;
+    if (draftSession?.partnerSessionId != null) return;
+    if (!partner.known || !partner.running || !partner.session) return;
+    attachPartnerSession(partner.session.id);
+  }, [
+    trainTogetherWanted,
+    draftSession?.partnerSessionId,
+    partner.known,
+    partner.running,
+    partner.session,
+    attachPartnerSession,
+  ]);
+
+  // While the intent stands, a partner is linked and her session is not
+  // the one attached: one muted line in the note slot. It leaves when
+  // she starts (the attach above) or when the intent clears.
+  const partnerWaiting =
+    trainTogetherWanted && partner.partnerId != null && !partnerAttached;
+
   // TRAIN TOGETHER (P4) - THE FLIP WAITS FOR THE RATING: after a log the
   // dock stays on the side that logged while that set's rating row is the
   // one thing left (the row opened with this set, or the set completed
@@ -2659,6 +2689,20 @@ export function Floor() {
                   </View>
                 );
               })() : null}
+
+              {/* Q6: the switch is wanted and her session is not the one
+                  attached - one muted meta line in the note slot. It
+                  leaves when she starts or when the intent clears. */}
+              {partnerWaiting ? (
+                <View style={styles.continuityNoteWrap} testID="stage-partner-waiting">
+                  <Text
+                    style={[styles.continuityNoteText, { color: colors.textMuted }]}
+                    testID="stage-partner-waiting-text"
+                  >
+                    {`Waiting for ${partnerName}'s session. The switch appears when she starts.`}
+                  </Text>
+                </View>
+              ) : null}
 
               {/* THE FORM CHECK — the mid-workout reference: the
                   station's plate (monochrome, collapsed strip, tap to
