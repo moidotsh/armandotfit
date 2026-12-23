@@ -28,6 +28,4 @@
 alter table public.sessions add column if not exists plan jsonb;
 
 comment on column public.sessions.plan is
-  'The planned stations of a running session, written by its owner: '
-  || '[{ "position": 1, "exerciseName": "Lat Pulldown", '
-  || '"setupLabel": "underhand, lat bar, dual pulley" }]';
+  'The planned stations of a running session, written by its owner: [{ "position": 1, "exerciseName": "Lat Pulldown", "setupLabel": "underhand, lat bar, dual pulley" }]';
