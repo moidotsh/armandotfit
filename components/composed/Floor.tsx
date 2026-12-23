@@ -1957,6 +1957,15 @@ export function Floor() {
     attachPartnerSession,
   ]);
 
+  // Q16, do her day: the intent is set and her plan is known (after
+  // the split hydration above) - the unlogged stations become hers, once.
+  const adoptPartnerDayWanted = draftSession?.adoptPartnerDayWanted ?? false;
+  const adoptPartnerDay = useWorkoutStore((s) => s.adoptPartnerDay);
+  useEffect(() => {
+    if (!adoptPartnerDayWanted || !partner.plan) return;
+    adoptPartnerDay(partner.plan);
+  }, [adoptPartnerDayWanted, partner.plan, adoptPartnerDay]);
+
   // While the intent stands, a partner is linked and her session is not
   // the one attached: one muted line in the note slot. It leaves when
   // she starts (the attach above) or when the intent clears.

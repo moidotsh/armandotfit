@@ -365,3 +365,143 @@ describe('Home - the way in (train together, P3 and Q6)', () => {
     expect(facts).not.toHaveBeenCalled();
   });
 });
+
+// Q16 (do my partner's day): under Train together, while she runs - her
+// day is mine: `Same day as Tina`, said in place (no button, no
+// chevron); another day: `Do Tina's day`, one tap sets the intent and
+// opens the workout like Train together; after adopting: `Doing Tina's
+// day`. No partner or no running session: no row.
+describe('Home - do my partner\'s day (Q16)', () => {
+  const HER_DAY = [
+    { position: 1, exerciseName: 'Bench Press', setupLabel: null },
+    { position: 2, exerciseName: 'Romanian Deadlift', setupLabel: null },
+  ];
+
+  function linkRunningPartner(opts: { partner?: boolean; plan?: typeof HER_DAY }) {
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue(opts.partner === false ? null : 'user-2');
+    const session = partnerSession();
+    session.plan = opts.plan === undefined ? HER_DAY : opts.plan;
+    vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(session));
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(
+      ok({ displayName: 'Tina', weightUnit: 'kg' }),
+    );
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([pastSession()]));
+  }
+
+  beforeEach(() => {
+    useNetworkStore.setState({ isOnline: true });
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useWorkoutStore.getState().resetSession();
+    vi.mocked(router.push).mockClear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useAuthStore.getState().reset();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  it("Q16-1. her day is not mine: `Do Tina's day` with the chevron, right under Train together; the tap sets the intent and opens the picker; the next startSession takes it", async () => {
+    linkRunningPartner({});
+    const view = renderHome();
+    const row = await findTestId(view, 'home-partner-day');
+    await findTestId(view, 'home-start');
+    expect(row.textContent).toBe("Do Tina's day");
+    expect(row.getAttribute('aria-label')).toBe("Do Tina's day");
+    const order = Array.from(view.container.querySelectorAll('[testid]')).map((el) =>
+      el.getAttribute('testid'),
+    );
+    expect(order.indexOf('home-partner-day')).toBe(order.indexOf('home-train-together-caption') + 1);
+    expect(byTestId(view, 'home-partner-day-same')).toBeNull();
+
+    jumpClock();
+    fireEvent.click(row);
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    expect(useWorkoutStore.getState().pendingAdoptPartnerDay).toBe(true);
+    expect(router.push).toHaveBeenCalledWith('/split-selection');
+
+    useWorkoutStore.getState().startSession({
+      program: { kind: 'edition', split: 'twoADay' },
+      day: 1,
+    });
+    expect(useWorkoutStore.getState().draft?.adoptPartnerDayWanted).toBe(true);
+    expect(useWorkoutStore.getState().pendingAdoptPartnerDay).toBe(false);
+  });
+
+  it("Q16-2. with my session open and another day: the tap sets the intent on the draft and opens the workout", async () => {
+    linkRunningPartner({});
+    useWorkoutStore.setState({ draft: openDraft(null), isSessionActive: true });
+    const view = renderHome();
+    const row = await findTestId(view, 'home-partner-day');
+    await findTestId(view, 'home-resume');
+    jumpClock();
+    fireEvent.click(row);
+    expect(useWorkoutStore.getState().draft?.adoptPartnerDayWanted).toBe(true);
+    expect(useWorkoutStore.getState().pendingAdoptPartnerDay).toBe(false);
+    expect(router.push).toHaveBeenCalledWith('/workout-detail');
+  });
+
+  it("Q16-3. the same day: `Same day as Tina` in the muted ink, not a button, no chevron", async () => {
+    linkRunningPartner({});
+    const draft = openDraft(PARTNER_SESSION);
+    draft.exercises = HER_DAY.map((s, i) => ({
+      localId: `e${i}`,
+      exerciseSlug: '',
+      exerciseName: s.exerciseName,
+      position: i + 1,
+      authoredLabel: null,
+      setupLabel: null,
+      loadBasis: 'total' as const,
+      loadUnit: null,
+      eachSide: null,
+      targetRx: null,
+      rating: null,
+      note: null,
+      sets: [],
+    }));
+    useWorkoutStore.setState({ draft, isSessionActive: true });
+    const view = renderHome();
+    const row = await findTestId(view, 'home-partner-day-same');
+    await findTestId(view, 'home-resume');
+    expect(row.textContent).toBe('Same day as Tina');
+    expect(row.getAttribute('aria-label')).toBe("You are already doing Tina's day");
+    expect(row.getAttribute('role')).not.toBe('button');
+    expect(flattenedStyle(row.firstElementChild).color).toBe(theme.colors.light.textMuted);
+    expect(byTestId(view, 'home-partner-day')).toBeNull();
+    expect(view.container.textContent).not.toContain("Do Tina's day");
+  });
+
+  it("Q16-4. after adopting: `Doing Tina's day` in the muted ink, not a button", async () => {
+    linkRunningPartner({});
+    useWorkoutStore.setState({
+      draft: { ...openDraft(PARTNER_SESSION), adoptedPartnerDay: true },
+      isSessionActive: true,
+    });
+    const view = renderHome();
+    const row = await findTestId(view, 'home-partner-day-doing');
+    await findTestId(view, 'home-resume');
+    expect(row.textContent).toBe("Doing Tina's day");
+    expect(row.getAttribute('role')).not.toBe('button');
+    expect(flattenedStyle(row.firstElementChild).color).toBe(theme.colors.light.textMuted);
+    expect(byTestId(view, 'home-partner-day')).toBeNull();
+  });
+
+  it('Q16-5. no partner, or no running session: no row at all', async () => {
+    linkRunningPartner({ partner: false });
+    const none = renderHome();
+    await findTestId(none, 'home-start');
+    await waitFor(() => expect(WorkoutService.resolveTrainingPartner).toHaveBeenCalled());
+    expect(none.container.textContent).not.toContain("Tina's day");
+    none.unmount();
+
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(null));
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([pastSession()]));
+    const idle = renderHome();
+    const together = await findTestId(idle, 'home-train-together');
+    await waitFor(() => expect(together.textContent).toBe("Train togetherTina has not started yet"));
+    expect(byTestId(idle, 'home-partner-day')).toBeNull();
+    expect(idle.container.textContent).not.toContain("Tina's day");
+  });
+});

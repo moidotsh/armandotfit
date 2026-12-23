@@ -111,6 +111,9 @@ const trainTogetherNotStartedCaption = (name: string): string =>
   `${name} has not started yet`;
 const trainTogetherLabel = (caption: string): string =>
   `${caption}. ${TRAIN_TOGETHER_TEXT}`;
+const partnerDaySameText = (name: string): string => `Same day as ${name}`;
+const partnerDayDoText = (name: string): string => `Do ${name}'s day`;
+const partnerDayDoingText = (name: string): string => `Doing ${name}'s day`;
 
 type Prescription = ReturnType<typeof prescribeSlot>;
 
@@ -159,6 +162,7 @@ export default function HomeScreen() {
   const activeDraft = useWorkoutStore((s) => s.draft);
   const attachPartnerSession = useWorkoutStore((s) => s.attachPartnerSession);
   const requestTrainTogether = useWorkoutStore((s) => s.requestTrainTogether);
+  const requestAdoptPartnerDay = useWorkoutStore((s) => s.requestAdoptPartnerDay);
   const unit = useWeightUnit();
 
   // THE WAY IN (train together, P3; Q6): the partner's context. The
@@ -178,6 +182,22 @@ export default function HomeScreen() {
   const trainTogetherCaption = partnerRunningNow
     ? trainTogetherRunningCaption(partnerName)
     : trainTogetherNotStartedCaption(partnerName);
+  // Q16, do her day: one more row while she runs - the same day said
+  // in place (no chevron, no button), else the offer; after adopting,
+  // said in place too. The tap opens the workout like Train together.
+  const partnerDaySettled =
+    activeDraft?.adoptedPartnerDay === true || partner.sameDay;
+  const partnerDayText = activeDraft?.adoptedPartnerDay
+    ? partnerDayDoingText(partnerName)
+    : partner.sameDay
+      ? partnerDaySameText(partnerName)
+      : partnerDayDoText(partnerName);
+  const handlePartnerDay = () => {
+    requestAdoptPartnerDay();
+    if (isSessionActive) navigateToWorkoutDetail();
+    else navigateToSplitSelection();
+  };
+
   const handleTrainTogether = () => {
     // Running: today's attach (the draft's field, else the pending).
     if (partnerRunningNow && partner.session) {
@@ -486,6 +506,50 @@ export default function HomeScreen() {
     </View>
   ) : null;
 
+  // Q16 - the partner's day, under Train together, while she runs.
+  const partnerDayBlock =
+    partner.partnerId != null && partnerRunningNow ? (
+      <View style={styles.block}>
+        {partnerDaySettled ? (
+          <View
+            style={[styles.jumpRow, { borderBottomColor: colors.border }]}
+            accessibilityRole="text"
+            accessibilityLabel={
+              activeDraft?.adoptedPartnerDay
+                ? partnerDayText
+                : `You are already doing ${partnerName}'s day`
+            }
+            testID={
+              activeDraft?.adoptedPartnerDay
+                ? 'home-partner-day-doing'
+                : 'home-partner-day-same'
+            }
+          >
+            <Text style={[styles.jumpLabel, { color: colors.textMuted }]}>
+              {partnerDayText}
+            </Text>
+          </View>
+        ) : (
+          <Pressable
+            onPress={handlePartnerDay}
+            accessibilityRole="button"
+            accessibilityLabel={partnerDayText}
+            testID="home-partner-day"
+            style={({ pressed }) => [
+              styles.jumpRow,
+              { borderBottomColor: colors.border },
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
+          >
+            <Text style={[styles.jumpLabel, { color: colors.text }]}>
+              {partnerDayText}
+            </Text>
+            <ChevronRight size={20} color={colors.textMuted} />
+          </Pressable>
+        )}
+      </View>
+    ) : null;
+
   return (
     <BoardShell surface="training" header={header} testID="home-scroll">
       {/* AN OLD BUILD SAYS SO (Q6): one hairline row when the served
@@ -515,6 +579,7 @@ export default function HomeScreen() {
             </MobilePrimaryButton>
           </View>
           {trainTogetherBlock}
+          {partnerDayBlock}
           {renderPrescription(true)}
         </View>
       ) : (
@@ -551,7 +616,7 @@ export default function HomeScreen() {
             </MobilePrimaryButton>
           </View>
           {trainTogetherBlock}
-
+          {partnerDayBlock}
 
           {/* THE WEEK — label row with count, 7-column bar chart, caption. */}
           {activityQuery.isSuccess ? (

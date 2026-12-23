@@ -196,6 +196,13 @@ export interface DraftSession {
    * so fixtures built before it stay valid; the store always writes it.
    */
   trainTogetherWanted?: boolean;
+  /** Q16: the intent to do the partner's day, set by Home's row - on
+   *  the open draft, else pending until the next session opens. The
+   *  Floor applies it the moment the partner's plan is known. */
+  adoptPartnerDayWanted?: boolean;
+  /** Q16: the partner's day was adopted into this draft - the stations
+   *  are hers; a new session starts without it. */
+  adoptedPartnerDay?: boolean;
 }
 
 /** True when the draft holds no logged work (no set, no cardio
@@ -479,6 +486,14 @@ interface WorkoutState {
   /** Q6: the intent goes (the partner's session ended, the lifter let
    *  go); the pending and the draft's flag both clear. */
   clearTrainTogether: () => void;
+  /** Q16: the intent to do the partner's day - on the open draft, else
+   *  pending until the next startSession / continueSession takes it. */
+  pendingAdoptPartnerDay: boolean;
+  /** Q16: say that the lifter wants to do the partner's day. */
+  requestAdoptPartnerDay: () => void;
+  /** Q16: the draft's unlogged stations become the partner's plan, in
+   *  order; a station with my sets stays. Clears the intent. */
+  adoptPartnerDay: (plan: ReadonlyArray<SessionPlanStation>) => void;
 }
 
 const newLocalId = (): string =>
@@ -560,6 +575,7 @@ export const useWorkoutStore = create<WorkoutState>()(
       isSessionActive: false,
       pendingPartnerSessionId: null,
       pendingTrainTogether: false,
+      pendingAdoptPartnerDay: false,
 
       startSession: ({ date, startedAt: startedAtInput, program, day, sessionMode = 'am', adHoc = false }) => {
         const startedAt = startedAtInput ?? new Date().toISOString();
@@ -575,6 +591,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           serverSessionId: null,
           partnerSessionId: get().pendingPartnerSessionId,
           trainTogetherWanted: get().pendingTrainTogether,
+          adoptPartnerDayWanted: get().pendingAdoptPartnerDay,
         };
         set({
           draft,
@@ -584,6 +601,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           sessionError: null,
           pendingPartnerSessionId: null,
           pendingTrainTogether: false,
+          pendingAdoptPartnerDay: false,
         });
         // TRAIN TOGETHER (P1): a lifter with a linked partner opens
         // the session on the server at once. Fire and forget - the
@@ -643,6 +661,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           serverSessionId: null,
           partnerSessionId: get().pendingPartnerSessionId,
           trainTogetherWanted: get().pendingTrainTogether,
+          adoptPartnerDayWanted: get().pendingAdoptPartnerDay,
         };
         set({
           draft,
@@ -652,6 +671,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           sessionError: null,
           pendingPartnerSessionId: null,
           pendingTrainTogether: false,
+          pendingAdoptPartnerDay: false,
         });
         // TRAIN TOGETHER (P1): a continuation is a new session on the
         // server too, for a lifter with a linked partner.
@@ -1368,6 +1388,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           isSaving: false,
           pendingPartnerSessionId: null,
           pendingTrainTogether: false,
+          pendingAdoptPartnerDay: false,
         });
       },
 
@@ -1440,13 +1461,18 @@ export const useWorkoutStore = create<WorkoutState>()(
 
       detachPartnerSession: () => {
         const draft = get().draft;
-        const state: Partial<WorkoutState> = { pendingPartnerSessionId: null, pendingTrainTogether: false };
+        const state: Partial<WorkoutState> = {
+          pendingPartnerSessionId: null,
+          pendingTrainTogether: false,
+          // Q16: her day goes with her session.
+          pendingAdoptPartnerDay: false,
+        };
         // Q6: the intent goes with the attach - a detached session is
         // not re-attached by the Floor on the next read.
         if (draft && (draft.partnerSessionId != null || draft.trainTogetherWanted)) {
           state.draft = { ...draft, partnerSessionId: null, trainTogetherWanted: false };
         }
-        if (get().pendingPartnerSessionId == null && !get().pendingTrainTogether && state.draft === undefined) return;
+        if (get().pendingPartnerSessionId == null && !get().pendingTrainTogether && !get().pendingAdoptPartnerDay && state.draft === undefined) return;
         set(state);
       },
 
@@ -1463,6 +1489,60 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (!draft.trainTogetherWanted) {
           set({ draft: { ...draft, trainTogetherWanted: true } });
         }
+      },
+
+      // Q16 - the intent, the same two homes as Q6's.
+      requestAdoptPartnerDay: () => {
+        const draft = get().draft;
+        if (!draft) {
+          if (!get().pendingAdoptPartnerDay) set({ pendingAdoptPartnerDay: true });
+          return;
+        }
+        if (!draft.adoptPartnerDayWanted) {
+          set({ draft: { ...draft, adoptPartnerDayWanted: true } });
+        }
+      },
+
+      adoptPartnerDay: (plan) => {
+        const draft = get().draft;
+        if (!draft) return;
+        const name = (n: string) => n.trim().toLowerCase();
+        // A station I already logged a set on stays, at its plan position.
+        const mine = draft.exercises.filter((ex) => ex.sets.length > 0);
+        const exercises = plan.map((station, i) => {
+          const kept = mine.find((ex) => name(ex.exerciseName) === name(station.exerciseName));
+          if (kept) return { ...kept, position: i + 1 };
+          const catalog = SYSTEM_EXERCISES.find((e) => name(e.name) === name(station.exerciseName));
+          return {
+            localId: newLocalId(),
+            exerciseSlug: catalog?.slug ?? '',
+            exerciseName: catalog?.name ?? station.exerciseName,
+            position: i + 1,
+            authoredLabel: null,
+            setupLabel: normalizeSetupLabel(station.setupLabel),
+            loadBasis: catalogBasisFor(catalog?.slug ?? '', station.exerciseName),
+            loadUnit: null,
+            eachSide: null,
+            // Her label is a choice: late history never re-resolves it.
+            setupTouched: station.setupLabel != null,
+            targetRx: null,
+            rating: null,
+            note: null,
+            sets: [],
+          };
+        });
+        const placed = new Set(exercises.map((ex) => ex.localId));
+        const tail = mine.filter((ex) => !placed.has(ex.localId));
+        set({
+          draft: {
+            ...draft,
+            exercises: [...exercises, ...tail].map((ex, i) => ({ ...ex, position: i + 1 })),
+            adoptPartnerDayWanted: false,
+            adoptedPartnerDay: true,
+          },
+          pendingAdoptPartnerDay: false,
+          selectedExerciseLocalId: exercises[0]?.localId ?? null,
+        });
       },
 
       clearTrainTogether: () => {
