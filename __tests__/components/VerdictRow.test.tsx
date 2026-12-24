@@ -681,14 +681,80 @@ describe('Floor verdict Next time projection (no second ladder)', () => {
     expect(container.querySelector('[testid="stage-stall-line"]')?.textContent).toBe(
       `2nd session at 130 lb ${X} 8${R}10`,
     );
-    // Not stalled from one verdict alone: the line above is history's; the
-    // Next time line still reads Holding until the verdict is Just right.
-    expect(container.querySelector('[testid="stage-next-time"]')).toBeNull();
+    // Q34 - nothing rated yet: the ruled Next time line on the station is
+    // the nudge, before any set is rated (one line, not two).
+    expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
+      `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
+    );
+    expect(container.querySelectorAll('[testid="stage-next-time"]')).toHaveLength(1);
+    // Just right: the station's line steps aside, the VerdictRow carries it.
     fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
     expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
       `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
     );
+    expect(container.querySelectorAll('[testid="stage-next-time"]')).toHaveLength(1);
     expect(container.querySelector('[testid="stage-rating-next-figure"]')).toBeNull();
+    // Q34 - Too light: today's words (Reps climb) on the VerdictRow, the
+    // station's line gone.
+    fireEvent.click(container.querySelector('[testid="stage-rating-light"]')!);
+    expect(container.querySelectorAll('[testid="stage-next-time"]')).toHaveLength(0);
+    expect(container.querySelector('[testid="stage-rating-next-figure"]')).not.toBeNull();
+  });
+
+  it('Q34 - stalled, nothing rated, no set logged: the station prints the nudge on its ruled Next time line', () => {
+    const weightKg = fromDisplayWeight(130, 'lb');
+    const session = (n: number): SessionWithDetails => ({
+      id: `sess-${n}`,
+      userId: 'u1',
+      startedAt: '2026-12-12T12:00:00.000Z',
+      note: null,
+      splitDay: 1,
+      cardio: [],
+      exercises: [
+        {
+          id: `le-${n}`,
+          sessionId: `sess-${n}`,
+          exerciseId: 'cat-1',
+          exerciseName: 'Lat Pulldown',
+          position: 1,
+          tags: [],
+          setupLabel: null,
+          loadBasis: 'total',
+          loadUnit: null,
+          eachSide: null,
+          note: null,
+          rating: 'right',
+          sets: [{ id: `ls-${n}`, loggedExerciseId: `le-${n}`, position: 1, reps: 10, weight: weightKg, note: null }],
+        },
+      ],
+    });
+    const qc = makeFloorQueryClient({ weightUnit: 'lb', history: [session(1), session(2)] });
+    seedDraft([
+      {
+        localId: 'ex-1',
+        exerciseSlug: 'lat-pulldown',
+        exerciseName: 'Lat Pulldown',
+        position: 1,
+        authoredLabel: null,
+        setupLabel: null,
+        loadBasis: 'total',
+        loadUnit: null,
+        eachSide: null,
+        setupTouched: true,
+        targetRx: '3×8–10',
+        note: null,
+        rating: null,
+        sets: [],
+      },
+    ]);
+    const { container } = renderFloor(qc);
+    expect(container.querySelector('[testid="stage-rating-ex-1"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-stall-line"]')?.textContent).toBe(
+      `2nd session at 130 lb ${X} 8${R}10`,
+    );
+    expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
+      `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
+    );
   });
 
   it('before a rating shows the question and no Next time line on Floor', () => {

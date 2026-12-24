@@ -28,8 +28,10 @@ import { ThemeProvider, ToastProvider } from '../../context';
 import { Floor } from '../../components/composed';
 import { loggerDockHeight } from '../../components/composed/TheLogger';
 import { WorkoutService, sessionSaveQueue, COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
+
 import { ok } from '../../utils/supabase/repositories';
 import * as utils from '../../utils';
+import { FACT_JOIN } from '../../utils';
 import { queryKeys } from '../../lib/react-query';
 import {
   useAuthStore,
@@ -795,6 +797,11 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
       { timeout: 3000 },
     );
     expect(container.querySelector('[testid="stage-stall-line"]')).toBeNull();
+    // Q34 - the nudge on her ruled Next time line before she rates.
+    expect(container.querySelector('[testid="stage-next-time-partner"]')?.textContent).toBe(
+      `10${COPY_RANGE_DASH}12 at 61.5 kg${FACT_JOIN}REPS UP`,
+    );
+    expect(container.querySelector('[testid="stage-next-time"]')).toBeNull();
   });
 
   it('P4-5. without a partner nothing changes: no switch, no partner figure, no scroll and no flip on the first set, no checked cell', () => {

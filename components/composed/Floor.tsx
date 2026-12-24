@@ -1044,6 +1044,8 @@ export function Floor() {
         : `${formatPartnerWeight(partnerPlan.today.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${todayRange}`,
       stallLine: partnerStationCopy?.stallLine ?? null,
       rangeWas: partnerStationCopy?.rangeWas ?? null,
+      nudgeLine: partnerStationCopy?.nudgeLine ?? null,
+      rated: partnerStation?.lift?.rating != null || partnerRatingPending[activeLocalIdForPartner] != null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partnerAttached, partnerPlan, partnerName, partnerUnitWord, targetSets, partnerStationCopy]);
@@ -2637,6 +2639,8 @@ export function Floor() {
                   partner={attached ? partnerLines : null}
                   stallLine={stationCopy.stallLine}
                   rangeWas={stationCopy.rangeWas}
+                  nudgeLine={stationCopy.nudgeLine}
+                  rated={exercise.rating != null}
                   testID="stage-station-lines"
                 />
               ) : null}

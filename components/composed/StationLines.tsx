@@ -49,6 +49,10 @@ export interface StationLinesProps {
   stallLine?: string | null;
   /** Q33 - `Range was 8–10` under Today, or null. */
   rangeWas?: string | null;
+  /** Q34 - the stall nudge on the ruled Next time line before any rating. */
+  nudgeLine?: string | null;
+  /** Q34 - a verdict given on this station: today's words stand, the row is not printed. */
+  rated?: boolean;
   testID?: string;
 }
 
@@ -65,6 +69,10 @@ export interface StationLinesPartner {
   stallLine?: string | null;
   /** Q33 - her range-was line, or null. */
   rangeWas?: string | null;
+  /** Q34 - her nudge line, shown before she rates. */
+  nudgeLine?: string | null;
+  /** Q34 - her verdict was given. */
+  rated?: boolean;
 }
 
 /** `Tina 136 x 10`, or `Tina not today`. */
@@ -89,6 +97,8 @@ export function StationLines({
   partner = null,
   stallLine = null,
   rangeWas = null,
+  nudgeLine = null,
+  rated = false,
   testID,
 }: StationLinesProps) {
   const { colors } = useAppTheme();
@@ -97,6 +107,11 @@ export function StationLines({
   const tid = testID ?? 'station-lines';
   const resolvedLabel = copy.setupLine ?? setupLabel;
   const hasHistory = copy.lastFigure != null;
+  // Q34 - the stall nudge rides the ruled Next time line while no verdict
+  // is given; VerdictRow takes it over on Just right once rated.
+  const beforeTheSet = stallLine && nudgeLine && !rated ? nudgeLine : null;
+  const partnerBeforeTheSet =
+    partner?.stallLine && partner.nudgeLine && !partner.rated ? partner.nudgeLine : null;
 
   return (
     <View style={styles.root} testID={tid}>
@@ -181,6 +196,23 @@ export function StationLines({
               {partnerFigureLine(partner, partner.today)}
             </Text>
           ) : null}
+          {partnerBeforeTheSet ? (
+            <View
+              style={[styles.nextLine, { borderTopColor: colors.border }]}
+              testID="stage-rating-next-partner"
+              accessibilityLabel={`Next time: ${partnerBeforeTheSet}`}
+            >
+              <Text style={[styles.nextLabel, { color: colors.textMuted }]} numberOfLines={1}>
+                Next time
+              </Text>
+              <Text
+                style={[styles.nextFigure, { color: colors.brandText, flexShrink: 1 }]}
+                testID="stage-next-time-partner"
+              >
+                {partnerBeforeTheSet}
+              </Text>
+            </View>
+          ) : null}
           {partner?.stallLine ? (
             <Text
               style={[styles.columnNote, { color: colors.textMuted }]}
@@ -196,6 +228,23 @@ export function StationLines({
             >
               {`Range was ${partner.rangeWas}`}
             </Text>
+          ) : null}
+          {beforeTheSet ? (
+            <View
+              style={[styles.nextLine, { borderTopColor: colors.border }]}
+              testID="stage-rating-next"
+              accessibilityLabel={`Next time: ${beforeTheSet}`}
+            >
+              <Text style={[styles.nextLabel, { color: colors.textMuted }]} numberOfLines={1}>
+                Next time
+              </Text>
+              <Text
+                style={[styles.nextFigure, { color: colors.brandText, flexShrink: 1 }]}
+                testID="stage-next-time"
+              >
+                {beforeTheSet}
+              </Text>
+            </View>
           ) : null}
           {stallLine ? (
             <Text
@@ -273,6 +322,24 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileFigure,
     fontVariant: ['tabular-nums'],
     marginTop: 2,
+  },
+  nextLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    borderTopWidth: 1,
+    paddingTop: 6,
+    marginTop: 6,
+    gap: 8,
+  },
+  nextLabel: {
+    ...theme.typography.mobileEyebrow,
+    textTransform: 'uppercase',
+  },
+  nextFigure: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   columnNote: {
     ...theme.typography.mobileMeta,
