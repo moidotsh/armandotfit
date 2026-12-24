@@ -90,8 +90,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 8]).toBe('20270502000000_setup_model.sql');
-    expect(files[files.length - 7]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 9]).toBe('20270502000000_setup_model.sql');
+    expect(files[files.length - 8]).toBe('20270503000000_equipment_unit.sql');
 
     const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
     // The header carries the owner's sanction and the three refusals.
@@ -123,7 +123,7 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 6]).toBe('20270503000001_each_side.sql');
+    expect(files[files.length - 7]).toBe('20270503000001_each_side.sql');
 
     const sql = read('supabase/migrations/20270503000001_each_side.sql');
     // The header carries the owner's sanction and his example, and the refusals.
@@ -157,8 +157,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 7]).toBe('20270503000000_equipment_unit.sql');
-    expect(files[files.length - 5]).toBe('20270503000002_training_together.sql');
+    expect(files[files.length - 8]).toBe('20270503000000_equipment_unit.sql');
+    expect(files[files.length - 6]).toBe('20270503000002_training_together.sql');
 
     const sql = read('supabase/migrations/20270503000002_training_together.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -225,8 +225,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 5]).toBe('20270503000002_training_together.sql');
-    expect(files[files.length - 4]).toBe('20270503000003_partner_connect.sql');
+    expect(files[files.length - 6]).toBe('20270503000002_training_together.sql');
+    expect(files[files.length - 5]).toBe('20270503000003_partner_connect.sql');
 
     const sql = read('supabase/migrations/20270503000003_partner_connect.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -268,9 +268,9 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 4]).toBe('20270503000003_partner_connect.sql');
-    expect(files[files.length - 3]).toBe('20270503000004_link_arman_tina.sql');
-    expect(files[files.length - 2]).toBe('20270503000005_partner_lookup.sql');
+    expect(files[files.length - 5]).toBe('20270503000003_partner_connect.sql');
+    expect(files[files.length - 4]).toBe('20270503000004_link_arman_tina.sql');
+    expect(files[files.length - 3]).toBe('20270503000005_partner_lookup.sql');
 
     // --- The one-time link: the owner's words are its sanction; the
     // SQL is exactly two inserts on training_partners, no schema, no
@@ -335,6 +335,31 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     expect(body).toContain(
       'grant execute on function public.find_partner_by_code(code text) to authenticated;',
     );
+  });
+
+  it('sessions_partner_read_fix sorts last: drops sessions_partner_read and immediately recreates it with sessions.user_id qualified (Q27-partner-read-goldens)', () => {
+    const files = readdirSync(resolve(process.cwd(), 'supabase/migrations'))
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files[files.length - 2]).toBe('20270503000006_session_plan.sql');
+    expect(files[files.length - 1]).toBe('20270503000007_sessions_partner_read_fix.sql');
+
+    const sql = read('supabase/migrations/20270503000007_sessions_partner_read_fix.sql');
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim().replace(/\s+/g, ' ').toLowerCase())
+      .filter((s) => s.length > 0);
+
+    expect(statements).toEqual([
+      'drop policy if exists sessions_partner_read on public.sessions',
+      'create policy sessions_partner_read on public.sessions for select to authenticated using ' +
+        '( exists ( select 1 from public.training_partners tp where tp.user_id = auth.uid() ' +
+        'and tp.partner_id = sessions.user_id ) )',
+    ]);
+    expect(statements.join(' ')).not.toMatch(/\bgrant\s|alter table|create table|insert |update |delete /i);
   });
 
   it('verify-live-schema.ts pins rating, setup_label, and load_basis on logged_exercises (D11)', () => {
