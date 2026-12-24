@@ -133,6 +133,9 @@ export interface PlanResult {
     stepKg: number;
   };
   instanceCount: number;
+  /** Q32 - the stall read: trailing instances at Today's weight rated
+   *  `right` with top-set reps at the rung's high end; null when none. */
+  stall: { count: number; atCeiling: boolean } | null;
 }
 
 export interface DerivePlanArgs {
@@ -176,6 +179,10 @@ export interface StationCopyInput {
   setupLabel: string | null;
   last: StationCopyLastInput | null;
   today: StationCopyTodayInput;
+  /** Q32 - the plan's stall read and the slot's origin range (the
+   *  weight-up nudge returns to it); absent, no stall copy is built. */
+  stall?: PlanResult['stall'];
+  originRange?: readonly [number, number];
   stepDisplay: string;
   unit: 'lb' | 'kg';
   targetSets: number | null;
@@ -214,6 +221,26 @@ export interface StationCopy {
   todayReason: string;
   /** True for every reason except Holding and First time. */
   todayChanged: boolean;
+  /** Q32 - `3rd session at 130 lb × 10–12`, from the second session; null otherwise. */
+  stallLine: string | null;
+  /** Q32 - `12–15 at 130 lb · REPS UP` or `135 lb × 10–12 · WEIGHT UP 5 lb`; null when not stalled. */
+  nudgeLine: string | null;
+}
+
+/** `1st`, `2nd`, `3rd`, `4th`, `11th`-`13th` take `th`. */
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
 }
 
 export interface PrescribeSlotInput {
@@ -577,6 +604,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
         stepKg,
       },
       instanceCount: 0,
+      stall: null,
     };
   }
 
@@ -586,6 +614,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
   let climbs = 0;
   let reason: PlanReason = 'holding';
   let lastRangeHere: Rung = originRung;
+  let stallCount = 0;
 
   for (let i = 0; i < instances.length; i += 1) {
     const instance = instances[i];
@@ -601,6 +630,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
       if (changed) {
         weight = instance.totalKg;
         climbs = 0;
+        stallCount = 0;
       }
     }
 
@@ -636,6 +666,11 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
     } else {
       reason = 'holding';
     }
+    if (instance.rating === 'right' && instance.reps >= rangeHere[1]) {
+      stallCount += 1;
+    } else {
+      stallCount = 0;
+    }
   }
 
   const finalInstance = instances[instances.length - 1];
@@ -663,6 +698,14 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
       stepKg,
     },
     instanceCount: instances.length,
+    stall:
+      stallCount > 0
+        ? {
+            count: stallCount,
+            atCeiling:
+              climbs >= MAX_CLIMBS_PER_WEIGHT || rung >= REP_LADDER.length - 1,
+          }
+        : null,
   };
 }
 
@@ -969,7 +1012,37 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
   );
   const todayChanged = input.today.reason !== 'holding' && input.today.reason !== 'first_time';
 
+  // Q32 - the stall read: from the second session at the same weight with
+  // the bar met, say so and propose the next step, reps first (rung + 1),
+  // else the weight step back at the origin range.
+  const stall = input.stall != null && input.stall.count >= 2 ? input.stall : null;
+  const stallWeight = Number(input.today.weightDisplay);
+  const loaded = Number.isFinite(stallWeight) && stallWeight > 0;
+  const weightWords = loaded ? `${input.today.weightDisplay} ${input.unit}` : null;
+  let stallLine: string | null = null;
+  let nudgeLine: string | null = null;
+  if (stall) {
+    stallLine = `${ordinal(stall.count)} session at ${weightWords ? `${weightWords} ${COPY_MULTIPLY} ` : ''}${rangeToken}`;
+    const rungIndex = rungOf(input.today.range);
+    if (stall.atCeiling) {
+      const origin = input.originRange;
+      if (loaded && origin) {
+        nudgeLine = joinFacts([
+          `${stallWeight + Number(input.stepDisplay)} ${input.unit} ${COPY_MULTIPLY} ${rangeLabel(origin)}`,
+          formatProgressionReason('weight_up', null, input.stepDisplay, input.unit) ?? '',
+        ]);
+      }
+    } else if (weightWords) {
+      nudgeLine = joinFacts([
+        `${rangeLabel(REP_LADDER[rungIndex + 1])} at ${weightWords}`,
+        formatProgressionReason('reps_climbed', null, input.stepDisplay, input.unit) ?? '',
+      ]);
+    }
+  }
+
   return {
+    stallLine,
+    nudgeLine,
     setupLine,
     lastLine,
     planLine,

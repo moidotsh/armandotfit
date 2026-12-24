@@ -32,6 +32,7 @@ import {
   type DraftExercise,
 } from '../../stores';
 import {
+  FACT_JOIN,
   fromDisplayWeight,
   roundDisplayWeight,
   toDisplayWeight,
@@ -180,6 +181,42 @@ function flattenedStyle(el: Element | null): Record<string, unknown> {
 }
 
 describe('VerdictRow', () => {
+  it('Q32 - a stall nudge replaces Holding (and the Same as last time sentence) on Just right only; other verdicts are as before', () => {
+    const holding = buildStationCopy({
+      setupLabel: null,
+      last: null,
+      today: { weightDisplay: '130', range: [8, 10], reason: 'holding', prevRange: null },
+      stepDisplay: '5',
+      unit: 'lb',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: NOW_MS,
+    });
+    const nudge = `10${R}12 at 130 lb${FACT_JOIN}REPS UP`;
+    const { container, rerender } = render(
+      <Wrap>
+        <VerdictRow rating="right" nextCopy={null} nudge={nudge} onRate={() => {}} />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(nudge);
+    expect(container.querySelector('[testid="stage-rating-next"]')?.getAttribute('accessibilitylabel')).toBe(
+      `Next time: ${nudge}`,
+    );
+    rerender(
+      <Wrap>
+        <VerdictRow rating="right" nextCopy={holding} nudge={nudge} onRate={() => {}} />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(nudge);
+    rerender(
+      <Wrap>
+        <VerdictRow rating="heavy" nextCopy={null} nudge={nudge} onRate={() => {}} />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="stage-next-time"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-rating-next"]')?.textContent).toBe('Noted. The weight drops next time.');
+  });
+
   it('renders the weight question and 60px three-cell segment before a verdict', () => {
     const onRate = vi.fn();
     const { container, getByText, queryByText } = render(
@@ -589,6 +626,69 @@ describe('Floor verdict Next time projection (no second ladder)', () => {
 
   afterEach(() => {
     useWorkoutStore.getState().resetSession();
+  });
+
+  it('Q32 - two sessions at the same weight rated right at the high end print the stall line under Today, and Just right takes the REPS UP nudge on the Next time line', () => {
+    const weightKg = fromDisplayWeight(130, 'lb');
+    const session = (n: number, startedAt: string): SessionWithDetails => ({
+      id: `sess-${n}`,
+      userId: 'u1',
+      startedAt,
+      note: null,
+      splitDay: 1,
+      cardio: [],
+      exercises: [
+        {
+          id: `le-${n}`,
+          sessionId: `sess-${n}`,
+          exerciseId: 'cat-1',
+          exerciseName: 'Lat Pulldown',
+          position: 1,
+          tags: [],
+          setupLabel: null,
+          loadBasis: 'total',
+          loadUnit: null,
+          eachSide: null,
+          note: null,
+          rating: 'right',
+          sets: [{ id: `ls-${n}`, loggedExerciseId: `le-${n}`, position: 1, reps: 10, weight: weightKg, note: null }],
+        },
+      ],
+    });
+    const qc = makeFloorQueryClient({
+      weightUnit: 'lb',
+      history: [session(1, TWO_DAYS_AGO), session(2, '2026-12-12T12:00:00.000Z')],
+    });
+    seedDraft([
+      {
+        localId: 'ex-1',
+        exerciseSlug: 'lat-pulldown',
+        exerciseName: 'Lat Pulldown',
+        position: 1,
+        authoredLabel: null,
+        setupLabel: null,
+        loadBasis: 'total',
+        loadUnit: null,
+        eachSide: null,
+        setupTouched: true,
+        targetRx: '3×8–10',
+        note: null,
+        rating: null,
+        sets: [{ localId: 's-1', position: 1, weight: weightKg, reps: 10, note: null }],
+      },
+    ]);
+    const { container } = renderFloor(qc);
+    expect(container.querySelector('[testid="stage-stall-line"]')?.textContent).toBe(
+      `2nd session at 130 lb ${X} 8${R}10`,
+    );
+    // Not stalled from one verdict alone: the line above is history's; the
+    // Next time line still reads Holding until the verdict is Just right.
+    expect(container.querySelector('[testid="stage-next-time"]')).toBeNull();
+    fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
+    expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
+      `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
+    );
+    expect(container.querySelector('[testid="stage-rating-next-figure"]')).toBeNull();
   });
 
   it('before a rating shows the question and no Next time line on Floor', () => {

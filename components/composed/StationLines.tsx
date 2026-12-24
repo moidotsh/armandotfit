@@ -45,6 +45,8 @@ export interface StationLinesProps {
    *  the lines are exactly as before. `last` / `today` are the partner's
    *  figure strings in her unit (null = `not today`). */
   partner?: StationLinesPartner | null;
+  /** Q32 - `3rd session at 130 lb × 10–12` under Today, or null. */
+  stallLine?: string | null;
   testID?: string;
 }
 
@@ -57,6 +59,8 @@ export interface StationLinesPartner {
   /** Her `Today` figure (`136 x 10-12`), or null when the lift is not
    *  in her session today. */
   today: string | null;
+  /** Q32 - her stall line under her Today figure, or null. */
+  stallLine?: string | null;
 }
 
 /** `Tina 136 x 10`, or `Tina not today`. */
@@ -79,6 +83,7 @@ export function StationLines({
   setupLabel,
   onPressSetup,
   partner = null,
+  stallLine = null,
   testID,
 }: StationLinesProps) {
   const { colors } = useAppTheme();
@@ -169,6 +174,22 @@ export function StationLines({
               testID={`${tid}-plan-partner`}
             >
               {partnerFigureLine(partner, partner.today)}
+            </Text>
+          ) : null}
+          {partner?.stallLine ? (
+            <Text
+              style={[styles.columnNote, { color: colors.textMuted }]}
+              testID="stage-stall-line-partner"
+            >
+              {partner.stallLine}
+            </Text>
+          ) : null}
+          {stallLine ? (
+            <Text
+              style={[styles.columnNote, { color: colors.textMuted }]}
+              testID="stage-stall-line"
+            >
+              {stallLine}
             </Text>
           ) : null}
           <Text

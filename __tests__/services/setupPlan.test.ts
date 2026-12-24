@@ -952,6 +952,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `300 ${X} 8${R}10`,
         todayReason: 'Reps climb',
         todayChanged: true,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -989,6 +991,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `35 ${X} 6${R}8`,
         todayReason: 'Weight up 5 lb',
         todayChanged: true,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1026,6 +1030,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `15 ${X} 6${R}8`,
         todayReason: 'Reps drop',
         todayChanged: true,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1063,6 +1069,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `115 ${X} 6${R}8`,
         todayReason: 'Weight down 5 lb',
         todayChanged: true,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1100,6 +1108,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `60 ${X} 8${R}10`,
         todayReason: 'Holding',
         todayChanged: false,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1137,6 +1147,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `140 ${X} 8${R}10`,
         todayReason: 'Holding',
         todayChanged: false,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1168,6 +1180,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `${X} 8${R}10`,
         todayReason: 'First time',
         todayChanged: false,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1199,6 +1213,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `${X} 6${R}8`,
         todayReason: 'First time',
         todayChanged: false,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
     {
@@ -1236,6 +1252,8 @@ describe('setupPlan - copy builder and character scan', () => {
         todayFigure: `300 ${X} 6`,
         todayReason: 'Deload',
         todayChanged: true,
+        stallLine: null,
+        nudgeLine: null,
       },
     },
   ];
@@ -2578,5 +2596,80 @@ describe('d22 — after a load-basis change the next session opens on the new re
     expect(
       resolveDefaultSetup({ ...args(after), pinnedLabel: null }),
     ).toEqual({ label: null, loadBasis: 'total', source: 'pinned' });
+  });
+});
+
+describe('Q32 - the stall read (derivePlan.stall + buildStationCopy stallLine / nudgeLine)', () => {
+  const X = COPY_MULTIPLY;
+  const R = COPY_RANGE_DASH;
+  const J = FACT_JOIN;
+  const ORIGIN: readonly [number, number] = [8, 10];
+  const row = (reps: number, rating: string | null, weight = 60): PlanExerciseRow => ({
+    exerciseName: 'Lat Pulldown',
+    setupLabel: null,
+    loadBasis: 'total',
+    tags: [],
+    rating,
+    sets: [{ weight, reps }],
+  });
+  const sessions = (...rows: PlanExerciseRow[]): PlanSession[] =>
+    rows.map((r, i) => makeSession(`2026-12-0${i + 1}T10:00:00Z`, [r]));
+  const derive = (rows: PlanExerciseRow[]) =>
+    derivePlan({
+      sessions: sessions(...rows),
+      exerciseName: 'Lat Pulldown',
+      setupLabel: null,
+      loadBasis: 'total',
+      originRange: ORIGIN,
+      stepKg: 2.5,
+    });
+  const copy = (plan: ReturnType<typeof derivePlan>) =>
+    buildStationCopy({
+      setupLabel: null,
+      last: null,
+      stall: plan.stall,
+      originRange: ORIGIN,
+      today: {
+        weightDisplay: String(plan.today.weightKg),
+        range: plan.today.range,
+        reason: plan.today.reason,
+        prevRange: plan.today.prevRange,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: Date.parse('2026-12-24T12:00:00Z'),
+    });
+
+  it('three trailing sessions at the same weight rated right with top reps at the high end count 3, not at the ceiling, and nudge REPS UP', () => {
+    const plan = derive([row(10, 'right'), row(10, 'right'), row(10, 'right')]);
+    expect(plan.stall).toEqual({ count: 3, atCeiling: false });
+    expect(copy(plan).stallLine).toBe(`3rd session at 60 kg ${X} 8${R}10`);
+    expect(copy(plan).nudgeLine).toBe(`10${R}12 at 60 kg${J}REPS UP`);
+  });
+
+  it('one session, a weight change, or a light rating reset the read to null', () => {
+    expect(derive([row(10, 'right')]).stall).toEqual({ count: 1, atCeiling: false });
+    expect(copy(derive([row(10, 'right')])).stallLine).toBeNull();
+    expect(derive([row(10, 'right'), row(10, 'right'), row(10, 'right', 62.5)]).stall).toEqual({
+      count: 1,
+      atCeiling: false,
+    });
+    expect(derive([row(10, 'right'), row(10, 'right'), row(10, 'light')]).stall).toBeNull();
+    // The bar not met (top reps under the high end) is work, not a stall.
+    expect(derive([row(10, 'right'), row(9, 'right')]).stall).toBeNull();
+  });
+
+  it('at the ceiling (two climbs, top reps at the high end) the nudge names WEIGHT UP with the step and unit', () => {
+    const plan = derive([
+      row(8, 'light'), // climb 1 -> 10-12
+      row(10, 'light'), // climb 2 -> 12-15
+      row(15, 'right'),
+      row(15, 'right'),
+    ]);
+    expect(plan.stall).toEqual({ count: 2, atCeiling: true });
+    expect(copy(plan).stallLine).toBe(`2nd session at 60 kg ${X} 12${R}15`);
+    expect(copy(plan).nudgeLine).toBe(`62.5 kg ${X} 8${R}10${J}WEIGHT UP (+2.5 KG)`);
   });
 });

@@ -843,6 +843,8 @@ export function Floor() {
             at: targetPlan.last.at,
           }
         : null,
+      stall: targetPlan.stall,
+      originRange,
       today: {
         weightDisplay: formatDisplayWeight(targetPlan.today.weightKg),
         range: targetPlan.today.range,
@@ -991,6 +993,8 @@ export function Floor() {
             at: targetPlan.last.at,
           }
         : null,
+      stall: targetPlan.stall,
+      originRange,
       today: {
         weightDisplay: formatPartnerWeight(targetPlan.today.weightKg),
         range: targetPlan.today.range,
@@ -1036,9 +1040,10 @@ export function Floor() {
       today: partnerPlan.today.reason === 'first_time'
         ? `${targetSets > 0 ? targetSets : '-'} ${COPY_MULTIPLY} ${todayRange}`
         : `${formatPartnerWeight(partnerPlan.today.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${todayRange}`,
+      stallLine: partnerStationCopy?.stallLine ?? null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partnerAttached, partnerPlan, partnerName, partnerUnitWord, targetSets]);
+  }, [partnerAttached, partnerPlan, partnerName, partnerUnitWord, targetSets, partnerStationCopy]);
 
   // Her sets today for this lift (her running session's rows), plus the
   // ones the phone queued for her (D6: shown as pending, `syncing`).
@@ -2627,6 +2632,7 @@ export function Floor() {
                   setupLabel={exercise.setupLabel}
                   onPressSetup={() => setSetupSheetOpen(true)}
                   partner={attached ? partnerLines : null}
+                  stallLine={stationCopy.stallLine}
                   testID="stage-station-lines"
                 />
               ) : null}
@@ -2968,6 +2974,10 @@ export function Floor() {
                     rating={onPartnerSide ? partnerRating : exercise.rating}
                     bodyweight={isBodyweight}
                     nextCopy={activeNextCopy}
+                    nudge={
+                      (activeNextCopy ?? (onPartnerSide ? partnerStationCopy : stationCopy))
+                        ?.nudgeLine ?? null
+                    }
                     onRate={(r) => {
                       if (onPartnerSide) void handlePartnerRate(r);
                       else setDraftExerciseRating(exercise.localId, r);

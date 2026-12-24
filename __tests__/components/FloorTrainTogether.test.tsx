@@ -783,6 +783,20 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
     );
   });
 
+  it('Q32. her stall prints on her side of the lines from her own plan (four sessions at one weight rated right at the high end); with no history of mine, my line stays blank', async () => {
+    spyOnPartner({ running: emptyPartnerSession() });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(
+      () =>
+        expect(container.querySelector('[testid="stage-stall-line-partner"]')?.textContent).toBe(
+          `4th session at 61.5 kg ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+        ),
+      { timeout: 3000 },
+    );
+    expect(container.querySelector('[testid="stage-stall-line"]')).toBeNull();
+  });
+
   it('P4-5. without a partner nothing changes: no switch, no partner figure, no scroll and no flip on the first set, no checked cell', () => {
     spyOnPartner({ partnerId: null });
     seedDraft([makeExercise()], null);

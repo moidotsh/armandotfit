@@ -37,6 +37,9 @@ export interface VerdictRowProps {
    * fallback sentence with the ruled Next time line.
    */
   nextCopy?: VerdictNextCopy | null;
+  /** Q32 - the stall nudge (`12–15 at 130 lb · REPS UP`): with a `right`
+   *  verdict it takes the Next time line in place of Holding. */
+  nudge?: string | null;
   /** Called with 'heavy' | 'right' | 'light' when a cell is tapped. */
   onRate: (rating: EffortRating) => void;
   /** Container testID (Floor passes `stage-rating-${exercise.localId}`). */
@@ -84,6 +87,7 @@ export function VerdictRow({
   rating,
   bodyweight = false,
   nextCopy = null,
+  nudge = null,
   onRate,
   testID,
   complete = false,
@@ -99,12 +103,34 @@ export function VerdictRow({
   );
   // d24: the statement stands in for the label only while the station is
   // complete and the verdict is the one thing left.
+  const stallNudge = rating === 'right' ? nudge : null;
   const showDoneQuestion = complete && rating == null && plannedSets > 0;
 
   return (
     <View style={[styles.root, compact ? styles.rootCompact : null]} testID={testID}>
       {!compact && rating ? (
-        showNextLine && nextCopy ? (
+        stallNudge ? (
+          <View
+            style={[styles.nextLine, { borderTopColor: colors.border }]}
+            testID="stage-rating-next"
+            accessibilityLabel={`Next time: ${stallNudge}`}
+          >
+            <Text
+              style={[styles.nextLabel, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
+              Next time
+            </Text>
+            <View style={styles.nextValue}>
+              <Text
+                style={[styles.nextFigure, { color: colors.brandText, flexShrink: 1 }]}
+                testID="stage-next-time"
+              >
+                {stallNudge}
+              </Text>
+            </View>
+          </View>
+        ) : showNextLine && nextCopy ? (
           <View
             style={[styles.nextLine, { borderTopColor: colors.border }]}
             testID="stage-rating-next"
