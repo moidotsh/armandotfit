@@ -1042,7 +1042,7 @@ export function Floor() {
       today: partnerPlan.today.reason === 'first_time'
         ? `${targetSets > 0 ? targetSets : '-'} ${COPY_MULTIPLY} ${todayRange}`
         : `${formatPartnerWeight(partnerPlan.today.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${todayRange}`,
-      stallLine: partnerStationCopy?.stallLine ?? null,
+      stallLine: partnerStationCopy?.stallLine?.replace(/( at [\d.]+) /, `$1${partnerUnitWord} `) ?? null,
       rangeWas: partnerStationCopy?.rangeWas ?? null,
       nudgeLine: partnerStationCopy?.nudgeLine ?? null,
       rated: partnerStation?.lift?.rating != null || partnerRatingPending[activeLocalIdForPartner] != null,

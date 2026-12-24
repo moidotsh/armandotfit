@@ -679,7 +679,7 @@ describe('Floor verdict Next time projection (no second ladder)', () => {
     ]);
     const { container } = renderFloor(qc);
     expect(container.querySelector('[testid="stage-stall-line"]')?.textContent).toBe(
-      `2nd session at 130 lb ${X} 8${R}10`,
+      `2nd session at 130 ${X} 8${R}10`,
     );
     // Q34 - nothing rated yet: the ruled Next time line on the station is
     // the nudge, before any set is rated (one line, not two).
@@ -750,7 +750,7 @@ describe('Floor verdict Next time projection (no second ladder)', () => {
     const { container } = renderFloor(qc);
     expect(container.querySelector('[testid="stage-rating-ex-1"]')).toBeNull();
     expect(container.querySelector('[testid="stage-stall-line"]')?.textContent).toBe(
-      `2nd session at 130 lb ${X} 8${R}10`,
+      `2nd session at 130 ${X} 8${R}10`,
     );
     expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
       `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,

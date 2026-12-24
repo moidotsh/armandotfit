@@ -785,23 +785,65 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
     );
   });
 
-  it('Q32. her stall prints on her side of the lines from her own plan (four sessions at one weight rated right at the high end); with no history of mine, my line stays blank', async () => {
+  it('Q32/Q35. each lifter\'s stall line sits under their own figure with the figure\'s unit rule (her four sessions at one weight rated right; my three at 300 lb)', async () => {
     spyOnPartner({ running: emptyPartnerSession() });
     seedDraft([makeExercise()], PARTNER_SESSION);
-    const { container } = renderFloor(makeQueryClient('lb'));
+    const qc = makeQueryClient('lb');
+    const weightKg = utils.fromDisplayWeight(300, 'lb');
+    qc.setQueryData(
+      queryKeys.workouts.history(),
+      [1, 2, 3].map((n): SessionWithDetails => ({
+        id: `mine-${n}`,
+        userId: 'u1',
+        startedAt: `2026-12-0${n}T12:00:00.000Z`,
+        note: null,
+        splitDay: 1,
+        cardio: [],
+        exercises: [
+          {
+            id: `le-${n}`,
+            sessionId: `mine-${n}`,
+            exerciseId: 'cat-1',
+            exerciseName: 'Lat Pulldown',
+            position: 1,
+            tags: [],
+            setupLabel: null,
+            loadBasis: 'total',
+            loadUnit: null,
+            eachSide: null,
+            note: null,
+            rating: 'right',
+            sets: [{ id: `ls-${n}`, loggedExerciseId: `le-${n}`, position: 1, reps: 10, weight: weightKg, note: null }],
+          },
+        ],
+      })),
+    );
+    const { container } = renderFloor(qc);
     await waitFor(
-      () =>
+      () => {
+        expect(container.querySelector('[testid="stage-stall-line"]')?.textContent).toBe(
+          `3rd session at 300 ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+        );
         expect(container.querySelector('[testid="stage-stall-line-partner"]')?.textContent).toBe(
           `4th session at 61.5 kg ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
-        ),
+        );
+      },
       { timeout: 3000 },
     );
-    expect(container.querySelector('[testid="stage-stall-line"]')).toBeNull();
+    // Q35 - under Today: my figure, my stall, her figure, her stall.
+    const order = Array.from(
+      container.querySelector('[testid="stage-station-lines-plan"]')!.querySelectorAll('[testid]'),
+    ).map((node) => node.getAttribute('testid'));
+    const at = (id: string) => order.indexOf(id);
+    expect(at('stage-stall-line')).toBeLessThan(at('stage-station-lines-plan-partner'));
+    expect(at('stage-station-lines-plan-partner')).toBeLessThan(at('stage-stall-line-partner'));
     // Q34 - the nudge on her ruled Next time line before she rates.
     expect(container.querySelector('[testid="stage-next-time-partner"]')?.textContent).toBe(
       `10${COPY_RANGE_DASH}12 at 61.5 kg${FACT_JOIN}REPS UP`,
     );
-    expect(container.querySelector('[testid="stage-next-time"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
+      `10${COPY_RANGE_DASH}12 at 300 lb${FACT_JOIN}REPS UP`,
+    );
   });
 
   it('P4-5. without a partner nothing changes: no switch, no partner figure, no scroll and no flip on the first set, no checked cell', () => {

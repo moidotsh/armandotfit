@@ -1043,7 +1043,9 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
   let stallLine: string | null = null;
   let nudgeLine: string | null = null;
   if (stall) {
-    stallLine = `${ordinal(stall.count)} session at ${weightWords ? `${weightWords} ${COPY_MULTIPLY} ` : ''}${rangeToken}`;
+    // Q35 - the figure's own words (unit unnamed, as above it); the caller
+    // names the unit for a partner when it differs from the signed-in lifter's.
+    stallLine = `${ordinal(stall.count)} session at ${figureWithWeight(input.today.weightDisplay, rangeToken)}`;
     const rungIndex = rungOf(input.today.range);
     if (stall.atCeiling) {
       const origin = input.originRange;

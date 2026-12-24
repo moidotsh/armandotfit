@@ -187,6 +187,14 @@ export function StationLines({
           <Text style={[styles.columnFigure, { color: colors.text }]}>
             {copy.todayFigure}
           </Text>
+          {stallLine ? (
+            <Text
+              style={[styles.columnNote, { color: colors.textMuted }]}
+              testID="stage-stall-line"
+            >
+              {stallLine}
+            </Text>
+          ) : null}
           {partner ? (
             <Text
               style={[styles.partnerFigure, { color: colors.textMuted }]}
@@ -245,14 +253,6 @@ export function StationLines({
                 {beforeTheSet}
               </Text>
             </View>
-          ) : null}
-          {stallLine ? (
-            <Text
-              style={[styles.columnNote, { color: colors.textMuted }]}
-              testID="stage-stall-line"
-            >
-              {stallLine}
-            </Text>
           ) : null}
           {rangeWas ? (
             <Text

@@ -2654,7 +2654,7 @@ describe('Q32 - the stall read (derivePlan.stall + buildStationCopy stallLine / 
   it('three trailing sessions at the same weight rated right with top reps at the high end count 3, not at the ceiling, and nudge REPS UP', () => {
     const plan = derive([row(10, 'right'), row(10, 'right'), row(10, 'right')]);
     expect(plan.stall).toEqual({ count: 3, atCeiling: false });
-    expect(copy(plan).stallLine).toBe(`3rd session at 60 kg ${X} 8${R}10`);
+    expect(copy(plan).stallLine).toBe(`3rd session at 60 ${X} 8${R}10`);
     expect(copy(plan).nudgeLine).toBe(`10${R}12 at 60 kg${J}REPS UP`);
   });
 
@@ -2678,7 +2678,7 @@ describe('Q32 - the stall read (derivePlan.stall + buildStationCopy stallLine / 
       row(15, 'right'),
     ]);
     expect(plan.stall).toEqual({ count: 2, atCeiling: true });
-    expect(copy(plan).stallLine).toBe(`2nd session at 60 kg ${X} 12${R}15`);
+    expect(copy(plan).stallLine).toBe(`2nd session at 60 ${X} 12${R}15`);
     expect(copy(plan).nudgeLine).toBe(`62.5 kg ${X} 8${R}10${J}WEIGHT UP (+2.5 KG)`);
   });
 });
