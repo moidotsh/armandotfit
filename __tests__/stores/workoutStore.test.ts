@@ -80,6 +80,35 @@ describe('workoutStore', () => {
     expect(dto!.exercises[0].rating).toBe('heavy');
   });
 
+  it('Q33 - the save DTO carries targetRange: the range the station printed, from the same replay', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    const localId = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Lat Pulldown',
+      exerciseSlug: 'lat-pulldown',
+    });
+    useWorkoutStore.getState().addSetToDraft(localId, { reps: 10, weight: 60 });
+    // First time: the slot's Rx (or the 8-10 fallback for an ad-hoc station).
+    const first = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' })!;
+    expect(first.exercises[0].targetRange).toBe('8–10');
+    // Last session rated light at the same weight: the replay climbs a rung.
+    const sessions = [
+      {
+        startedAt: '2026-12-20T10:00:00Z',
+        exercises: [
+          {
+            exerciseName: 'Lat Pulldown', setupLabel: null, loadBasis: 'total', tags: [], rating: 'light',
+            sets: [{ weight: 60, reps: 10 }],
+          },
+        ],
+      },
+    ];
+    const climbed = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg', sessions })!;
+    expect(climbed.exercises[0].targetRange).toBe('10–12');
+    // A deload week prints the origin range.
+    const deloaded = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg', sessions, deload: true })!;
+    expect(deloaded.exercises[0].targetRange).toBe('8–10');
+  });
+
   it('toLogSessionDTO drops half-filled sets and sends setupLabel and loadBasis with no tags', () => {
     useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
     const localId = useWorkoutStore.getState().addExerciseToDraft({

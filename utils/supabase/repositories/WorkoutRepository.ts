@@ -65,6 +65,8 @@ export interface LoggedExerciseRow {
   setup_label?: string | null;
   load_basis?: string | null;
   load_unit?: string | null;
+  /** Q33 - the Today range the station printed at save; null on older rows. */
+  target_range?: string | null;
   /** Run 20a - true when a rep is done on each side; null on older rows. */
   each_side?: boolean | null;
   /** TRAIN TOGETHER (P1) - who typed the row: the partner's id, or
@@ -88,6 +90,8 @@ export interface LoggedExerciseInsertRow {
   each_side: boolean | null;
   note: string | null;
   rating?: LoggedExercise['rating'];
+  /** Q33 - spread-omitted when the caller does not know the printed range. */
+  target_range?: string | null;
   /** TRAIN TOGETHER (P1) - the caller's id when the partner typed the
    *  row; omitted (null) for the owner's own save. */
   logged_by?: string | null;
@@ -2158,6 +2162,7 @@ export function toLoggedExercise(row: LoggedExerciseRow): LoggedExercise {
     rating: (row.rating as LoggedExercise['rating']) ?? null,
     // TRAIN TOGETHER (P1): who typed the row (null = the owner).
     loggedBy: row.logged_by ?? null,
+    targetRange: row.target_range ?? null,
   };
 }
 
@@ -2209,6 +2214,7 @@ export function toLoggedExerciseInsert(
     // Spread-omitted when unrated: the column rides the
     // 20270410000000 migration and only rated rows touch it.
     ...(input.rating ? { rating: input.rating } : {}),
+    ...(input.targetRange != null ? { target_range: input.targetRange } : {}),
   };
 }
 

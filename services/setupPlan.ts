@@ -63,6 +63,9 @@ export interface PlanExerciseRow {
   eachSide?: boolean | null;
   tags?: ReadonlyArray<string> | null;
   rating?: string | null;
+  /** Q33 - the Today range the station printed when the row was saved
+   *  (`rangeLabel` text); null or absent on rows before the column. */
+  targetRange?: string | null;
   sets: ReadonlyArray<PlanSet>;
 }
 
@@ -136,6 +139,10 @@ export interface PlanResult {
   /** Q32 - the stall read: trailing instances at Today's weight rated
    *  `right` with top-set reps at the rung's high end; null when none. */
   stall: { count: number; atCeiling: boolean } | null;
+  /** Q33 - the range the last session's station printed, when it differs
+   *  from the range today's origin assigns that session (the Rx or the
+   *  setup moved underneath the plan); null when equal or unrecorded. */
+  rangeWas: string | null;
 }
 
 export interface DerivePlanArgs {
@@ -183,6 +190,8 @@ export interface StationCopyInput {
    *  weight-up nudge returns to it); absent, no stall copy is built. */
   stall?: PlanResult['stall'];
   originRange?: readonly [number, number];
+  /** Q33 - the plan's `rangeWas`; absent, no range-was line is built. */
+  rangeWas?: string | null;
   stepDisplay: string;
   unit: 'lb' | 'kg';
   targetSets: number | null;
@@ -225,6 +234,9 @@ export interface StationCopy {
   stallLine: string | null;
   /** Q32 - `12–15 at 130 lb · REPS UP` or `135 lb × 10–12 · WEIGHT UP 5 lb`; null when not stalled. */
   nudgeLine: string | null;
+  /** Q33 - `Range was 8–10` under Today when the last session printed a
+   *  range today's origin does not give it; null otherwise. */
+  rangeWas: string | null;
 }
 
 /** `1st`, `2nd`, `3rd`, `4th`, `11th`-`13th` take `th`. */
@@ -572,6 +584,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
     totalKg: number;
     reps: number;
     rating: EffortRating | null;
+    targetRange: string | null;
   }> = [];
 
   for (const session of ordered) {
@@ -585,6 +598,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
         totalKg: totalLoadKg(top.weight, basis),
         reps: top.reps,
         rating: parseRating(row.rating),
+        targetRange: row.targetRange ?? null,
       });
     }
   }
@@ -605,6 +619,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
       },
       instanceCount: 0,
       stall: null,
+      rangeWas: null,
     };
   }
 
@@ -705,6 +720,12 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
             atCeiling:
               climbs >= MAX_CLIMBS_PER_WEIGHT || rung >= REP_LADDER.length - 1,
           }
+        : null,
+    // Q33: what the last station printed vs what today's origin gives it.
+    rangeWas:
+      finalInstance.targetRange != null &&
+      finalInstance.targetRange !== rangeLabel(last.range)
+        ? finalInstance.targetRange
         : null,
   };
 }
@@ -1043,6 +1064,7 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
   return {
     stallLine,
     nudgeLine,
+    rangeWas: input.rangeWas ?? null,
     setupLine,
     lastLine,
     planLine,

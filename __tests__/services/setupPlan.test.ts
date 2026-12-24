@@ -954,6 +954,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: true,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -993,6 +994,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: true,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1032,6 +1034,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: true,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1071,6 +1074,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: true,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1110,6 +1114,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: false,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1149,6 +1154,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: false,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1182,6 +1188,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: false,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1215,6 +1222,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: false,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
     {
@@ -1254,6 +1262,7 @@ describe('setupPlan - copy builder and character scan', () => {
         todayChanged: true,
         stallLine: null,
         nudgeLine: null,
+        rangeWas: null,
       },
     },
   ];
@@ -2671,5 +2680,85 @@ describe('Q32 - the stall read (derivePlan.stall + buildStationCopy stallLine / 
     expect(plan.stall).toEqual({ count: 2, atCeiling: true });
     expect(copy(plan).stallLine).toBe(`2nd session at 60 kg ${X} 12${R}15`);
     expect(copy(plan).nudgeLine).toBe(`62.5 kg ${X} 8${R}10${J}WEIGHT UP (+2.5 KG)`);
+  });
+});
+
+describe('Q33 - the range-was note (derivePlan.rangeWas -> buildStationCopy.rangeWas)', () => {
+  const R = COPY_RANGE_DASH;
+  const row = (
+    reps: number,
+    rating: string | null,
+    targetRange: string | null | undefined = undefined,
+    weight = 60,
+  ): PlanExerciseRow => ({
+    exerciseName: 'Lat Pulldown',
+    setupLabel: null,
+    loadBasis: 'total',
+    tags: [],
+    rating,
+    ...(targetRange !== undefined ? { targetRange } : {}),
+    sets: [{ weight, reps }],
+  });
+  const plan = (origin: readonly [number, number], ...history: PlanExerciseRow[]) =>
+    derivePlan({
+      sessions: history.map((r, i) => ({ startedAt: `2026-12-1${i}T10:00:00Z`, exercises: [r] })),
+      exerciseName: 'Lat Pulldown',
+      setupLabel: null,
+      loadBasis: 'total',
+      originRange: origin,
+      stepKg: 2.5,
+    });
+  const copy = (p: ReturnType<typeof plan>) =>
+    buildStationCopy({
+      setupLabel: null,
+      last: null,
+      rangeWas: p.rangeWas,
+      today: {
+        weightDisplay: String(p.today.weightKg),
+        range: p.today.range,
+        reason: p.today.reason,
+        prevRange: p.today.prevRange,
+      },
+      stepDisplay: '2.5',
+      unit: 'kg',
+      targetSets: 3,
+      loadBasis: 'total',
+      nowMs: Date.parse('2026-12-24T12:00:00Z'),
+    });
+
+  it('the owner\'s case: last session printed 10–12, the Rx now says 8–10 -> Range was 10–12, the rung follows the new origin', () => {
+    const p = plan([8, 10], row(10, 'right', '10–12'));
+    expect(p.today.range).toEqual([8, 10]);
+    expect(p.rangeWas).toBe(`10${R}12`);
+    expect(copy(p).rangeWas).toBe(`10${R}12`);
+  });
+
+  it('the Rx moved up: last printed 8–10, the origin now 10–12', () => {
+    expect(plan([10, 12], row(10, 'right', '8–10')).rangeWas).toBe(`8${R}10`);
+  });
+
+  it('equal -> null: the label the replay gives the last session is the one it printed', () => {
+    expect(plan([8, 10], row(10, 'right', '8–10')).rangeWas).toBeNull();
+    // A climb is not a move: last printed 8–10 at the origin rung, rated light.
+    expect(plan([8, 10], row(10, 'light', '8–10')).rangeWas).toBeNull();
+    // Printed at a climbed rung (the session before rated light), rated
+    // right: the replay sits there too - a climb is not a move.
+    expect(plan([8, 10], row(10, 'light', '8–10'), row(12, 'right', '10–12')).rangeWas).toBeNull();
+  });
+
+  it('absent (rows before the column) or first time -> null', () => {
+    expect(plan([8, 10], row(10, 'right')).rangeWas).toBeNull();
+    expect(plan([8, 10], row(10, 'right', null)).rangeWas).toBeNull();
+    expect(copy(plan([8, 10], row(10, 'right'))).rangeWas).toBeNull();
+    expect(
+      derivePlan({
+        sessions: [],
+        exerciseName: 'Lat Pulldown',
+        setupLabel: null,
+        loadBasis: 'total',
+        originRange: [8, 10],
+        stepKg: 2.5,
+      }).rangeWas,
+    ).toBeNull();
   });
 });

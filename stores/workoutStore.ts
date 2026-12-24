@@ -36,6 +36,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandStorage } from '../utils/storage';
+import { fromDisplayWeight, weightStep } from '../utils';
 import type { SessionMode } from '../constants';
 import type {
   EffortRating,
@@ -56,7 +57,9 @@ import { WorkoutService, sessionSaveQueue, swapTagName } from '../services';
 import { useAuthStore } from './authStore';
 import { useNetworkStore } from './networkStore';
 import {
+  applyDeloadToPlan,
   defaultLoadBasis,
+  derivePlan,
   deriveSetupList,
   legacyBasisFromTags,
   legacySetupFromTags,
@@ -64,6 +67,7 @@ import {
   normalizeLoadBasis,
   normalizeSetupLabel,
   programWindows,
+  rangeLabel,
   resolveDefaultSetup,
   resolveEachSide,
   resolveLiveSlots,
@@ -434,6 +438,8 @@ interface WorkoutState {
   toLogSessionDTO: (args: {
     lifterUnit: WeightUnit;
     sessions?: ReadonlyArray<PlanSession>;
+    /** Q33: a deload week prints the origin range's low end. */
+    deload?: boolean;
   }) => LogSessionDTO | null;
   resetSession: () => void;
   /**
@@ -549,6 +555,13 @@ function resolvePinnedLabelForSlot(
 export function rxLabel(slot: ResolvedSlot): string {
   const sets = slot.sets[1] > 0 ? slot.sets[1] : slot.sets[0];
   return `${sets} × ${slot.reps[0]}–${slot.reps[1]}`;
+}
+
+/** The rep range of an Rx label ('3 × 8–10' -> [8, 10]); null when it
+ *  carries none (an ad-hoc station). */
+export function rxRepRange(rx: string | null): [number, number] | null {
+  const [low, high] = (rx?.split('×')[1] ?? '').split(/[\u2013\u2014-]/).map((n) => parseInt(n.trim(), 10));
+  return low && high ? [low, high] : null;
 }
 
 export const useWorkoutStore = create<WorkoutState>()(
@@ -1304,7 +1317,7 @@ export const useWorkoutStore = create<WorkoutState>()(
         });
       },
 
-      toLogSessionDTO: ({ lifterUnit, sessions }) => {
+      toLogSessionDTO: ({ lifterUnit, sessions, deload = false }) => {
         const draft = get().draft;
         if (!draft) return null;
         // Only sets with both reps + weight filled are logged — a row IS a
@@ -1331,15 +1344,35 @@ export const useWorkoutStore = create<WorkoutState>()(
           const catalogEntry = e.exerciseSlug
             ? SYSTEM_EXERCISES_BY_SLUG[e.exerciseSlug]
             : undefined;
+          const unit = e.loadUnit ?? resolveStationUnit(setupUnit, lifterUnit);
+          // Q33: the Today range the station printed, derived from the
+          // same replay the station runs (same history, Rx fallback, step).
+          const originRange = rxRepRange(e.targetRx) ?? [8, 10];
+          const targetRange = rangeLabel(
+            applyDeloadToPlan(
+              derivePlan({
+                sessions: sessions ?? [],
+                exerciseName: e.exerciseName,
+                setupLabel: e.setupLabel,
+                loadBasis: e.loadBasis,
+                originRange,
+                stepKg: fromDisplayWeight(weightStep(unit), unit),
+                deload,
+              }),
+              originRange,
+              deload,
+            ).today.range,
+          );
           return {
             exerciseName: e.exerciseName,
             position: e.position,
             setupLabel: e.setupLabel,
             loadBasis: e.loadBasis,
-            loadUnit: e.loadUnit ?? resolveStationUnit(setupUnit, lifterUnit),
+            loadUnit: unit,
             eachSide: resolveEachSide(e.eachSide ?? setupEachSide, catalogEntry),
             note: e.note,
             rating: e.rating,
+            targetRange,
             sets: e.sets
               .filter(
                 (s): s is DraftSet & { reps: number; weight: number } =>

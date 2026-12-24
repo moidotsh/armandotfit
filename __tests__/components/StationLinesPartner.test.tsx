@@ -86,3 +86,37 @@ describe('StationLines - the partner on the same rows (train together, P2)', () 
     expect(container.querySelector('[testid="sl-plan-partner"]')?.textContent).toBe('Tina not today');
   });
 });
+
+describe('StationLines - the range-was note (Q33)', () => {
+  it('prints `Range was 8–10` under Today in muted meta, mine and hers, and nothing when null', () => {
+    const { container, rerender } = render(
+      <Wrap>
+        <StationLines
+          copy={copy}
+          setupLabel={null}
+          onPressSetup={() => {}}
+          rangeWas={`8${COPY_RANGE_DASH}10`}
+          partner={{ name: 'Tina', last: null, today: null, rangeWas: `10${COPY_RANGE_DASH}12` }}
+          testID="sl"
+        />
+      </Wrap>,
+    );
+    const mine = container.querySelector('[testid="stage-range-was"]')!;
+    const hers = container.querySelector('[testid="stage-range-was-partner"]')!;
+    expect(mine.textContent).toBe(`Range was 8${COPY_RANGE_DASH}10`);
+    expect(hers.textContent).toBe(`Range was 10${COPY_RANGE_DASH}12`);
+    // Under Today, not under Last time.
+    expect(container.querySelector('[testid="sl-plan"]')?.contains(mine)).toBe(true);
+    expect(container.querySelector('[testid="sl-plan"]')?.contains(hers)).toBe(true);
+    // Hers reads first, then mine (the Q32 order).
+    expect(hers.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    rerender(
+      <Wrap>
+        <StationLines copy={copy} setupLabel={null} onPressSetup={() => {}} testID="sl" />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="stage-range-was"]')).toBeNull();
+    expect(container.querySelector('[testid="stage-range-was-partner"]')).toBeNull();
+  });
+});

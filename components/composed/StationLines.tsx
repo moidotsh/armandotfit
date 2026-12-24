@@ -47,6 +47,8 @@ export interface StationLinesProps {
   partner?: StationLinesPartner | null;
   /** Q32 - `3rd session at 130 lb × 10–12` under Today, or null. */
   stallLine?: string | null;
+  /** Q33 - `Range was 8–10` under Today, or null. */
+  rangeWas?: string | null;
   testID?: string;
 }
 
@@ -61,6 +63,8 @@ export interface StationLinesPartner {
   today: string | null;
   /** Q32 - her stall line under her Today figure, or null. */
   stallLine?: string | null;
+  /** Q33 - her range-was line, or null. */
+  rangeWas?: string | null;
 }
 
 /** `Tina 136 x 10`, or `Tina not today`. */
@@ -84,6 +88,7 @@ export function StationLines({
   onPressSetup,
   partner = null,
   stallLine = null,
+  rangeWas = null,
   testID,
 }: StationLinesProps) {
   const { colors } = useAppTheme();
@@ -184,12 +189,28 @@ export function StationLines({
               {partner.stallLine}
             </Text>
           ) : null}
+          {partner?.rangeWas ? (
+            <Text
+              style={[styles.columnNote, { color: colors.textMuted }]}
+              testID="stage-range-was-partner"
+            >
+              {`Range was ${partner.rangeWas}`}
+            </Text>
+          ) : null}
           {stallLine ? (
             <Text
               style={[styles.columnNote, { color: colors.textMuted }]}
               testID="stage-stall-line"
             >
               {stallLine}
+            </Text>
+          ) : null}
+          {rangeWas ? (
+            <Text
+              style={[styles.columnNote, { color: colors.textMuted }]}
+              testID="stage-range-was"
+            >
+              {`Range was ${rangeWas}`}
             </Text>
           ) : null}
           <Text

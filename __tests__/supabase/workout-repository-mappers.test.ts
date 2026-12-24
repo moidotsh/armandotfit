@@ -53,6 +53,7 @@ describe('toLoggedExercise — raw column mapping (D2)', () => {
         load_basis: 'per-side',
         rating: 'light',
         note: 'pin 7',
+        target_range: '8–10',
       }),
     );
     expect(mapped).toEqual({
@@ -69,6 +70,8 @@ describe('toLoggedExercise — raw column mapping (D2)', () => {
       rating: 'light',
       // Train together (P1): who typed the row - null on an owner's row.
       loggedBy: null,
+      // Q33: the range the station printed at save, verbatim.
+      targetRange: '8–10',
     });
   });
 
@@ -207,6 +210,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       tags: ['per-arm', 'seated'], // kept as sent; the save path sends none
       note: '30 deg',
       rating: 'right',
+      targetRange: '8–10',
       sets: [{ reps: 10, weight: 15 }],
     };
 
@@ -221,6 +225,7 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       each_side: null,
       note: '30 deg',
       rating: 'right',
+      target_range: '8–10',
     });
   });
 
@@ -245,6 +250,8 @@ describe('toLoggedExerciseInsert — DTO write mapping (D4 + D5)', () => {
       note: null,
     });
     expect('rating' in row).toBe(false);
+    // Q33: a caller that does not know the printed range writes no column.
+    expect('target_range' in row).toBe(false);
   });
 
   it('caps overly long setupLabel at 48 characters on write', () => {

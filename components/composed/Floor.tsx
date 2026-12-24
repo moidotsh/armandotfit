@@ -845,6 +845,7 @@ export function Floor() {
         : null,
       stall: targetPlan.stall,
       originRange,
+      rangeWas: targetPlan.rangeWas,
       today: {
         weightDisplay: formatDisplayWeight(targetPlan.today.weightKg),
         range: targetPlan.today.range,
@@ -995,6 +996,7 @@ export function Floor() {
         : null,
       stall: targetPlan.stall,
       originRange,
+      rangeWas: targetPlan.rangeWas,
       today: {
         weightDisplay: formatPartnerWeight(targetPlan.today.weightKg),
         range: targetPlan.today.range,
@@ -1041,6 +1043,7 @@ export function Floor() {
         ? `${targetSets > 0 ? targetSets : '-'} ${COPY_MULTIPLY} ${todayRange}`
         : `${formatPartnerWeight(partnerPlan.today.weightKg) ?? '-'}${partnerUnitWord} ${COPY_MULTIPLY} ${todayRange}`,
       stallLine: partnerStationCopy?.stallLine ?? null,
+      rangeWas: partnerStationCopy?.rangeWas ?? null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partnerAttached, partnerPlan, partnerName, partnerUnitWord, targetSets, partnerStationCopy]);
@@ -2162,7 +2165,7 @@ export function Floor() {
   };
 
   const handleSave = () => {
-    const dto = toLogSessionDTO({ lifterUnit: unit, sessions: history });
+    const dto = toLogSessionDTO({ lifterUnit: unit, sessions: history, deload });
     if (!dto) {
       setFinishOpen(false);
       return;
@@ -2633,6 +2636,7 @@ export function Floor() {
                   onPressSetup={() => setSetupSheetOpen(true)}
                   partner={attached ? partnerLines : null}
                   stallLine={stationCopy.stallLine}
+                  rangeWas={stationCopy.rangeWas}
                   testID="stage-station-lines"
                 />
               ) : null}

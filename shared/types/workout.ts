@@ -76,6 +76,11 @@ export interface LoggedExercise {
    *  column. Optional only so fixtures built before it stay valid;
    *  the repository always fills it. */
   loggedBy?: ID | null;
+  /** Q33: the Today range the station printed when the row was saved
+   *  (`rangeLabel` text, e.g. '10–12'); null on rows saved before the
+   *  column. A note on a range move, never an input to the plan.
+   *  Optional only so fixtures built before it stay valid. */
+  targetRange?: string | null;
 }
 
 /** How a logged set's weight is entered: combined total load or per-side
@@ -163,6 +168,9 @@ export interface LoggedExerciseInputDTO {
   note?: string | null;
   /** The progression rating (light / right / heavy); omit when unrated. */
   rating?: EffortRating | null;
+  /** Q33: the Today range the station printed for this session
+   *  (`rangeLabel` text); omit when the caller does not know it. */
+  targetRange?: string | null;
   sets: LoggedSetInputDTO[];
 }
 
