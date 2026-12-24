@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  BAND_OVERRIDES,
   BAND_TABLE,
   PROGRESSION_BANDS,
   PROGRESSION_BAND_COUNTS,
@@ -52,14 +53,23 @@ describe('Q37 - progression bands for every lift', () => {
     expect(PROGRESSION_BANDS.get('Power Clean')?.origin).toEqual([6, 8]);
   });
 
+  it('Q38 - every hand override resolves to its band, with the table origin and cap', () => {
+    expect(Object.keys(BAND_OVERRIDES)).toHaveLength(11);
+    for (const [slug, [band]] of Object.entries(BAND_OVERRIDES)) {
+      const entry = SYSTEM_EXERCISES.find((e) => e.slug === slug);
+      expect(entry, slug).toBeDefined();
+      expect(progressionBandFor(entry!), slug).toMatchObject({ band, cap: BAND_TABLE[band].cap });
+    }
+  });
+
   it('the per-band counts over the 697', () => {
     expect({ ...PROGRESSION_BAND_COUNTS }).toEqual({
-      explosive: 54,
-      'heavy-unilateral': 26,
+      explosive: 52,
+      'heavy-unilateral': 24,
       heavy: 72,
       'compound-unilateral': 26,
-      compound: 149,
-      isolation: 311,
+      compound: 144,
+      isolation: 320,
       trunk: 55,
     });
     const total = Object.values(PROGRESSION_BAND_COUNTS).reduce((a, b) => a + b, 0);

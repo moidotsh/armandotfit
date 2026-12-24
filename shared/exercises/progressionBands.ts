@@ -6,6 +6,7 @@
 // owner's words: a weight that was hard at 8–10 on a CNS-heavy lift should
 // not have to be easy at 15–20 before it goes up; a unilateral lift doubles
 // the set count, so its band is shorter; small muscles take the full ladder.
+// Eleven lifts the keywords got wrong are overridden by hand (`BAND_OVERRIDES`).
 
 import { CORE_EXERCISES, SYSTEM_EXERCISES, type SystemExerciseData } from './data';
 
@@ -62,13 +63,32 @@ const FLY = /\bfly\b/i;
 // `defaultReps` is the importer's uniform 8–12 filler and is never one.
 const CORE_SLUGS = new Set(CORE_EXERCISES.map((e) => e.slug));
 
+// Q38: lifts the keyword order gets wrong, decided by hand (slug -> band).
+// Consulted before the classifier; the origin/cap still come from BAND_TABLE.
+export const BAND_OVERRIDES: Readonly<Record<string, [BandName, string]>> = {
+  'leg-extension': ['isolation', 'a machine isolation lift; "extension" is not a hinge'],
+  'hip-extension-with-bands': ['isolation', 'band isolation; "extension" is not a hinge'],
+  'one-legged-cable-kickback': ['isolation', 'a glute kickback, one joint moves; not a loaded unilateral squat'],
+  'single-leg-leg-extension': ['isolation', 'machine isolation, one leg at a time; not a loaded unilateral squat'],
+  'leg-press-calf-raise': ['isolation', 'a calf raise on a leg press is a calf raise'],
+  'calf-press': ['isolation', 'a calf raise on a leg press is a calf raise'],
+  'straight-arm-pulldown': ['isolation', 'the elbow stays locked; the "pulldown" keyword is not a row'],
+  'rope-straight-arm-pulldown': ['isolation', 'the elbow stays locked; the "pulldown" keyword is not a row'],
+  'pallof-press-with-rotation': ['isolation', 'an anti-rotation hold; the "press" keyword is not a press'],
+  'clean-shrug': ['heavy', 'a barbell shrug from a clean\'s start position; a shrug, not an explosive lift'],
+  'snatch-shrug': ['heavy', 'a barbell shrug from a snatch\'s start position; a shrug, not an explosive lift'],
+};
+
 /** The classifier. Null for cardio: duration-first work has no rep ladder. */
 export function progressionBandFor(exercise: SystemExerciseData): ProgressionBand | null {
   const text = `${exercise.slug} ${exercise.name}`;
+  const of = (band: BandName): ProgressionBand => ({ band, origin: BAND_TABLE[band].origin, cap: BAND_TABLE[band].cap });
+  // 0. A hand-decided override wins over the keywords.
+  const override = BAND_OVERRIDES[exercise.slug];
+  if (override) return of(override[0]);
   const lower = exercise.primaryMuscles.some((m) => LOWER_BODY.has(m));
   const unilateral = UNILATERAL.test(text);
   const compound = UPPER_COMPOUND.test(text) && !FLY.test(text);
-  const of = (band: BandName): ProgressionBand => ({ band, origin: BAND_TABLE[band].origin, cap: BAND_TABLE[band].cap });
 
   // 1. Cardio: no rep ladder.
   if (exercise.modality === 'cardio' || exercise.exerciseType === 'cardio') return null;

@@ -28,9 +28,12 @@ the full ladder.
 `shared/exercises/progressionBands.ts` is ONE pure classifier over a catalog entry,
 `progressionBandFor(exercise)`, first rule wins (`text` below = the slug plus the name).
 `PROGRESSION_BANDS` is built from the catalog, keyed by name; nothing is hand-typed.
+Eleven lifts whose band the keyword order got wrong are overridden by hand, each with its reason,
+in `BAND_OVERRIDES` (by slug), consulted before rule 1 (Q38).
 
 | # | Band | Rule | Why |
 |---|---|---|---|
+| 0 | (override) | `BAND_OVERRIDES` by slug | Decided by hand: nine isolation (leg/hip extensions, cable kickback, calf raises on a leg press, straight-arm pulldowns, Pallof press) and two heavy (clean-shrug, snatch-shrug are shrugs, not explosive lifts). |
 | 1 | — (cardio) | modality or exerciseType cardio | Duration-first work; no rep ladder. |
 | 2 | explosive | clean (a clean grip is a squat), snatch, jerk, jump, bound, sprint, throw, box jump | Explosive work never climbs to high reps. |
 | 3 | heavy-unilateral | primary quads, hamstrings or glutes AND one-leg, single-leg, split, bulgarian, pistol, step-up, lunge, alternating, one-arm, single-arm, isolateral | The owner's split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
@@ -50,12 +53,12 @@ an origin.
 <!-- bands:start -->
 | Band | Origin | Cap | Lifts | Why |
 |---|---|---|---|---|
-| explosive | 6–8 | 8–10 | 54 | Explosive work never climbs to high reps. |
-| heavy-unilateral | 8–10 | 10–12 | 26 | The split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
+| explosive | 6–8 | 8–10 | 52 | Explosive work never climbs to high reps. |
+| heavy-unilateral | 8–10 | 10–12 | 24 | The split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
 | heavy | 6–8 | 10–12 | 72 | CNS-heavy lower-body compounds; twenty-rep leg presses are never proposed. |
 | compound-unilateral | 10–12 | 12–15 | 26 | Upper-body compound, one side at a time: the set count doubles. |
-| compound | 8–10 | 12–15 | 149 | Upper-body compound, both sides: the default ladder. |
-| isolation | 12–15 | 15–20 | 311 | Small muscles take the full ladder. |
+| compound | 8–10 | 12–15 | 144 | Upper-body compound, both sides: the default ladder. |
+| isolation | 12–15 | 15–20 | 320 | Small muscles take the full ladder. |
 | trunk | 12–15 | 15–20 | 55 | Floor abs and lower-back work; small muscles take the full ladder. |
 | _cardio_ | — | — | 4 | Duration-first work; no rep ladder. |
 <!-- bands:end -->
