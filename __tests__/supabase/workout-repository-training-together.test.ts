@@ -187,11 +187,16 @@ describe('WorkoutRepository - train together (P1)', () => {
     expect(db_().sessions[0].user_id).toBe('user-2');
   });
 
-  it('getRunningSession returns the latest session with ended_at null, with its lifts and sets, and nothing when all are ended', async () => {
+  it('getRunningSession returns the latest session with ended_at null started within the running window, and nothing when every open row is older or ended', async () => {
+    // The clock sits at the fixture's "now"; the 16-hour window is measured from it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-05-03T18:00:00.000Z'));
+    try {
     const db = resetDb();
     db.sessions.push(
-      { id: 's-old', user_id: 'user-2', started_at: '2027-05-01T10:00:00.000Z', note: null, split_day: 1, ended_at: null },
-      { id: 's-run', user_id: 'user-2', started_at: '2027-05-02T10:00:00.000Z', note: null, split_day: 2, ended_at: null },
+      // Open since before `ended_at` existed: history, never "running".
+      { id: 's-stale', user_id: 'user-2', started_at: '2027-05-02T01:00:00.000Z', note: null, split_day: 1, ended_at: null },
+      { id: 's-run', user_id: 'user-2', started_at: '2027-05-03T03:00:00.000Z', note: null, split_day: 2, ended_at: null },
       { id: 's-new-ended', user_id: 'user-2', started_at: '2027-05-03T10:00:00.000Z', note: null, split_day: 3, ended_at: '2027-05-03T11:00:00.000Z' },
       { id: 's-mine', user_id: 'user-1', started_at: '2027-05-03T09:00:00.000Z', note: null, split_day: 1, ended_at: null },
     );
@@ -211,11 +216,13 @@ describe('WorkoutRepository - train together (P1)', () => {
       }),
     ]);
 
-    // End both running ones: nothing is left running.
-    db.sessions[1].ended_at = '2027-05-02T11:00:00.000Z';
-    db.sessions[0].ended_at = '2027-05-01T11:00:00.000Z';
+    // End the running one: nothing is left running (the stale row never was).
+    db.sessions[1].ended_at = '2027-05-03T11:00:00.000Z';
     const none = await workoutRepository.getRunningSession('user-2');
     expect(none.success && none.data).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('getUserFacts reads the partner\'s own row: display name and weight unit', async () => {

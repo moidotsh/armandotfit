@@ -55,7 +55,7 @@ export function db_(): FakeDb {
   return db;
 }
 
-type Filter = { col: string; value: unknown; in: boolean; isNull: boolean };
+type Filter = { col: string; value: unknown; in: boolean; isNull: boolean; gte?: boolean };
 
 function tableRows(table: string): Row[] {
   const map: Record<string, Row[]> = {
@@ -109,6 +109,7 @@ function matching(table: string, state: ChainState): Row[] {
   let rows = tableRows(table).filter((r) =>
     state.filters.every((f) => {
       if (f.isNull) return r[f.col] == null;
+      if (f.gte) return String(r[f.col]) >= String(f.value);
       if (f.in) return (f.value as unknown[]).includes(r[f.col]);
       return r[f.col] === f.value;
     }),
@@ -215,6 +216,10 @@ function chain(table: string, op: 'select' | 'insert' | 'upsert' | 'update' | 'd
     },
     in(col: string, values: unknown[]) {
       state.filters.push({ col, value: values, in: true, isNull: false });
+      return builder;
+    },
+    gte(col: string, value: unknown) {
+      state.filters.push({ col, value, in: false, isNull: false, gte: true });
       return builder;
     },
     is(col: string, value: unknown) {

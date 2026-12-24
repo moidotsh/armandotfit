@@ -357,6 +357,11 @@ function isMissingCardioTable(e: unknown): boolean {
   return msg.includes('logged_cardio');
 }
 
+/** A session is "running" only while it is recent: a workout never spans
+ * longer, and the midnight filing still counts a post-midnight session
+ * toward its day. Older open rows predate `ended_at` and are history. */
+const RUNNING_WINDOW_HOURS = 16;
+
 // ──────────────────────────────────────────────────────────────────────
 // Repository
 // ──────────────────────────────────────────────────────────────────────
@@ -836,6 +841,12 @@ export class WorkoutRepository
           .select(select)
           .eq('user_id', userId)
           .is('ended_at', null)
+          .gte(
+            'started_at',
+            new Date(
+              Date.now() - RUNNING_WINDOW_HOURS * 3600_000,
+            ).toISOString(),
+          )
           .order('started_at', { ascending: false })
           .limit(1)
           .maybeSingle();
