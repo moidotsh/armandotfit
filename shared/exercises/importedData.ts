@@ -90,7 +90,7 @@ export const IMPORTED_EXERCISES: ImportedExercise[] = [
   {
     slug: 'air-bike',
     modality: 'floor',
-    name: 'Air Bike',
+    name: 'Bicycle Crunch',
     category: 'Library',
     exerciseType: 'calisthenic',
     difficultyLevel: 'beginner',
