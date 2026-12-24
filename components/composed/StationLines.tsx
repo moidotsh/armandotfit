@@ -9,13 +9,15 @@
 // Stays side by side at every width (10px gap under 390); figures never
 // truncate.
 //
-// TRAIN TOGETHER (P2, owner decision 2026-12-22): with a partner's
-// session attached and running, both lifters sit on the same rows -
-// `Last time  300 x 10 | Tina 136 x 10`, `Today  300 x 10-12 | Tina 136 x
-// 10-12` - the partner's figures in the partner's unit, named when it
-// differs from the signed-in lifter's (run 19's rule, done by the
-// caller), and `Tina not today` for a lift the partner does not have
-// today. The partner's name comes from getUserFacts, never invented.
+// TRAIN TOGETHER (P2, owner decision 2026-12-22; Q30 owner decision
+// 2026-12-24): with a partner's session attached and running, both
+// lifters sit in the same columns - mine the first line in ink, hers her
+// OWN line under it in the muted ink, one size down, no pipe: `300 x 10`
+// over `Tina 136 x 10` - the partner's figures in the partner's unit,
+// named when it differs from the signed-in lifter's (run 19's rule, done
+// by the caller), and `Tina not today` for a lift the partner does not
+// have today. The partner's name comes from getUserFacts, capitalised by
+// `formatPartnerName`, never invented.
 
 import React from 'react';
 import {
@@ -62,9 +64,15 @@ export function partnerFigureLine(partner: StationLinesPartner, figure: string |
   return figure == null ? `${partner.name} ${PARTNER_NOT_TODAY_TEXT}` : `${partner.name} ${figure}`;
 }
 
+/** The partner's display name with its first letter capitalised
+ *  (`tina` -> `Tina`); the one formatter every surface that prints her
+ *  name reads through. */
+export function formatPartnerName(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** The partner's words when the lift is not in her session today. */
 export const PARTNER_NOT_TODAY_TEXT = 'not today';
-const PARTNER_RULE = '|';
 
 export function StationLines({
   copy,
@@ -130,18 +138,16 @@ export function StationLines({
             ]}
           >
             {hasHistory ? copy.lastFigure : 'No history yet'}
-            {partner ? (
-              <>
-                {` ${PARTNER_RULE} `}
-                <Text
-                  style={[styles.columnFigure, { color: colors.textSecondary }]}
-                  testID={`${tid}-last-partner`}
-                >
-                  {partnerFigureLine(partner, partner.last)}
-                </Text>
-              </>
-            ) : null}
           </Text>
+          {partner ? (
+            <Text
+              style={[styles.partnerFigure, { color: colors.textMuted }]}
+              numberOfLines={1}
+              testID={`${tid}-last-partner`}
+            >
+              {partnerFigureLine(partner, partner.last)}
+            </Text>
+          ) : null}
           {hasHistory && copy.lastNote ? (
             <Text style={[styles.columnNote, { color: colors.textSecondary }]}>
               {copy.lastNote}
@@ -155,18 +161,16 @@ export function StationLines({
           </Text>
           <Text style={[styles.columnFigure, { color: colors.text }]}>
             {copy.todayFigure}
-            {partner ? (
-              <>
-                {` ${PARTNER_RULE} `}
-                <Text
-                  style={[styles.columnFigure, { color: colors.textSecondary }]}
-                  testID={`${tid}-plan-partner`}
-                >
-                  {partnerFigureLine(partner, partner.today)}
-                </Text>
-              </>
-            ) : null}
           </Text>
+          {partner ? (
+            <Text
+              style={[styles.partnerFigure, { color: colors.textMuted }]}
+              numberOfLines={1}
+              testID={`${tid}-plan-partner`}
+            >
+              {partnerFigureLine(partner, partner.today)}
+            </Text>
+          ) : null}
           <Text
             style={[
               styles.columnReason,
@@ -218,6 +222,13 @@ const styles = StyleSheet.create({
   },
   columnFigure: {
     ...theme.typography.mobileSubtitle,
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+  },
+  // The partner's line: one ramp step under the figure, one line, an
+  // overlong figure ellipsizes on its own line (never wraps mid-figure).
+  partnerFigure: {
+    ...theme.typography.mobileFigure,
     fontVariant: ['tabular-nums'],
     marginTop: 2,
   },

@@ -431,9 +431,14 @@ describe('Floor - train together (P2): the switch', () => {
     expect(today.textContent).toBe(
       `Tina 61.5 kg ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
     );
-    expect(
-      container.querySelector('[testid="stage-station-lines-last"]')?.textContent,
-    ).toContain(`No history yet | Tina 61.5 kg`);
+    // Q30: her line is her own text node under mine - no pipe.
+    const lastColumn = container.querySelector('[testid="stage-station-lines-last"]')!;
+    expect(lastColumn.textContent).not.toContain('|');
+    expect(Array.from(lastColumn.querySelectorAll('text')).map((t) => t.textContent)).toEqual([
+      'Last time',
+      'No history yet',
+      `Tina 61.5 kg ${COPY_MULTIPLY} 10`,
+    ]);
     unmount();
 
     // A lift she does not have today: both of her figures read not today -
@@ -582,7 +587,7 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
   }
 
   /** Window geometry: the scroller shows 100-400; the dock starts at
-   *  `dockTop` (400 without the switch, 352 with its 48px row). The row
+   *  `dockTop` (400 without the switch, 360 with its 40px row). The row
    *  sits at 380-460: under the dock's top edge by the hidden amount. The
    *  measurements answer by frame (the dock zone holds the logger, the
    *  row's frame holds the verdict), so they arm before the row exists. */
@@ -623,8 +628,8 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
 
   it('P4-1. the dock with the switch counts the switch row, the rating row precedes the rest band in tree order, and the ask brings her row above the dock by exactly the hidden amount', async () => {
     const SWITCH = loggerDockHeight(844, 'total', false, false, false, 1, true).dock - loggerDockHeight(844, 'total').dock;
-    expect(SWITCH).toBe(48);
-    expect(loggerDockHeight(667, 'total', false, false, false, 1, true).dock - loggerDockHeight(667, 'total').dock).toBe(48);
+    expect(SWITCH).toBe(40);
+    expect(loggerDockHeight(667, 'total', false, false, false, 1, true).dock - loggerDockHeight(667, 'total').dock).toBe(40);
 
     let herSets = 0;
     const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner').mockImplementation(async () => {

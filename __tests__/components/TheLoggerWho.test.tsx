@@ -9,6 +9,7 @@ import { render, fireEvent } from '@testing-library/react';
 import * as RN from 'react-native';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
+import { theme } from '../../constants';
 import {
   TheLogger,
   loggerDockHeight,
@@ -79,12 +80,19 @@ describe('TheLogger - the switch (train together, P2)', () => {
     expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('aria-selected')).toBeNull();
     expect(container.querySelector('[testid="logger-who-you"]')?.getAttribute('accessibilitystate')).toBe('checked:true');
     expect(container.querySelector('[testid="logger-who-partner"]')?.getAttribute('accessibilitystate')).toBe('checked:false');
-    // No `selected` is left on either cell (the wrong state for a radio).
-    expect(container.querySelector('[testid="logger-who"] [accessibilitystate*="selected"]')).toBeNull();
-    // The kit's segment: a 48 floor track with hairline frame; the selected
-    // cell a red field, the other transparent.
-    expect(flattenedStyle(group).minHeight).toBe(WHO_SWITCH_HEIGHT);
-    expect(flattenedStyle(group).borderWidth).toBe(1);
+    // No `selected` is left on the DOM (the radio's state is `checked`;
+    // accessibilityState is the native read, Q30: selected there too, the
+    // kit segment's grammar).
+    expect(container.querySelector('[testid="logger-who"] [aria-selected]')).toBeNull();
+    // The kit's segment in ink (Q30): a 40 tall hairline-framed track,
+    // the chosen cell the BLACK plate, the other the paper - no red.
+    const groupStyle = flattenedStyle(group);
+    expect(groupStyle.height).toBe(WHO_SWITCH_HEIGHT);
+    expect(groupStyle.borderWidth).toBe(1);
+    expect(flattenedStyle(container.querySelector('[testid="logger-who-you"]')).backgroundColor).toBe(theme.colors.light.text);
+    expect(flattenedStyle(container.querySelector('[testid="logger-who-partner"]')).backgroundColor).toBe('transparent');
+    expect(flattenedStyle(container.querySelector('[testid="logger-who-you"] text')).color).toBe(theme.colors.light.textOnBrand);
+    expect(flattenedStyle(container.querySelector('[testid="logger-who-partner"] text')).color).toBe(theme.colors.light.textMuted);
     // The switch sits above the exchange slot (the rest band's home).
     const plate = container.querySelector('[testid="w"]')!;
     expect(plate.firstElementChild?.getAttribute('testid')).toBe('logger-who');
@@ -98,21 +106,21 @@ describe('TheLogger - the switch (train together, P2)', () => {
   });
 
   it('the dock grows by exactly the switch row at both phone sizes, and the small phone stays inside the 490 budget', () => {
-    expect(WHO_SWITCH_HEIGHT).toBe(48);
+    expect(WHO_SWITCH_HEIGHT).toBe(40);
     // The plain dock: 347 / 377.
     expect(loggerDockHeight(667, 'total').dock).toBe(347);
     expect(loggerDockHeight(844, 'total').dock).toBe(377);
-    // With the switch: 395 / 425.
-    expect(loggerDockHeight(667, 'total', false, false, false, 1, true)).toEqual({ compact: true, dock: 395 });
-    expect(loggerDockHeight(844, 'total', false, false, false, 1, true)).toEqual({ compact: false, dock: 425 });
+    // With the switch: 387 / 417.
+    expect(loggerDockHeight(667, 'total', false, false, false, 1, true)).toEqual({ compact: true, dock: 387 });
+    expect(loggerDockHeight(844, 'total', false, false, false, 1, true)).toEqual({ compact: false, dock: 417 });
     // The tallest dock with the switch (per hand, both links, a two-line
-    // sentence): 429 + 48 = 477 on the small phone - inside 490.
+    // sentence): 429 + 40 = 469 on the small phone - inside 490.
     const tall = loggerDockHeight(667, 'per-side', true, false, true, 2, true);
-    expect(tall.dock).toBe(477);
+    expect(tall.dock).toBe(469);
     expect(tall.dock).toBeLessThanOrEqual(490);
-    expect(loggerDockHeight(844, 'per-side', true, false, true, 2, true).dock).toBe(507);
+    expect(loggerDockHeight(844, 'per-side', true, false, true, 2, true).dock).toBe(499);
 
-    // The rendered dock at 375x667: the switch row is 48 tall and the
+    // The rendered dock at 375x667: the switch row is 40 tall and the
     // slot keeps its compact height below it.
     vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 1 });
     const { container } = render(
@@ -120,7 +128,7 @@ describe('TheLogger - the switch (train together, P2)', () => {
         <TheLogger {...base} who={{ partner: 'Tina', selected: 'you', onSelect: () => {} }} testID="w" />
       </Wrap>,
     );
-    expect(flattenedStyle(container.querySelector('[testid="logger-who"]')).minHeight).toBe(48);
+    expect(flattenedStyle(container.querySelector('[testid="logger-who"]')).height).toBe(40);
     expect(flattenedStyle(container.querySelector('[testid="w-exchange-slot"]')).height).toBe(213);
   });
 });

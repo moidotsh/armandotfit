@@ -229,24 +229,40 @@ export interface SegmentCell<T> {
  * cell's testID landing on its own pressable: the kit's SegmentedControl
  * takes one testID for the whole track, and these cells were tiles with
  * their own. Radio semantics.
+ *
+ * `tone="ink"` (Q30, the Floor's whose-set switch): the chosen cell the
+ * black plate with white text, the other the paper with the muted ink -
+ * no red - the cells split the track evenly, at the given height.
  */
 export function SettingsSegment<T>({
   label,
   cells,
   value,
   onChange,
+  tone = 'brand',
+  height,
+  testID,
 }: {
   label: string;
   cells: readonly SegmentCell<T>[];
   value: T;
   onChange: (next: T) => void;
+  tone?: 'brand' | 'ink';
+  height?: number;
+  testID?: string;
 }) {
   const { colors } = useAppTheme();
+  const ink = tone === 'ink';
   return (
     <View
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
-      style={[settingsStyles.segmentTrack, { borderColor: colors.border }]}
+      style={[
+        settingsStyles.segmentTrack,
+        { borderColor: colors.border },
+        height != null ? { height } : null,
+      ]}
+      testID={testID}
     >
       {cells.map((cell, index) => {
         const active = cell.value === value;
@@ -255,12 +271,19 @@ export function SettingsSegment<T>({
             key={cell.testID}
             onPress={() => onChange(cell.value)}
             accessibilityRole="radio"
-            accessibilityState={{ selected: active }}
+            accessibilityState={ink ? { checked: active } : { selected: active, checked: active }}
+            // RN-web renders nothing for accessibilityState, so the
+            // hyphenated aria prop carries the radio's state to the DOM.
+            aria-checked={active}
             accessibilityLabel={cell.accessibilityLabel}
+            hitSlop={ink ? { top: 2, bottom: 2 } : undefined}
             style={({ pressed }) => [
               settingsStyles.segmentCell,
+              ink ? settingsStyles.segmentCellEven : null,
               {
-                backgroundColor: active ? colors.brand : 'transparent',
+                backgroundColor: active
+                  ? ink ? colors.text : colors.brand
+                  : 'transparent',
                 borderLeftWidth: index > 0 ? 1 : 0,
                 borderLeftColor: colors.border,
               },
@@ -271,7 +294,7 @@ export function SettingsSegment<T>({
             <Text
               style={[
                 settingsStyles.segmentLabel,
-                { color: active ? colors.textOnBrand : colors.text },
+                { color: active ? colors.textOnBrand : ink ? colors.textMuted : colors.text },
               ]}
               numberOfLines={1}
             >
@@ -494,6 +517,11 @@ export const settingsStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+  },
+  // The ink tone's cells split the track evenly (the Floor's switch).
+  segmentCellEven: {
+    flex: 1,
+    paddingHorizontal: 0,
   },
   segmentLabel: {
     ...theme.typography.mobileLedger,

@@ -15,7 +15,7 @@ export {
 export { RegisterLine, type RegisterLineProps } from './RegisterLine';
 export { TheLogger, type TheLoggerProps } from './TheLogger';
 export { TheCardioDock, type TheCardioDockProps } from './TheCardioDock';
-export { StationLines, type StationLinesProps } from './StationLines';
+export { StationLines, formatPartnerName, type StationLinesProps } from './StationLines';
 export {
   SessionTimetable,
   fitColumns,

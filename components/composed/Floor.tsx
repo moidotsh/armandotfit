@@ -136,7 +136,7 @@ import {
   type CardioStationKey,
 } from '../../shared/exercises/cardio';
 import { RegisterLine } from './RegisterLine';
-import { StationLines } from './StationLines';
+import { StationLines, formatPartnerName } from './StationLines';
 import { StationSets } from './StationSets';
 import {
   SessionTimetable,
@@ -894,7 +894,7 @@ export function Floor() {
   const who: 'you' | 'partner' =
     attached && exercise ? (whoByStation[exercise.localId] ?? 'you') : 'you';
   const onPartnerSide = attached && who === 'partner';
-  const partnerName = partner.name ?? WHO_PARTNER_FALLBACK_TEXT;
+  const partnerName = formatPartnerName(partner.name ?? WHO_PARTNER_FALLBACK_TEXT);
   const activeLocalIdForPartner = exercise?.localId ?? '';
   const movementName = exercise?.exerciseName.trim().toLowerCase() ?? '';
 

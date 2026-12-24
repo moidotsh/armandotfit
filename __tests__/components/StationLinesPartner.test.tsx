@@ -1,13 +1,14 @@
 // __tests__/components/StationLinesPartner.test.tsx
-// TRAIN TOGETHER (P2): both lifters on the same rows - `Last time 300 x 10
-// | Tina 136 x 10`, `Today 300 x 10-12 | Tina 136 x 10-12` - and
-// `Tina not today` for a lift the partner does not have.
+// TRAIN TOGETHER (P2; Q30): both lifters in the same columns - mine the
+// first line (`300 x 10`), hers her OWN line under it in the muted ink
+// (`Tina 136 x 10`), no pipe - and `Tina not today` for a lift the
+// partner does not have. Her name prints capitalised.
 
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ThemeProvider } from '../../context';
-import { StationLines, partnerFigureLine, PARTNER_NOT_TODAY_TEXT } from '../../components/composed/StationLines';
+import { StationLines, partnerFigureLine, formatPartnerName, PARTNER_NOT_TODAY_TEXT } from '../../components/composed/StationLines';
 import { buildStationCopy, COPY_MULTIPLY, COPY_RANGE_DASH, type StationCopy } from '../../services';
 
 function Wrap({ children }: { children: ReactNode }) {
@@ -37,7 +38,7 @@ describe('StationLines - the partner on the same rows (train together, P2)', () 
     expect(container.querySelector('[testid="sl-last"] text')?.textContent).toBe('Last time');
   });
 
-  it('prints both lifters on the Last time and Today rows, the partner named', () => {
+  it('prints mine first in ink, the partner on her OWN line under it, no pipe', () => {
     const { container } = render(
       <Wrap>
         <StationLines
@@ -49,13 +50,28 @@ describe('StationLines - the partner on the same rows (train together, P2)', () 
         />
       </Wrap>,
     );
-    expect(container.querySelector('[testid="sl-last-partner"]')?.textContent).toBe(`Tina 136 ${COPY_MULTIPLY} 10`);
-    expect(container.querySelector('[testid="sl-plan-partner"]')?.textContent).toBe(`Tina 136 ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12`);
+    const lastPartner = container.querySelector('[testid="sl-last-partner"]')!;
+    const planPartner = container.querySelector('[testid="sl-plan-partner"]')!;
+    // Her figures are their own text node - not nested in mine.
+    expect(lastPartner.textContent).toBe(`Tina 136 ${COPY_MULTIPLY} 10`);
+    expect(planPartner.textContent).toBe(`Tina 136 ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12`);
     const last = container.querySelector('[testid="sl-last"]')!;
-    expect(last.textContent).toContain(`300 ${COPY_MULTIPLY} 10 | Tina 136 ${COPY_MULTIPLY} 10`);
-    expect(container.querySelector('[testid="sl-plan"]')?.textContent).toContain(
-      `300 ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}12 | Tina 136 ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12`,
-    );
+    const plan = container.querySelector('[testid="sl-plan"]')!;
+    expect(last.textContent).not.toContain('|');
+    expect(plan.textContent).not.toContain('|');
+    // Mine stays the first line, exactly the figure alone.
+    const lastTexts = Array.from(last.querySelectorAll('text')).map((t) => t.textContent);
+    const planTexts = Array.from(plan.querySelectorAll('text')).map((t) => t.textContent);
+    expect(lastTexts[1]).toBe(`300 ${COPY_MULTIPLY} 10`);
+    expect(lastTexts[2]).toBe(`Tina 136 ${COPY_MULTIPLY} 10`);
+    expect(planTexts[1]).toBe(`300 ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}12`);
+    expect(planTexts[2]).toBe(`Tina 136 ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12`);
+  });
+
+  it('prints her name capitalised', () => {
+    expect(formatPartnerName('tina')).toBe('Tina');
+    expect(formatPartnerName('Tina')).toBe('Tina');
+    expect(formatPartnerName('Partner')).toBe('Partner');
   });
 
   it('reads not today for a lift the partner does not have', () => {

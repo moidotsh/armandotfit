@@ -66,6 +66,7 @@ import {
 } from '../../utils';
 import type { WeightUnit } from '../../utils/weight';
 import { parseNumber } from './parseNumber';
+import { SettingsSegment } from './SettingsShared';
 
 /** The rest row's read-side shape — Floor owns the clock. */
 export interface RestLine {
@@ -651,61 +652,38 @@ export function TheLogger({
       ]}
       accessibilityLabel={`Logger, set ${setNumber}: weight ${weight == null ? 'not set' : `${weight} ${basisWords}`}, reps ${reps == null ? 'not set' : `${reps} reps`}`}
     >
-      {/* THE SWITCH (TRAIN TOGETHER, P2) - whose set this is: `You` and the
-          partner, one row at the top of the dock, the kit's segment style
-          (the setup sheet's own track and cells), the selected cell a red
-          field. It stays put through the rest band, so the dock can be
+      {/* THE SWITCH (TRAIN TOGETHER, P2; Q30) - whose set this is: `You`
+          and the partner, the kit's ruled segment in ink (the chosen cell
+          the black plate, no red), full dock width, above the exchange
+          slot. It stays put through the rest band, so the dock can be
           flipped mid-rest. Nothing renders without a partner attached. */}
       {who ? (
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Whose set"
-          style={[styles.whoTrack, { borderColor: colors.border }]}
+        <SettingsSegment
+          label="Whose set"
+          tone="ink"
+          height={WHO_SWITCH_HEIGHT}
           testID="logger-who"
-        >
-          {([
-            { id: 'you' as const, label: WHO_YOU_TEXT },
-            { id: 'partner' as const, label: who.partner },
-          ]).map((cell, idx) => {
-            const selected = who.selected === cell.id;
-            // TRAIN TOGETHER (P4) - the selected state for assistive tech
-            // on the cell itself: a radio is `checked`, never `selected`
-            // (accessibilityState is the native read; RN-web 0.21 renders
-            // nothing for it, so the hyphenated aria prop carries the
-            // state to the DOM as aria-checked on both cells).
-            return (
-              <Pressable
-                key={cell.id}
-                onPress={() => {
-                  if (selected) return;
-                  hapticSelection();
-                  who.onSelect(cell.id);
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                aria-checked={selected}
-                accessibilityLabel={`${cell.label}${selected ? ', selected' : ''}`}
-                style={({ pressed }) => [
-                  styles.whoCell,
-                  {
-                    backgroundColor: selected ? colors.brand : 'transparent',
-                    borderLeftWidth: idx > 0 ? 1 : 0,
-                    borderLeftColor: colors.border,
-                  },
-                  pressed ? { opacity: PRESS_DIP_PLATE } : null,
-                ]}
-                testID={cell.id === 'you' ? 'logger-who-you' : 'logger-who-partner'}
-              >
-                <Text
-                  style={[styles.whoCellText, { color: selected ? colors.textOnBrand : colors.text }]}
-                  numberOfLines={1}
-                >
-                  {cell.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+          value={who.selected}
+          onChange={(next) => {
+            if (next === who.selected) return;
+            hapticSelection();
+            who.onSelect(next);
+          }}
+          cells={[
+            {
+              value: 'you' as const,
+              label: WHO_YOU_TEXT,
+              accessibilityLabel: `${WHO_YOU_TEXT}${who.selected === 'you' ? ', selected' : ''}`,
+              testID: 'logger-who-you',
+            },
+            {
+              value: 'partner' as const,
+              label: who.partner,
+              accessibilityLabel: `${who.partner}${who.selected === 'partner' ? ', selected' : ''}`,
+              testID: 'logger-who-partner',
+            },
+          ]}
+        />
       ) : null}
 
       {/* CONSTANT-HEIGHT EXCHANGE SLOT — armed dock and rest band trade places
@@ -1171,9 +1149,9 @@ export const BASIS_HINT_FIX_LINK_HEIGHT = 44;
  * stepper's 8 + 56, the plate's 8 + 48, and the 20 bottom padding. */
 export const DOCK_CHROME_HEIGHT = 2 + 8 + 56 + 8 + 48 + 20;
 export const DOCK_CHROME_HEIGHT_COMPACT = 2 + 8 + 48 + 8 + 48 + 20;
-/** TRAIN TOGETHER (P2) - the switch's row at the top of the dock: the
- *  kit's 48px segment track, the one row the partner adds. */
-export const WHO_SWITCH_HEIGHT = 48;
+/** TRAIN TOGETHER (P2; Q30) - the switch's row at the top of the dock: the
+ *  kit's segment track at 40, the one row the partner adds. */
+export const WHO_SWITCH_HEIGHT = 40;
 
 /** The dock's whole height at a window height (what the measurement in
  * the d22 report prints): the slot plus the chrome, plus the helper
@@ -1226,30 +1204,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 0,
     paddingBottom: 20,
-  },
-  // TRAIN TOGETHER (P2) - the switch: the setup sheet's own segment
-  // track (1px hairline frame, 48 floor) and cells (the kit's 46 floor,
-  // the ledger type at 600), the selected cell a red field.
-  whoTrack: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    minHeight: WHO_SWITCH_HEIGHT,
-    borderWidth: 1,
-    borderRadius: theme.shapes.control,
-    backgroundColor: 'transparent',
-  },
-  whoCell: {
-    flex: 1,
-    minHeight: 46,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: theme.shapes.control,
-  },
-  whoCellText: {
-    ...theme.typography.mobileLedger,
-    fontWeight: '600',
   },
   exchangeSlot: {
     height: EXCHANGE_SLOT_HEIGHT,
