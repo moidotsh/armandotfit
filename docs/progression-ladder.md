@@ -28,38 +28,44 @@ the full ladder.
 `shared/exercises/progressionBands.ts` is ONE pure classifier over a catalog entry,
 `progressionBandFor(exercise)`, first rule wins (`text` below = the slug plus the name).
 `PROGRESSION_BANDS` is built from the catalog, keyed by name; nothing is hand-typed.
-Eleven lifts whose band the keyword order got wrong are overridden by hand, each with its reason,
-in `BAND_OVERRIDES` (by slug), consulted before rule 1 (Q38).
+Eleven lifts whose band the keywords get wrong are overridden by hand, each with its reason,
+in `BAND_OVERRIDES` (by slug), consulted before rule 1 (Q38, re-decided by the Q39 audit).
 
 | # | Band | Rule | Why |
 |---|---|---|---|
-| 0 | (override) | `BAND_OVERRIDES` by slug | Decided by hand: nine isolation (leg/hip extensions, cable kickback, calf raises on a leg press, straight-arm pulldowns, Pallof press) and two heavy (clean-shrug, snatch-shrug are shrugs, not explosive lifts). |
+| 0 | (override) | `BAND_OVERRIDES` by slug | Decided by hand: eight lifts whose keyword lies (leg/hip extensions, cable kickback, calf raises on a leg press, straight-arm pulldowns), bent press and Smith-machine hip raise (muscle fields that say abs), the palms-facing-in incline bench (no "press" in its name). |
 | 1 | — (cardio) | modality or exerciseType cardio | Duration-first work; no rep ladder. |
-| 2 | explosive | clean (a clean grip is a squat), snatch, jerk, jump, bound, sprint, throw, box jump | Explosive work never climbs to high reps. |
-| 3 | heavy-unilateral | primary quads, hamstrings or glutes AND one-leg, single-leg, split, bulgarian, pistol, step-up, lunge, alternating, one-arm, single-arm, isolateral | The owner's split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
-| 4 | heavy | primary quads, hamstrings or glutes AND squat, press, deadlift, lift, hinge, thrust, good morning, extension, raise | CNS-heavy; twenty-rep leg presses are never proposed. |
-| 5 | compound-unilateral | upper-body compound (press, row, pulldown, pull-up, push-up, chin, dip; fly excluded) AND unilateral | One side at a time: the set count doubles. |
-| 6 | compound | upper-body compound, bilateral | The default ladder. |
-| 7 | isolation | curl, extension, raise, fly, crunch, calf, shrug, flexion, abduction, adduction, rotation, kickback, straight-arm pulldown — and anything unmatched | Small muscles take the full ladder. |
-| 8 | trunk | primary abs or lower-back with modality floor | Small muscles take the full ladder. |
+| 2 | isolation | triceps/tricep press, tate press, scapular pull-up, shrug | Single-joint work despite the word "press"; a clean shrug is a shrug. Before the explosive rule. |
+| 3 | heavy | deadlift, dip squat, atlas stone, keg/sandbag load, tire flip, yoke, sled push/drag, rack pull, pull through, good morning, a weighted back extension — never a unilateral pull | Slow hinge pulls whatever the muscle field says (many say lower-back); before explosive (clean deadlift, jerk dip squat) and trunk. |
+| 4 | explosive | clean (a clean grip is a squat), snatch, jerk, jump, bound, sprint, throw, slam, plyo, high pull | Explosive work never climbs to high reps. |
+| 5 | heavy-unilateral | primary quads, hamstrings or glutes AND one-leg, single-leg, split, bulgarian, pistol, step-up, lunge, alternating, one-arm, single-arm, isolateral, shotgun, a single-bell kettlebell press | The owner's split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
+| 6 | heavy | primary quads, hamstrings or glutes AND squat, press, deadlift, lift, hinge, thrust, good morning, extension, raise, stiff-leg, drag | CNS-heavy; twenty-rep leg presses are never proposed. |
+| 7 | trunk | primary abs, lower-abs, obliques or lower back — any modality | Cable crunches and Pallof presses are trunk; checked before the press rule. |
+| 8 | compound-unilateral | upper-body compound (press, row(s), pulldown, pull-up(s), push-up(s), chin, dip, muscle up, rope climb, thruster, jammer, log lift, circus bell, bench pull; fly excluded) AND unilateral | One side at a time: the set count doubles. |
+| 9 | compound | upper-body compound, bilateral | The default ladder. |
+| 10 | trunk | crunch, sit-up, leg raise, knee raise, plank, rollout, twist, wood chop, side bend, russian, flutter, pallof, windmill, figure 8, spell caster, landmine 180, judo flip — not a fly | By name, for a muscle field that is wrong (flutter kicks say glutes). |
+| 11 | isolation | anything unmatched | Small muscles take the full ladder. |
 
-Trunk is checked before the isolation keywords: a floor leg raise is trunk, not a "raise" (the
-two share one origin and cap, so only the label moves).
-
-**Where a core lift authors `defaultReps`, that pair is its ORIGIN**; the cap still comes from
-the band. The imported file's `defaultReps` is the importer's uniform 8–12 filler and is never
-an origin.
+**Where a core lift authors `defaultReps`, that pair is its ORIGIN**, snapped to the rung whose
+low bound it carries (8–12 → 8–10, 10–15 → 10–12, 6–10 → 6–8; an off-ladder pair takes the
+nearest low bound, so 5–8 is 4–6 — the engine's `rungOf`). **The cap respects the origin**
+(Q39): `min(band cap, origin + 2 rungs)`, never below the origin — a bench press authored 6–8
+caps at 10–12, a bodyweight squat authored 15–20 keeps 15–20 — except the small-muscle bands
+(isolation, trunk), which keep the full ladder from whatever origin (a curl authored 8–10 caps
+at 15–20; the barbell shrug and the Nordic curl are the two hard exceptions). A
+compound-unilateral origin never drops below the band's 10–12. The imported file's
+`defaultReps` is the importer's uniform 8–12 filler and is never an origin.
 
 <!-- bands:start -->
 | Band | Origin | Cap | Lifts | Why |
 |---|---|---|---|---|
 | explosive | 6–8 | 8–10 | 52 | Explosive work never climbs to high reps. |
 | heavy-unilateral | 8–10 | 10–12 | 24 | The split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
-| heavy | 6–8 | 10–12 | 72 | CNS-heavy lower-body compounds; twenty-rep leg presses are never proposed. |
-| compound-unilateral | 10–12 | 12–15 | 26 | Upper-body compound, one side at a time: the set count doubles. |
-| compound | 8–10 | 12–15 | 144 | Upper-body compound, both sides: the default ladder. |
-| isolation | 12–15 | 15–20 | 320 | Small muscles take the full ladder. |
-| trunk | 12–15 | 15–20 | 55 | Floor abs and lower-back work; small muscles take the full ladder. |
+| heavy | 6–8 | 10–12 | 96 | CNS-heavy lower-body compounds; twenty-rep leg presses are never proposed. |
+| compound-unilateral | 10–12 | 12–15 | 33 | Upper-body compound, one side at a time: the set count doubles. |
+| compound | 8–10 | 12–15 | 147 | Upper-body compound, both sides: the default ladder. |
+| isolation | 12–15 | 15–20 | 257 | Small muscles take the full ladder. |
+| trunk | 12–15 | 15–20 | 84 | Floor abs and lower-back work; small muscles take the full ladder. |
 | _cardio_ | — | — | 4 | Duration-first work; no rep ladder. |
 <!-- bands:end -->
 

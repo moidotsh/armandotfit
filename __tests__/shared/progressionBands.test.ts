@@ -23,8 +23,9 @@ describe('Q37 - progression bands for every lift', () => {
     for (const e of strength) {
       const band = progressionBandFor(e);
       expect(band, e.name).not.toBeNull();
-      // The map = the classifier, with a core lift's authored defaultReps as the origin.
-      expect(PROGRESSION_BANDS.get(e.name), e.name).toMatchObject({ band: band?.band, cap: band?.cap });
+      // The map = the classifier's band; a core lift's authored defaultReps is its
+      // origin and the cap follows it (Q39), pinned below and in the audit test.
+      expect(PROGRESSION_BANDS.get(e.name), e.name).toMatchObject({ band: band?.band });
     }
     for (const e of SYSTEM_EXERCISES.filter(isCardio)) expect(progressionBandFor(e), e.name).toBeNull();
     expect(PROGRESSION_BANDS.size).toBe(693);
@@ -35,7 +36,7 @@ describe('Q37 - progression bands for every lift', () => {
       ['Power Clean', 'explosive', [6, 8], [8, 10]],
       ['Bulgarian Split Squat', 'heavy-unilateral', [8, 10], [10, 12]],
       ['Leg Press', 'heavy', [8, 10], [10, 12]],
-      ['One-Arm Dumbbell Row', 'compound-unilateral', [8, 12], [12, 15]],
+      ['One-Arm Dumbbell Row', 'compound-unilateral', [10, 12], [12, 15]],
       ['Lat Pulldown', 'compound', [8, 10], [12, 15]],
       ['Cable Curl', 'isolation', [10, 12], [15, 20]],
       ['Floor Leg Raise', 'trunk', [15, 20], [15, 20]],
@@ -53,7 +54,7 @@ describe('Q37 - progression bands for every lift', () => {
     expect(PROGRESSION_BANDS.get('Power Clean')?.origin).toEqual([6, 8]);
   });
 
-  it('Q38 - every hand override resolves to its band, with the table origin and cap', () => {
+  it('Q38/Q39 - every hand override resolves to its band, with the table origin and cap', () => {
     expect(Object.keys(BAND_OVERRIDES)).toHaveLength(11);
     for (const [slug, [band]] of Object.entries(BAND_OVERRIDES)) {
       const entry = SYSTEM_EXERCISES.find((e) => e.slug === slug);
@@ -66,11 +67,11 @@ describe('Q37 - progression bands for every lift', () => {
     expect({ ...PROGRESSION_BAND_COUNTS }).toEqual({
       explosive: 52,
       'heavy-unilateral': 24,
-      heavy: 72,
-      'compound-unilateral': 26,
-      compound: 144,
-      isolation: 320,
-      trunk: 55,
+      heavy: 96,
+      'compound-unilateral': 33,
+      compound: 147,
+      isolation: 257,
+      trunk: 84,
     });
     const total = Object.values(PROGRESSION_BAND_COUNTS).reduce((a, b) => a + b, 0);
     expect(total + SYSTEM_EXERCISES.filter(isCardio).length).toBe(697);
