@@ -297,7 +297,7 @@ export const ZONES: ReadonlyArray<{
 // The core catalog (hand-authored, the split's 26 identities + curated
 // extras) — composed with THE IMPORTED CATALOG below into the one
 // display source. Ours wins: the importer skips core names.
-const CORE_EXERCISES: SystemExerciseData[] = [
+export const CORE_EXERCISES: SystemExerciseData[] = [
   // ── Chest ──────────────────────────────────────────────────────────
   {
     slug: 'incline-barbell-press',

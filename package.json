@@ -17,6 +17,8 @@
     "prepare": "husky",
     "verify:web-build": "bun run scripts/verify-web-build.ts",
     "check:shell-drift": "bun run scripts/check-shell-drift.ts",
+    "bands:gen": "bun run scripts/gen-progression-bands.ts --write",
+    "bands:check": "bun run scripts/gen-progression-bands.ts --check",
     "plates:upload": "bun run scripts/upload-plates.ts",
     "plates:deploy-static": "bun run scripts/deploy-plates-static.ts"
   },

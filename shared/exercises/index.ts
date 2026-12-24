@@ -10,3 +10,4 @@ export * from './splitRules';
 export * from './movementRole';
 export * from './plateUrl';
 export * from './cardio';
+export * from './progressionBands';

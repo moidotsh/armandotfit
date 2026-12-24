@@ -11,6 +11,7 @@ import {
   boardRowLabel,
   buildStationCopy,
   derivePlan,
+  type DerivePlanArgs,
   derivePlanWithCurrentBlock,
   applyDeloadToPlan,
   deriveSetupList,
@@ -150,7 +151,9 @@ describe('setupPlan - derivePlan worked rules (table-driven)', () => {
       exerciseName?: string;
     },
   ): PlanExerciseRow => ({
-    exerciseName: opts?.exerciseName ?? 'Dumbbell Curl',
+    // An UNLISTED lift: no band (Q37), so the table documents the engine's
+    // count-based default — the lot of a lift with no slot cap and no band.
+    exerciseName: opts?.exerciseName ?? 'Unlisted Curl',
     setupLabel: opts?.setupLabel,
     loadBasis: opts?.loadBasis,
     tags: opts?.tags,
@@ -516,7 +519,7 @@ describe('setupPlan - derivePlan worked rules (table-driven)', () => {
       sessions: [
         makeSession('2026-12-01T10:00:00Z', [
           {
-            exerciseName: 'Dumbbell Curl',
+            exerciseName: 'Unlisted Curl',
             rating: 'heavy',
             sets: [{ weight: null, reps: 6 }],
           },
@@ -548,7 +551,7 @@ describe('setupPlan - derivePlan worked rules (table-driven)', () => {
           (e) =>
             setupKey(e.exerciseName, rowSetupLabel(e)) ===
             setupKey(e.exerciseName, c.setupLabel),
-        )?.exerciseName ?? 'Dumbbell Curl';
+        )?.exerciseName ?? 'Unlisted Curl';
 
       const result = derivePlan({
         sessions: c.sessions,
@@ -874,6 +877,7 @@ describe('setupPlan - kg and lb round trips', () => {
       setupLabel: 'dual pulley',
       loadBasis: 'total',
       originRange: [6, 8],
+      repsCap: [10, 12], // the engine's two-rung default; the band (Q37) would widen it
       stepKg: fiveLbKg,
     });
 
@@ -2841,5 +2845,59 @@ describe('Q36 - the per-lift rep-range cap (repsCap): the climb stops at the cap
     // Only the six: every other slot in the programme rides the default.
     const capped = FEMALE_ONE_A_DAY_SPLITS.flatMap((d) => d.session).filter((s) => s.repsCap);
     expect(capped).toHaveLength(6);
+  });
+});
+
+describe('Q37 - progression bands: with no slot Rx or repsCap the plan falls back to the lift\'s band', () => {
+  const row = (exerciseName: string, rating: string, reps: number): PlanExerciseRow => ({
+    exerciseName,
+    setupLabel: null,
+    loadBasis: 'total',
+    tags: [],
+    rating,
+    sets: [{ weight: 60, reps }],
+  });
+  const derive = (exerciseName: string, rows: PlanExerciseRow[], extra: Partial<DerivePlanArgs> = {}) =>
+    derivePlan({
+      sessions: rows.map((r, i) => makeSession(`2026-12-0${i + 1}T10:00:00Z`, [r])),
+      exerciseName,
+      setupLabel: null,
+      loadBasis: 'total',
+      stepKg: 2.5,
+      ...extra,
+    });
+
+  it('no Rx: the origin is the band origin (Power Clean, explosive 6–8), not the old 8–10', () => {
+    expect(derive('Power Clean', []).today.range).toEqual([6, 8]);
+    expect(derive('Bulgarian Split Squat', []).today.range).toEqual([8, 10]);
+  });
+
+  it('no repsCap: the climb stops at the band cap, then weight up', () => {
+    expect(derive('Power Clean', [row('Power Clean', 'light', 6)]).today).toMatchObject({
+      range: [8, 10],
+      reason: 'reps_climbed',
+    });
+    expect(derive('Power Clean', [row('Power Clean', 'light', 6), row('Power Clean', 'light', 8)]).today).toMatchObject({
+      range: [6, 8],
+      reason: 'weight_up',
+      weightKg: 62.5,
+    });
+    // Compound caps at 12–15 where the old default climbed to 15–20 only after a third rung.
+    expect(derive('Lat Pulldown', [row('Lat Pulldown', 'light', 8), row('Lat Pulldown', 'light', 10)]).today.range).toEqual([12, 15]);
+    expect(
+      derive('Lat Pulldown', [row('Lat Pulldown', 'light', 8), row('Lat Pulldown', 'light', 10), row('Lat Pulldown', 'light', 12)]).today,
+    ).toMatchObject({ range: [8, 10], reason: 'weight_up' });
+  });
+
+  it('a lift with no band and no Rx keeps 8–10 and the two-rung default', () => {
+    expect(derive('My Custom Lift', []).today.range).toEqual([8, 10]);
+    expect(derive('My Custom Lift', [row('My Custom Lift', 'light', 8), row('My Custom Lift', 'light', 10)]).today.range).toEqual([12, 15]);
+  });
+
+  it('the slot wins: its Rx is the origin and its repsCap the cap, over the band', () => {
+    expect(derive('Power Clean', [], { originRange: [8, 10] }).today.range).toEqual([8, 10]);
+    expect(
+      derive('Power Clean', [row('Power Clean', 'light', 8)], { originRange: [8, 10], repsCap: [12, 15] }).today,
+    ).toMatchObject({ range: [10, 12], reason: 'reps_climbed' });
   });
 });

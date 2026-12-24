@@ -169,6 +169,7 @@ export {
   buildStationCopy,
   prescribeSlot,
   boardRowLabel,
+  resolvePlanBand,
   type PlanSet,
   type PlanExerciseRow,
   type PlanSession,

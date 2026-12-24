@@ -106,6 +106,7 @@ function stationFigures(
     setupLabel: station.setupLabel,
     loadBasis: station.loadBasis,
     originRange,
+    repsCap: [10, 12] as const, // the engine's two-rung default; Dumbbell Curl's band (Q37) would widen it
     stepKg,
     deload: false,
   };

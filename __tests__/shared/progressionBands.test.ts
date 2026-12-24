@@ -1,0 +1,68 @@
+// __tests__/shared/progressionBands.test.ts
+// Q37 - PROGRESSION BANDS: every catalog lift has an origin and a cap from
+// one classifier. The counts are PINNED: a catalog regeneration or a rule
+// tweak that shifts them fails here (and `bun run bands:check` on the doc).
+
+import { describe, expect, it } from 'vitest';
+import {
+  BAND_TABLE,
+  PROGRESSION_BANDS,
+  PROGRESSION_BAND_COUNTS,
+  SYSTEM_EXERCISES,
+  progressionBandFor,
+} from '../../shared/exercises';
+
+const isCardio = (e: (typeof SYSTEM_EXERCISES)[number]) =>
+  e.modality === 'cardio' || e.exerciseType === 'cardio';
+
+describe('Q37 - progression bands for every lift', () => {
+  it('every non-cardio catalog lift gets a band; cardio gets none', () => {
+    const strength = SYSTEM_EXERCISES.filter((e) => !isCardio(e));
+    expect(strength).toHaveLength(693);
+    for (const e of strength) {
+      const band = progressionBandFor(e);
+      expect(band, e.name).not.toBeNull();
+      // The map = the classifier, with a core lift's authored defaultReps as the origin.
+      expect(PROGRESSION_BANDS.get(e.name), e.name).toMatchObject({ band: band?.band, cap: band?.cap });
+    }
+    for (const e of SYSTEM_EXERCISES.filter(isCardio)) expect(progressionBandFor(e), e.name).toBeNull();
+    expect(PROGRESSION_BANDS.size).toBe(693);
+  });
+
+  it('one pinned example per band, with the table origin and cap', () => {
+    const pins: Array<[string, keyof typeof BAND_TABLE, readonly [number, number], readonly [number, number]]> = [
+      ['Power Clean', 'explosive', [6, 8], [8, 10]],
+      ['Bulgarian Split Squat', 'heavy-unilateral', [8, 10], [10, 12]],
+      ['Leg Press', 'heavy', [8, 10], [10, 12]],
+      ['One-Arm Dumbbell Row', 'compound-unilateral', [8, 12], [12, 15]],
+      ['Lat Pulldown', 'compound', [8, 10], [12, 15]],
+      ['Cable Curl', 'isolation', [10, 12], [15, 20]],
+      ['Floor Leg Raise', 'trunk', [15, 20], [15, 20]],
+    ];
+    for (const [name, band, origin, cap] of pins) {
+      const entry = SYSTEM_EXERCISES.find((e) => e.name === name);
+      expect(entry, name).toBeDefined();
+      expect(progressionBandFor(entry!), name).toMatchObject({ band, origin: BAND_TABLE[band].origin, cap });
+      expect(PROGRESSION_BANDS.get(name), name).toEqual({ band, origin, cap });
+    }
+  });
+
+  it('a core lift authors its origin through defaultReps; the imported 8–12 filler is never one', () => {
+    expect(PROGRESSION_BANDS.get('Cable Curl')?.origin).toEqual([10, 12]);
+    expect(PROGRESSION_BANDS.get('Power Clean')?.origin).toEqual([6, 8]);
+  });
+
+  it('the per-band counts over the 697', () => {
+    expect({ ...PROGRESSION_BAND_COUNTS }).toEqual({
+      explosive: 54,
+      'heavy-unilateral': 26,
+      heavy: 72,
+      'compound-unilateral': 26,
+      compound: 149,
+      isolation: 311,
+      trunk: 55,
+    });
+    const total = Object.values(PROGRESSION_BAND_COUNTS).reduce((a, b) => a + b, 0);
+    expect(total + SYSTEM_EXERCISES.filter(isCardio).length).toBe(697);
+  });
+});

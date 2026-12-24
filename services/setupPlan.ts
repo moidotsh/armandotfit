@@ -28,7 +28,7 @@ import {
   type SideExercise,
   type SideWord,
 } from './loadBasis';
-import { SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises';
+import { PROGRESSION_BANDS, SYSTEM_EXERCISES, SYSTEM_EXERCISES_BY_SLUG } from '../shared/exercises';
 import type { ProgramSlotOverride, WeightUnit } from '../shared/types';
 import {
   fromDisplayWeight,
@@ -151,12 +151,33 @@ export interface DerivePlanArgs {
   exerciseName: string;
   setupLabel: string | null;
   loadBasis: LoadBasis;
-  originRange: readonly [number, number];
+  /** The slot's Rx (the origin). Absent: the lift's band origin (Q37,
+   *  `shared/exercises/progressionBands.ts`), else 8–10. */
+  originRange?: readonly [number, number];
   stepKg: number;
   /** The slot's authored rep-range cap (`SplitSlot.repsCap`); absent, the
-   *  origin plus two rungs. See `capRungFor`. */
+   *  lift's band cap, else the origin plus two rungs. See `capRungFor`. */
   repsCap?: readonly [number, number];
   deload?: boolean;
+}
+
+/** The origin every plan falls back to: a lift with no band and no Rx. */
+export const DEFAULT_ORIGIN: Rung = [8, 10];
+
+/** Q37 - the two numbers every plan read shares: the slot's Rx and `repsCap`
+ *  win; else the lift's band (by NAME); else 8–10 with the engine's default
+ *  cap. `derivePlan` resolves them itself; the Floor resolves once so its
+ *  deload and copy read the same pair. */
+export function resolvePlanBand(args: {
+  exerciseName?: string;
+  originRange?: Rung;
+  repsCap?: Rung;
+}): { originRange: Rung; repsCap?: Rung } {
+  const band = args.exerciseName ? PROGRESSION_BANDS.get(args.exerciseName) : undefined;
+  return {
+    originRange: args.originRange ?? band?.origin ?? DEFAULT_ORIGIN,
+    repsCap: args.repsCap ?? band?.cap,
+  };
 }
 
 export interface SetupRecord {
@@ -575,11 +596,10 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
     exerciseName,
     setupLabel,
     loadBasis,
-    originRange,
     stepKg,
-    repsCap,
     deload = false,
   } = args;
+  const { originRange, repsCap } = resolvePlanBand(args);
 
   const targetKey = setupKey(exerciseName, setupLabel);
   const ordered = sortSessionsAsc(sessions);

@@ -84,6 +84,7 @@ import {
   programWindows,
   derivePlan,
   derivePlanWithCurrentBlock,
+  resolvePlanBand,
   applyDeloadToPlan,
   deriveSetupList,
   deriveSetupRecords,
@@ -749,17 +750,27 @@ export function Floor() {
     return Number.isFinite(high) && high > 0 ? high : null;
   }, [targetRx]);
 
-  // The lift's rep-range cap (Q36): the programme slot's `repsCap` for this
-  // movement, found by exercise across the day's windows; absent, the
-  // engine's default (origin + two rungs).
-  const repsCap = useMemo(() => {
-    if (!exercise || draftSession?.day == null) return undefined;
-    return programWindows(draftSession.program)
-      .flatMap((w) =>
-        resolveLiveSlots(draftSession.program, draftSession.day!, w, programOverrides, programEdition),
-      )
-      .find((slot) => slot.exercise === exercise.exerciseSlug)?.repsCap;
-  }, [exercise?.exerciseSlug, draftSession?.program, draftSession?.day, programOverrides, programEdition]);
+  // The band (Q36 + Q37): the origin is the slot's Rx, else the lift's band
+  // origin, else 8–10; the cap is the slot's `repsCap` (found by exercise
+  // across the day's windows), else the band's cap. Resolved once, so every
+  // plan read on the Floor — hers, the Next time lines, the copy — shares
+  // the same two numbers (`resolvePlanBand`, services/setupPlan.ts).
+  const { originRange, repsCap } = useMemo(() => {
+    const slotCap =
+      !exercise || draftSession?.day == null
+        ? undefined
+        : programWindows(draftSession.program)
+            .flatMap((w) =>
+              resolveLiveSlots(draftSession.program, draftSession.day!, w, programOverrides, programEdition),
+            )
+            .find((slot) => slot.exercise === exercise.exerciseSlug)?.repsCap;
+    return resolvePlanBand({
+      exerciseName: exercise?.exerciseName,
+      originRange:
+        targetRepsLow != null && targetRepsHigh != null ? [targetRepsLow, targetRepsHigh] : undefined,
+      repsCap: slotCap,
+    });
+  }, [exercise?.exerciseSlug, exercise?.exerciseName, draftSession?.program, draftSession?.day, programOverrides, programEdition, targetRepsLow, targetRepsHigh]);
 
   // ── THE SETUP PLAN (per-setup replay over the full 200-session cache) ──
   // Weight, rep range, last-session line, and arming all derive from one
@@ -807,10 +818,6 @@ export function Floor() {
     kg == null ? null : roundDisplayWeight(toDisplayWeight(kg, stationUnit));
 
   const stepKg = fromDisplayWeight(weightStep(stationUnit), stationUnit);
-  const originRange: readonly [number, number] = [
-    targetRepsLow ?? 8,
-    targetRepsHigh ?? 10,
-  ];
   const rawPlan = useMemo(() => {
     if (!exercise) return null;
     return derivePlan({
@@ -1172,6 +1179,7 @@ export function Floor() {
       setupLabel: exercise.setupLabel,
       loadBasis: exercise.loadBasis,
       originRange,
+      repsCap,
       stepKg,
       deload,
     });
@@ -1184,6 +1192,7 @@ export function Floor() {
     exercise,
     originRange[0],
     originRange[1],
+    repsCap,
     stepKg,
     deload,
     stationUnit,
@@ -1211,13 +1220,14 @@ export function Floor() {
       setupLabel: partnerStation.setupLabel,
       loadBasis: partnerStation.loadBasis,
       originRange,
+      repsCap,
       stepKg: partnerStepKg,
       deload: false,
     });
     if (projectedRaw.today.reason === 'first_time') return null;
     return buildPartnerCopy(projectedRaw);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partnerAttached, partnerStation, partner.history, partnerLoggedSets, partnerRatingPending, partnerStepKg]);
+  }, [partnerAttached, partnerStation, partner.history, partnerLoggedSets, partnerRatingPending, originRange, repsCap, partnerStepKg]);
 
   // The armed set for the current station: whatever the user manually set
   // (kept until setup or basis changes), else carry-forward from this

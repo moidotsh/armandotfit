@@ -16,6 +16,64 @@ authors the **origin** (`SplitSlot.reps`, usually `8–10`) and, per lift, the *
 > difficult at 8-10 and (eventually) doing 15-20 of it before it becomes too easy sounds like a bit
 > too much"
 
+> "our exercise database has 697 lifts. how do we prescribe them all with their progression ladders?"
+> "I think we should do all 697 lifts honestly."
+
+A weight that was hard at 8–10 on a CNS-heavy lift should not have to be easy at 15–20 before
+it goes up; a unilateral lift doubles the set count, so its band is shorter; small muscles take
+the full ladder.
+
+## The bands — every lift has an origin and a cap (Q37)
+
+`shared/exercises/progressionBands.ts` is ONE pure classifier over a catalog entry,
+`progressionBandFor(exercise)`, first rule wins (`text` below = the slug plus the name).
+`PROGRESSION_BANDS` is built from the catalog, keyed by name; nothing is hand-typed.
+
+| # | Band | Rule | Why |
+|---|---|---|---|
+| 1 | — (cardio) | modality or exerciseType cardio | Duration-first work; no rep ladder. |
+| 2 | explosive | clean (a clean grip is a squat), snatch, jerk, jump, bound, sprint, throw, box jump | Explosive work never climbs to high reps. |
+| 3 | heavy-unilateral | primary quads, hamstrings or glutes AND one-leg, single-leg, split, bulgarian, pistol, step-up, lunge, alternating, one-arm, single-arm, isolateral | The owner's split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
+| 4 | heavy | primary quads, hamstrings or glutes AND squat, press, deadlift, lift, hinge, thrust, good morning, extension, raise | CNS-heavy; twenty-rep leg presses are never proposed. |
+| 5 | compound-unilateral | upper-body compound (press, row, pulldown, pull-up, push-up, chin, dip; fly excluded) AND unilateral | One side at a time: the set count doubles. |
+| 6 | compound | upper-body compound, bilateral | The default ladder. |
+| 7 | isolation | curl, extension, raise, fly, crunch, calf, shrug, flexion, abduction, adduction, rotation, kickback, straight-arm pulldown — and anything unmatched | Small muscles take the full ladder. |
+| 8 | trunk | primary abs or lower-back with modality floor | Small muscles take the full ladder. |
+
+Trunk is checked before the isolation keywords: a floor leg raise is trunk, not a "raise" (the
+two share one origin and cap, so only the label moves).
+
+**Where a core lift authors `defaultReps`, that pair is its ORIGIN**; the cap still comes from
+the band. The imported file's `defaultReps` is the importer's uniform 8–12 filler and is never
+an origin.
+
+<!-- bands:start -->
+| Band | Origin | Cap | Lifts | Why |
+|---|---|---|---|---|
+| explosive | 6–8 | 8–10 | 54 | Explosive work never climbs to high reps. |
+| heavy-unilateral | 8–10 | 10–12 | 26 | The split-squat rule: a unilateral lift doubles the set count, so its band is shorter. |
+| heavy | 6–8 | 10–12 | 72 | CNS-heavy lower-body compounds; twenty-rep leg presses are never proposed. |
+| compound-unilateral | 10–12 | 12–15 | 26 | Upper-body compound, one side at a time: the set count doubles. |
+| compound | 8–10 | 12–15 | 149 | Upper-body compound, both sides: the default ladder. |
+| isolation | 12–15 | 15–20 | 311 | Small muscles take the full ladder. |
+| trunk | 12–15 | 15–20 | 55 | Floor abs and lower-back work; small muscles take the full ladder. |
+| _cardio_ | — | — | 4 | Duration-first work; no rep ladder. |
+<!-- bands:end -->
+
+### How the plan reads it
+
+`resolvePlanBand` (`services/setupPlan.ts`): the origin is the slot's Rx, else the band's
+origin, else 8–10 (only a lift with no band and no Rx); the cap is the slot's `repsCap`, else
+the band's cap. `derivePlan` resolves the pair itself; the Floor resolves it once so her plan,
+the Next time lines, `Range was`, the stall read and the nudge all follow the same two numbers.
+
+### Override one lift
+
+- The slot's `repsCap` (and its Rx) wins over the band — the six capped lifts below.
+- A core lift's `defaultReps` (`shared/exercises/data.ts`) is its origin.
+- A misbanded imported lift is a classifier fix, not data: change the rule, run
+  `bun run bands:gen`, and commit the table above (`bun run bands:check` fails on drift).
+
 ## The three verdicts (`derivePlan`, `services/setupPlan.ts`)
 
 | Verdict | Inside the band | At the cap |
