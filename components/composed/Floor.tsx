@@ -749,6 +749,18 @@ export function Floor() {
     return Number.isFinite(high) && high > 0 ? high : null;
   }, [targetRx]);
 
+  // The lift's rep-range cap (Q36): the programme slot's `repsCap` for this
+  // movement, found by exercise across the day's windows; absent, the
+  // engine's default (origin + two rungs).
+  const repsCap = useMemo(() => {
+    if (!exercise || draftSession?.day == null) return undefined;
+    return programWindows(draftSession.program)
+      .flatMap((w) =>
+        resolveLiveSlots(draftSession.program, draftSession.day!, w, programOverrides, programEdition),
+      )
+      .find((slot) => slot.exercise === exercise.exerciseSlug)?.repsCap;
+  }, [exercise?.exerciseSlug, draftSession?.program, draftSession?.day, programOverrides, programEdition]);
+
   // ── THE SETUP PLAN (per-setup replay over the full 200-session cache) ──
   // Weight, rep range, last-session line, and arming all derive from one
   // source of truth (`derivePlan` + `buildStationCopy`).
@@ -808,10 +820,12 @@ export function Floor() {
       loadBasis: exercise.loadBasis,
       originRange,
       stepKg,
+      repsCap,
       deload,
     });
   }, [
     history,
+    repsCap,
     exercise?.exerciseName,
     exercise?.setupLabel,
     exercise?.loadBasis,
@@ -977,6 +991,7 @@ export function Floor() {
       loadBasis: partnerStation.loadBasis,
       originRange,
       stepKg: partnerStepKg,
+      repsCap,
       deload: false,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

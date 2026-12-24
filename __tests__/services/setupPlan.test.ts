@@ -38,6 +38,7 @@ import {
   roundDisplayWeight,
   toDisplayWeight,
 } from '../../utils';
+import { FEMALE_ONE_A_DAY_SPLITS } from '../../shared/exercises';
 
 function formatTable(
   title: string,
@@ -2760,5 +2761,85 @@ describe('Q33 - the range-was note (derivePlan.rangeWas -> buildStationCopy.rang
         stepKg: 2.5,
       }).rangeWas,
     ).toBeNull();
+  });
+});
+
+describe('Q36 - the per-lift rep-range cap (repsCap): the climb stops at the cap, then weight up', () => {
+  const ORIGIN: readonly [number, number] = [8, 10];
+  const row = (rating: string | null, reps: number): PlanExerciseRow => ({
+    exerciseName: 'Lat Pulldown',
+    setupLabel: null,
+    loadBasis: 'total',
+    tags: [],
+    rating,
+    sets: [{ weight: 60, reps }],
+  });
+  const derive = (rows: PlanExerciseRow[], repsCap?: readonly [number, number]) =>
+    derivePlan({
+      sessions: rows.map((r, i) => makeSession(`2026-12-0${i + 1}T10:00:00Z`, [r])),
+      exerciseName: 'Lat Pulldown',
+      setupLabel: null,
+      loadBasis: 'total',
+      originRange: ORIGIN,
+      stepKg: 2.5,
+      repsCap,
+    });
+
+  it('an authored cap is a rung, not a count: a manual weight jump inside the band buys no rung past it', () => {
+    const plan = derive([
+      { ...row('light', 8), sets: [{ weight: 30, reps: 8 }] },
+      { ...row('light', 10), sets: [{ weight: 35, reps: 10 }] },
+    ], [10, 12]);
+    expect(plan.today).toMatchObject({ range: ORIGIN, reason: 'weight_up', weightKg: 37.5 });
+  });
+
+  it('no cap authored: the default is the origin plus two rungs (12-15), the third light bumps weight', () => {
+    const lights = [row('light', 8), row('light', 10), row('light', 12)];
+    expect(derive(lights.slice(0, 2)).today).toMatchObject({ range: [12, 15], reason: 'reps_climbed' });
+    expect(derive(lights).today).toMatchObject({ range: ORIGIN, reason: 'weight_up', weightKg: 62.5 });
+  });
+
+  it('a cap above the default (15-20) climbs a third rung before the bump', () => {
+    const lights = [row('light', 8), row('light', 10), row('light', 12), row('light', 15)];
+    expect(derive(lights.slice(0, 3), [15, 20]).today).toMatchObject({ range: [15, 20], reason: 'reps_climbed' });
+    expect(derive(lights, [15, 20]).today).toMatchObject({ range: ORIGIN, reason: 'weight_up' });
+  });
+
+  it('a cap below the default (10-12, the Bulgarian) bumps weight at the second light', () => {
+    expect(derive([row('light', 8)], [10, 12]).today).toMatchObject({ range: [10, 12], reason: 'reps_climbed' });
+    expect(derive([row('light', 8), row('light', 10)], [10, 12]).today).toMatchObject({
+      range: ORIGIN,
+      reason: 'weight_up',
+      weightKg: 62.5,
+    });
+  });
+
+  it('the stall read: at an authored cap the nudge is at the ceiling', () => {
+    const plan = derive([row('light', 8), row('right', 12), row('right', 12)], [10, 12]);
+    expect(plan.today.range).toEqual([10, 12]);
+    expect(plan.stall).toEqual({ count: 2, atCeiling: true });
+    // The same history with no cap still has room to climb.
+    expect(derive([row('light', 8), row('right', 12), row('right', 12)]).stall).toEqual({
+      count: 2,
+      atCeiling: false,
+    });
+  });
+
+  it('data: the six authored caps of the lower-focus one-a-day programme, with their reasons beside them', () => {
+    const capOf = (slug: string) =>
+      FEMALE_ONE_A_DAY_SPLITS.flatMap((d) => d.session)
+        .filter((s) => s.exercise === slug)
+        .map((s) => s.repsCap)[0];
+    expect([
+      capOf('leg-press'),
+      capOf('bulgarian-split-squat'),
+      capOf('machine-leg-curl'),
+      capOf('lat-pulldown'),
+      capOf('dumbbell-curl'),
+      capOf('cable-row'),
+    ]).toEqual([[12, 15], [10, 12], [15, 20], [15, 20], [15, 20], [12, 15]]);
+    // Only the six: every other slot in the programme rides the default.
+    const capped = FEMALE_ONE_A_DAY_SPLITS.flatMap((d) => d.session).filter((s) => s.repsCap);
+    expect(capped).toHaveLength(6);
   });
 });

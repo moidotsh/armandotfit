@@ -8,6 +8,7 @@ import {
   REP_LADDER,
   rangeLabel,
   rungOf,
+  capRungFor,
   type EffortRating,
   type Rung,
 } from './progressionEngine';
@@ -152,6 +153,9 @@ export interface DerivePlanArgs {
   loadBasis: LoadBasis;
   originRange: readonly [number, number];
   stepKg: number;
+  /** The slot's authored rep-range cap (`SplitSlot.repsCap`); absent, the
+   *  origin plus two rungs. See `capRungFor`. */
+  repsCap?: readonly [number, number];
   deload?: boolean;
 }
 
@@ -573,6 +577,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
     loadBasis,
     originRange,
     stepKg,
+    repsCap,
     deload = false,
   } = args;
 
@@ -605,6 +610,11 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
 
   const origin = rungOf(originRange);
   const originRung = REP_LADDER[origin];
+  // An authored cap is a RUNG the climb never passes (a manual weight jump
+  // resets the count, not the band). A slot that names none keeps the
+  // count-based default: two climbs per weight, up to the top of the ladder.
+  const capRung = repsCap ? capRungFor(origin, repsCap) : REP_LADDER.length - 1;
+  const maxClimbs = repsCap ? capRung - origin : MAX_CLIMBS_PER_WEIGHT;
 
   if (instances.length === 0) {
     return {
@@ -653,7 +663,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
     lastRangeHere = rangeHere;
 
     if (instance.rating === 'light') {
-      if (climbs < MAX_CLIMBS_PER_WEIGHT && rung < REP_LADDER.length - 1) {
+      if (climbs < maxClimbs && rung < capRung) {
         rung += 1;
         climbs += 1;
         reason = 'reps_climbed';
@@ -717,8 +727,7 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
       stallCount > 0
         ? {
             count: stallCount,
-            atCeiling:
-              climbs >= MAX_CLIMBS_PER_WEIGHT || rung >= REP_LADDER.length - 1,
+            atCeiling: climbs >= maxClimbs || rung >= capRung,
           }
         : null,
     // Q33: what the last station printed vs what today's origin gives it.

@@ -102,6 +102,8 @@ export interface ResolvedSlot {
   setupLabel?: string;
   sets: [number, number];
   reps: [number, number];
+  /** The authored cap, when the slot carries one (see `SplitSlot.repsCap`). */
+  repsCap?: [number, number];
   /** The slot's authored position within its window (1-based), set by
    * the live resolvers so override keys survive removals shifting the
    * output order. Added slots count past the authored length. Absent
@@ -118,6 +120,13 @@ export interface SplitSlot {
   sets: [number, number];
   /** Programmed rep range as [min, max]. */
   reps: [number, number];
+  /** The lift's rep-range CAP (owner decision, 2026-12-24; the rule lives
+   *  in `docs/progression-ladder.md`). A "too light" verdict climbs the
+   *  ladder one rung (8-10 -> 10-12 -> 12-15 -> 15-20); at the cap "too
+   *  light" means weight up, back to `reps`. Authored per lift because one
+   *  cap cannot fit both a leg curl and a Bulgarian split squat. Absent,
+   *  the cap is the origin plus two rungs (what the engine always did). */
+  repsCap?: [number, number];
 }
 
 export interface TwoADayDay {
@@ -357,7 +366,8 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     day: 1,
     title: 'Full Body Day 1',
     session: [
-      { exercise: 'leg-press', sets: [3, 3], reps: [8, 10] },
+      // CNS-heavy: a weight that is easy at 12-15 has earned the bump.
+      { exercise: 'leg-press', sets: [3, 3], reps: [8, 10], repsCap: [12, 15] },
       { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 3], reps: [10, 12] },
       { exercise: 'leg-press-calf-raise', sets: [3, 3], reps: [15, 20] },
       { exercise: 'machine-incline-press', sets: [2, 2], reps: [10, 12] },
@@ -372,10 +382,13 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
+      // Small muscle, low CNS: the full ladder.
+      { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10], repsCap: [15, 20] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
-      { exercise: 'lat-pulldown', setupLabel: 'underhand, lat bar', sets: [2, 2], reps: [8, 10] },
-      { exercise: 'dumbbell-curl', setupLabel: 'seated, incline', sets: [2, 2], reps: [8, 10] },
+      // Small muscle, low CNS: the full ladder.
+      { exercise: 'lat-pulldown', setupLabel: 'underhand, lat bar', sets: [2, 2], reps: [8, 10], repsCap: [15, 20] },
+      // Small muscle, low CNS: the full ladder.
+      { exercise: 'dumbbell-curl', setupLabel: 'seated, incline', sets: [2, 2], reps: [8, 10], repsCap: [15, 20] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },
     ],
   },
@@ -383,7 +396,8 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     day: 3,
     title: 'Full Body Day 3',
     session: [
-      { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10] },
+      // Unilateral, high CNS: two rungs at most, then weight.
+      { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10], repsCap: [10, 12] },
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
       { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 2], reps: [10, 12] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
@@ -400,7 +414,8 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
       { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
-      { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [2, 2], reps: [8, 10] },
+      // A mid cap: heavy rows at 15-20 stop being rows.
+      { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [2, 2], reps: [8, 10], repsCap: [12, 15] },
       { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [2, 2], reps: [10, 12] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },
     ],
