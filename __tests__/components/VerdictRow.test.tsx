@@ -486,7 +486,7 @@ describe('VerdictRow', () => {
     const line = container.querySelector('[testid="stage-rating-next"]');
     const fig = container.querySelector('[testid="stage-rating-next-figure"]');
     const reason = container.querySelector('[testid="stage-rating-next-reason"]');
-    const label = getByText('Next time');
+    const label = getByText('Next');
 
     expect(line).not.toBeNull();
     expect(line?.getAttribute('accessibilitylabel')).toBe(
@@ -685,13 +685,13 @@ describe('Floor verdict Next time projection (no second ladder)', () => {
     // Q34 - nothing rated yet: the ruled Next time line on the station is
     // the nudge, before any set is rated (one line, not two).
     expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
-      `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
+      `130 lb ${X} 10${R}12${FACT_JOIN}reps up`,
     );
     expect(container.querySelectorAll('[testid="stage-next-time"]')).toHaveLength(1);
     // Just right: the station's line steps aside, the VerdictRow carries it.
     fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
     expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
-      `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
+      `130 lb ${X} 10${R}12${FACT_JOIN}reps up`,
     );
     expect(container.querySelectorAll('[testid="stage-next-time"]')).toHaveLength(1);
     expect(container.querySelector('[testid="stage-rating-next-figure"]')).toBeNull();
@@ -754,7 +754,7 @@ describe('Floor verdict Next time projection (no second ladder)', () => {
       `2nd session at 130 ${X} 8${R}10`,
     );
     expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
-      `10${R}12 at 130 lb${FACT_JOIN}REPS UP`,
+      `130 lb ${X} 10${R}12${FACT_JOIN}reps up`,
     );
   });
 

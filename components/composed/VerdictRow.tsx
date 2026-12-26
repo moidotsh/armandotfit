@@ -119,7 +119,7 @@ export function VerdictRow({
               style={[styles.nextLabel, { color: colors.textMuted }]}
               numberOfLines={1}
             >
-              Next time
+              Next
             </Text>
             <View style={styles.nextValue}>
               <Text
@@ -140,7 +140,7 @@ export function VerdictRow({
               style={[styles.nextLabel, { color: colors.textMuted }]}
               numberOfLines={1}
             >
-              Next time
+              Next
             </Text>
             <View style={styles.nextValue}>
               <Text

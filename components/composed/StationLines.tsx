@@ -112,6 +112,7 @@ export function StationLines({
   const beforeTheSet = stallLine && nudgeLine && !rated ? nudgeLine : null;
   const partnerBeforeTheSet =
     partner?.stallLine && partner.nudgeLine && !partner.rated ? partner.nudgeLine : null;
+  const nextShown = beforeTheSet != null || partnerBeforeTheSet != null;
 
   return (
     <View style={styles.root} testID={tid}>
@@ -211,7 +212,7 @@ export function StationLines({
               accessibilityLabel={`Next time: ${partnerBeforeTheSet}`}
             >
               <Text style={[styles.nextLabel, { color: colors.textMuted }]} numberOfLines={1}>
-                Next time
+                Next
               </Text>
               <Text
                 style={[styles.nextFigure, { color: colors.brandText, flexShrink: 1 }]}
@@ -244,7 +245,7 @@ export function StationLines({
               accessibilityLabel={`Next time: ${beforeTheSet}`}
             >
               <Text style={[styles.nextLabel, { color: colors.textMuted }]} numberOfLines={1}>
-                Next time
+                Next
               </Text>
               <Text
                 style={[styles.nextFigure, { color: colors.brandText, flexShrink: 1 }]}
@@ -262,18 +263,20 @@ export function StationLines({
               {`Range was ${rangeWas}`}
             </Text>
           ) : null}
-          <Text
-            style={[
-              styles.columnReason,
-              {
-                color: copy.todayChanged
-                  ? colors.brandText
-                  : colors.textSecondary,
-              },
-            ]}
-          >
-            {copy.todayReason}
-          </Text>
+          {nextShown ? null : (
+            <Text
+              style={[
+                styles.columnReason,
+                {
+                  color: copy.todayChanged
+                    ? colors.brandText
+                    : colors.textSecondary,
+                },
+              ]}
+            >
+              {copy.todayReason}
+            </Text>
+          )}
         </View>
       </View>
     </View>
@@ -334,6 +337,7 @@ const styles = StyleSheet.create({
   nextLabel: {
     ...theme.typography.mobileEyebrow,
     textTransform: 'uppercase',
+    flexShrink: 0,
   },
   nextFigure: {
     ...theme.typography.mobileMeta,

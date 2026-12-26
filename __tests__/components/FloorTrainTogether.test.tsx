@@ -890,10 +890,10 @@ describe('Floor - train together (P4): the rating row, the flip that waits, her 
     expect(at('stage-station-lines-plan-partner')).toBeLessThan(at('stage-stall-line-partner'));
     // Q34 - the nudge on her ruled Next time line before she rates.
     expect(container.querySelector('[testid="stage-next-time-partner"]')?.textContent).toBe(
-      `10${COPY_RANGE_DASH}12 at 61.5 kg${FACT_JOIN}REPS UP`,
+      `61.5 kg ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12${FACT_JOIN}reps up`,
     );
     expect(container.querySelector('[testid="stage-next-time"]')?.textContent).toBe(
-      `10${COPY_RANGE_DASH}12 at 300 lb${FACT_JOIN}REPS UP`,
+      `300 lb ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12${FACT_JOIN}reps up`,
     );
   });
 

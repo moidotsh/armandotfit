@@ -2660,7 +2660,7 @@ describe('Q32 - the stall read (derivePlan.stall + buildStationCopy stallLine / 
     const plan = derive([row(10, 'right'), row(10, 'right'), row(10, 'right')]);
     expect(plan.stall).toEqual({ count: 3, atCeiling: false });
     expect(copy(plan).stallLine).toBe(`3rd session at 60 ${X} 8${R}10`);
-    expect(copy(plan).nudgeLine).toBe(`10${R}12 at 60 kg${J}REPS UP`);
+    expect(copy(plan).nudgeLine).toBe(`60 kg ${X} 10${R}12${J}reps up`);
   });
 
   it('one session, a weight change, or a light rating reset the read to null', () => {
@@ -2684,7 +2684,7 @@ describe('Q32 - the stall read (derivePlan.stall + buildStationCopy stallLine / 
     ]);
     expect(plan.stall).toEqual({ count: 2, atCeiling: true });
     expect(copy(plan).stallLine).toBe(`2nd session at 60 ${X} 12${R}15`);
-    expect(copy(plan).nudgeLine).toBe(`62.5 kg ${X} 8${R}10${J}WEIGHT UP (+2.5 KG)`);
+    expect(copy(plan).nudgeLine).toBe(`62.5 kg ${X} 8${R}10${J}+2.5 kg`);
   });
 });
 

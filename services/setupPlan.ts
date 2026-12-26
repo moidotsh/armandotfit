@@ -1076,18 +1076,21 @@ export function buildStationCopy(input: StationCopyInput): StationCopy {
     // names the unit for a partner when it differs from the signed-in lifter's.
     stallLine = `${ordinal(stall.count)} session at ${figureWithWeight(input.today.weightDisplay, rangeToken)}`;
     const rungIndex = rungOf(input.today.range);
+    // Q47 (owner, 2026-12-26): the next line reads weight × reps, then
+    // the change in the fewest words — `15 lb × 15–20 · +5 lb`,
+    // `130 lb × 13–15 · reps up` — never the uppercase shout.
     if (stall.atCeiling) {
       const origin = input.originRange;
       if (loaded && origin) {
         nudgeLine = joinFacts([
           `${stallWeight + Number(input.stepDisplay)} ${input.unit} ${COPY_MULTIPLY} ${rangeLabel(origin)}`,
-          formatProgressionReason('weight_up', null, input.stepDisplay, input.unit) ?? '',
+          `+${input.stepDisplay} ${input.unit}`,
         ]);
       }
     } else if (weightWords) {
       nudgeLine = joinFacts([
-        `${rangeLabel(REP_LADDER[rungIndex + 1])} at ${weightWords}`,
-        formatProgressionReason('reps_climbed', null, input.stepDisplay, input.unit) ?? '',
+        `${input.today.weightDisplay} ${input.unit} ${COPY_MULTIPLY} ${rangeLabel(REP_LADDER[rungIndex + 1])}`,
+        'reps up',
       ]);
     }
   }
