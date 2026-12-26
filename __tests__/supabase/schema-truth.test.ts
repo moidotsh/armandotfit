@@ -490,8 +490,9 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
       .sort();
     const loggedAt = files.indexOf('20270503000008_logged_range.sql');
     expect(loggedAt).toBeGreaterThanOrEqual(0);
-    expect(files[loggedAt + 1]).toBe('20270503000010_dynamic_rest_days.sql');
-    expect(files[loggedAt + 2]).toBe('20270503000011_day_off_kinds.sql');
+    expect(files[loggedAt + 1]).toBe('20270503000009_program_tuning.sql');
+    expect(files[loggedAt + 2]).toBe('20270503000010_dynamic_rest_days.sql');
+    expect(files[loggedAt + 3]).toBe('20270503000011_day_off_kinds.sql');
     expect(files[files.length - 1]).toBe('20270503000011_day_off_kinds.sql');
 
     const restSql = read('supabase/migrations/20270503000010_dynamic_rest_days.sql');
@@ -510,5 +511,33 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     expect(kindsSql).toContain("add column if not exists days_off jsonb not null default '[]'::jsonb");
     expect(kindsSql).toContain("jsonb_build_object('date', d::text, 'kind', 'sick')");
     expect(kindsSql).toContain('where cardinality(u.sick_days) > 0');
+  });
+
+  it('program_tuning (20270503000009) is the recovered Q43 migration: one nullable add-column jsonb + one column comment, the owner\'s words as the sanction', () => {
+    const files = readdirSync(resolve(process.cwd(), 'supabase/migrations'))
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files.indexOf('20270503000009_program_tuning.sql')).toBe(
+      files.indexOf('20270503000008_logged_range.sql') + 1,
+    );
+    const sql = read('supabase/migrations/20270503000009_program_tuning.sql');
+    const flat = sql.replace(/^--\s?/gm, '').replace(/\s+/g, ' ');
+    expect(flat).toContain('2026-12-24');
+    expect(flat).toContain('Tune a lift');
+    expect(sql).toContain('alter table public.users add column if not exists program_tuning jsonb');
+    expect(sql).toContain('comment on column public.users.program_tuning is');
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((x) => x.trim().replace(/\s+/g, ' '))
+      .filter((x) => x.length > 0);
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toBe(
+      'alter table public.users add column if not exists program_tuning jsonb',
+    );
+    expect(statements[1]).toMatch(/^comment on column public\.users\.program_tuning is '[^']*'$/);
+    expect(statements.join(' ')).not.toMatch(/\bgrant\s|create policy|create table|insert |update |delete |check\s*\(/i);
   });
 });
