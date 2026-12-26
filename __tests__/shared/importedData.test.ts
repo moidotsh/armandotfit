@@ -76,6 +76,26 @@ describe('imported catalog', () => {
     }
   });
 
+  it('the abs split: abs-primary lifts carry upper abs, lower abs and obliques (2026-12-26)', () => {
+    const absFamily = new Set(['abs', 'lower-abs', 'obliques']);
+    const absPrimary = IMPORTED_EXERCISES.filter((e) =>
+      e.primaryMuscles.some((m) => absFamily.has(m)),
+    );
+    const seen = new Set(
+      absPrimary.flatMap((e) => e.primaryMuscles.filter((m) => absFamily.has(m))),
+    );
+    expect([...seen].sort()).toEqual(['abs', 'lower-abs', 'obliques']);
+    // The rotation lifts credit obliques beside abs (Bicycle Crunch);
+    // knee-ins and leg raises carry lower-abs.
+    expect(IMPORTED_EXERCISES.find((e) => e.slug === 'air-bike')?.primaryMuscles).toEqual([
+      'abs',
+      'obliques',
+    ]);
+    expect(IMPORTED_EXERCISES.find((e) => e.slug === 'reverse-crunch')?.primaryMuscles).toEqual([
+      'lower-abs',
+    ]);
+  });
+
   it('the Cable Crunch is plated under its own slug', () => {
     // The plate maps key by CATALOG slug — the way data.ts composes them
     // (image: CORE_PLATES[e.slug]). The Cable Crunch's catalog slug is

@@ -80,6 +80,99 @@ const MUSCLE_OF: Record<string, string> = {
   triceps: 'triceps',
 };
 
+// Catalog renames applied on import (owner vocabulary wins; the slug
+// stays the source's, so plates and history keep their keys).
+const NAME_OVERRIDES: Record<string, string> = {
+  'Air Bike': 'Bicycle Crunch',
+};
+
+// THE ABS SPLIT (owner, 2026-12-26): upstream lists one 'abdominals'
+// muscle; our catalog splits it into abs (display Upper Abs), lower-abs
+// and obliques. Hand-reviewed for every abs-primary lift, keyed by the
+// emitted slug; the primary muscles are replaced whole.
+const MUSCLE_OVERRIDES: Record<string, string[]> = {
+  // abs (Upper Abs)
+  '3-4-sit-up': ['abs'],
+  'ab-roller': ['abs'],
+  'barbell-ab-rollout': ['abs'],
+  'barbell-ab-rollout-on-knees': ['abs'],
+  'barbell-rollout-from-bench': ['abs'],
+  'cable-seated-crunch': ['abs'],
+  'crunch-hands-overhead': ['abs'],
+  'crunch-legs-on-exercise-ball': ['abs'],
+  'decline-crunch': ['abs'],
+  'exercise-ball-crunch': ['abs'],
+  'frog-sit-ups': ['abs'],
+  'gorilla-chin-crunch': ['abs'],
+  'janda-sit-up': ['abs'],
+  'otis-up': ['abs'],
+  'plank': ['abs'],
+  'press-sit-up': ['abs'],
+  'rope-crunch': ['abs'],
+  'sit-up': ['abs'],
+  'spider-crawl': ['abs'],
+  'standing-rope-crunch': ['abs'],
+  'suspended-fallout': ['abs'],
+  'weighted-crunches': ['abs'],
+  'weighted-sit-ups-with-bands': ['abs'],
+  'one-arm-medicine-ball-slam': ['abs'],
+  // abs + obliques
+  'air-bike': ['abs', 'obliques'],
+  'bosu-ball-cable-crunch-with-side-bends': ['abs', 'obliques'],
+  'cross-body-crunch': ['abs', 'obliques'],
+  'elbow-to-knee': ['abs', 'obliques'],
+  'kneeling-cable-crunch-with-alternating-oblique-twists': ['abs', 'obliques'],
+  // abs + lower-abs
+  'cocoons': ['abs', 'lower-abs'],
+  'jackknife-sit-up': ['abs', 'lower-abs'],
+  'tuck-crunch': ['abs', 'lower-abs'],
+  // lower-abs
+  'bent-knee-hip-raise': ['lower-abs'],
+  'bottoms-up': ['lower-abs'],
+  'butt-ups': ['lower-abs'],
+  'cable-reverse-crunch': ['lower-abs'],
+  'dead-bug': ['lower-abs'],
+  'decline-reverse-crunch': ['lower-abs'],
+  'exercise-ball-pull-in': ['lower-abs'],
+  'flat-bench-leg-pull-in': ['lower-abs'],
+  'hanging-pike': ['lower-abs'],
+  'knee-hip-raise-on-parallel-bars': ['lower-abs'],
+  'leg-pull-in': ['lower-abs'],
+  'reverse-crunch': ['lower-abs'],
+  'seated-flat-bench-leg-pull-in': ['lower-abs'],
+  'seated-leg-tucks': ['lower-abs'],
+  'smith-machine-hip-raise': ['lower-abs'],
+  'suspended-reverse-crunch': ['lower-abs'],
+  'wind-sprints': ['lower-abs'],
+  // obliques
+  'advanced-kettlebell-windmill': ['obliques'],
+  'alternate-heel-touchers': ['obliques'],
+  'barbell-side-bend': ['obliques'],
+  'bent-press': ['obliques'],
+  'cable-judo-flip': ['obliques'],
+  'cable-russian-twists': ['obliques'],
+  'decline-oblique-crunch': ['obliques'],
+  'double-kettlebell-windmill': ['obliques'],
+  'dumbbell-side-bend': ['obliques'],
+  'kettlebell-figure-8': ['obliques'],
+  'kettlebell-pass-between-the-legs': ['obliques'],
+  'kettlebell-windmill': ['obliques'],
+  'landmine-180-s': ['obliques'],
+  'oblique-crunches': ['obliques'],
+  'oblique-crunches-on-the-floor': ['obliques'],
+  'one-arm-high-pulley-cable-side-bends': ['obliques'],
+  'pallof-press': ['obliques'],
+  'pallof-press-with-rotation': ['obliques'],
+  'plate-twist': ['obliques'],
+  'russian-twist': ['obliques'],
+  'seated-barbell-twist': ['obliques'],
+  'side-bridge': ['obliques'],
+  'side-jackknife': ['obliques'],
+  'spell-caster': ['obliques'],
+  'standing-cable-lift': ['obliques'],
+  'standing-cable-wood-chop': ['obliques'],
+  'weighted-ball-side-bend': ['obliques'],
+};
 
 // ── CORE PLATES (the hand-reviewed alias table) ─────────────────────────
 // Core-catalog lifts matched to their fedb figures BY NAME — every pair
@@ -252,14 +345,16 @@ for (const file of files) {
 
   const modality = MODALITY_OF[e.equipment ?? 'other'] ?? 'floor';
   const exerciseType = TYPE_OF[e.equipment ?? 'other'] ?? 'calisthenic';
-  const prim = ((e.primaryMuscles ?? []).map((m) => MUSCLE_OF[m]).filter(Boolean) as string[]).map(assertLegalMuscle);
-  const sec = ((e.secondaryMuscles ?? []).map((m) => MUSCLE_OF[m]).filter(Boolean) as string[]).map(assertLegalMuscle);
-  stats.musclesDropped +=
-    (e.primaryMuscles?.length ?? 0) - prim.length + (e.secondaryMuscles?.length ?? 0) - sec.length;
 
   let slug = slugify(e.name);
   while (slugSeen.has(slug)) slug = `${slug}-x`;
   slugSeen.add(slug);
+
+  const mappedPrim = (e.primaryMuscles ?? []).map((m) => MUSCLE_OF[m]).filter(Boolean) as string[];
+  const sec = ((e.secondaryMuscles ?? []).map((m) => MUSCLE_OF[m]).filter(Boolean) as string[]).map(assertLegalMuscle);
+  stats.musclesDropped +=
+    (e.primaryMuscles?.length ?? 0) - mappedPrim.length + (e.secondaryMuscles?.length ?? 0) - sec.length;
+  const prim = (MUSCLE_OVERRIDES[slug] ?? mappedPrim).map(assertLegalMuscle);
 
   const instructions = (e.instructions ?? []).join(' ').replace(/\s+/g, ' ').trim();
   const description = `${e.mechanic === 'isolation' ? 'An isolation lift' : e.mechanic === 'compound' ? 'A compound lift' : 'A strength lift'} for the ${prim.length > 0 ? 'primary movers named below' : 'whole body'}.`;
@@ -291,7 +386,7 @@ for (const file of files) {
       '  {',
       `    slug: '${slug}',`,
       `    modality: '${modality}',`,
-      `    name: '${e.name.replace(/'/g, "\\'")}',`,
+      `    name: '${(NAME_OVERRIDES[e.name] ?? e.name).replace(/'/g, "\\'")}',`,
       `    category: 'Library',`,
       `    exerciseType: '${exerciseType}',`,
       `    difficultyLevel: '${level}',`,

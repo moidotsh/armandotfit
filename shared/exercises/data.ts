@@ -126,6 +126,8 @@ export const MUSCLE_DISPLAY_NAMES: Record<MuscleSlug, string> = {
   [MuscleSlug.BICEPS]: 'Biceps',
   [MuscleSlug.TRICEPS]: 'Triceps',
   [MuscleSlug.FOREARMS]: 'Forearms',
+  // The slug stays 'abs' (stable across the imported catalog and the
+  // laws); it reads Upper Abs beside Lower Abs and Obliques.
   [MuscleSlug.ABS]: 'Upper Abs',
   [MuscleSlug.LOWER_ABS]: 'Lower Abs',
   [MuscleSlug.OBLIQUES]: 'Obliques',
@@ -779,7 +781,7 @@ export const CORE_EXERCISES: SystemExerciseData[] = [
     instructions:
       'Support the forearms on the captain\u2019s chair pads. Raise the legs to hip height, then lower under control.',
     tips: 'Avoid swinging or using momentum; try to curl your pelvis upward at the top; control the descent rather than dropping your legs.',
-    primaryMuscles: [MuscleSlug.LOWER_ABS, MuscleSlug.ABS],
+    primaryMuscles: [MuscleSlug.LOWER_ABS],
     secondaryMuscles: [MuscleSlug.OBLIQUES, MuscleSlug.QUADS],
     equipment: [EquipmentSlug.CAPTAINS_CHAIR],
     defaultSets: 3,
@@ -884,7 +886,7 @@ export const CORE_EXERCISES: SystemExerciseData[] = [
     instructions:
       'Lie flat on the floor, legs straight. Raise both legs to vertical, then lower under control without touching the floor.',
     tips: 'Keep the lower back pressed to the floor; avoid swinging; bend the knees to reduce difficulty.',
-    primaryMuscles: [MuscleSlug.LOWER_ABS, MuscleSlug.ABS],
+    primaryMuscles: [MuscleSlug.LOWER_ABS],
     secondaryMuscles: [],
     equipment: [EquipmentSlug.FLOOR_SPACE],
     defaultSets: 3,
