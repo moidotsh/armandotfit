@@ -61,7 +61,14 @@ import {
   navigateToWorkoutDetail,
   replaceWithHome,
 } from '../../navigation';
-import { useLogWorkout, useFloorSession, useRestClock, useWeightUnit, usePartnerSession } from '../../hooks';
+import {
+  useLogWorkout,
+  useFloorSession,
+  useRestClock,
+  useWeightUnit,
+  usePartnerSession,
+  usePartnerLoggedForMe,
+} from '../../hooks';
 import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts, logger, type WeightUnit } from '../../utils';
 import {
   useAuthStore,
@@ -888,6 +895,22 @@ export function Floor() {
   // is hers. Every station opens on You.
   const [whoByStation, setWhoByStation] = useState<Record<string, 'you' | 'partner'>>({});
   const [partnerRatingPending, setPartnerRatingPending] = useState<Record<string, EffortRating | null>>({});
+  // Q46 (owner, 2026-12-26): the swap-scope question asked again at the
+  // moment of the swap — "doesn't prompt me if I'm swapping for both of
+  // us". A shared attached station swapped while the remembered scope is
+  // "Just me" opens this prompt instead of silently dropping the partner
+  // switch on the new lift.
+  const [swapBothPrompt, setSwapBothPrompt] = useState<{
+    targetLocalId: string;
+    next: { exerciseName: string; exerciseSlug: string };
+    fromName: string;
+    partnerSessionId: string | null;
+    position: number;
+    setupLabel: string | null;
+    loadBasis: LoadBasis;
+    loadUnit: WeightUnit | null;
+    eachSide: boolean | null;
+  } | null>(null);
   const partnerRunning =
     partnerAttached && partner.known && partner.session != null && partner.session.id === partnerAttachedId;
   const attached = partnerAttached && partnerRunning;
@@ -1084,6 +1107,60 @@ export function Floor() {
     (partner.plan ?? []).some((s) => s.exerciseName.trim().toLowerCase() === name) ||
     (partner.plan === null && partnerLiftsToday.length > 0);
   const sharedStation = attached && partnerHasStation(movementName);
+
+  // THE PARTNER'S SETS IN MY OWN SESSION, LIVE (owner, 2026-12-26): his
+  // phone writes sets into my running session (logged_by = him); they
+  // read back here and stand as done sets on my station, so I see what
+  // he logged for me while I stand at the bench.
+  const ownPartnerLifts = usePartnerLoggedForMe(
+    draftSession?.serverSessionId ?? null,
+    attached,
+  );
+  const myPartnerLoggedLifts = useMemo(
+    () =>
+      attached && exercise
+        ? ownPartnerLifts.filter(
+            (lift) => lift.exerciseName.trim().toLowerCase() === movementName,
+          )
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [attached, ownPartnerLifts, movementName],
+  );
+  const myPartnerLoggedSets = useMemo(
+    () => myPartnerLoggedLifts.flatMap((lift) => lift.sets),
+    [myPartnerLoggedLifts],
+  );
+
+  // Q46: the one apply path for a mid-workout swap ("both" also writes
+  // the tagged row into the partner's running session).
+  const applySessionSwap = (
+    args: {
+      targetLocalId: string;
+      next: { exerciseName: string; exerciseSlug: string };
+      fromName: string;
+      partnerSessionId: string | null;
+      position: number;
+      setupLabel: string | null;
+      loadBasis: LoadBasis;
+      loadUnit: WeightUnit | null;
+      eachSide: boolean | null;
+    },
+    scope: 'me' | 'both',
+  ) => {
+    if (scope === 'both' && args.partnerSessionId) {
+      void WorkoutService.recordPartnerSwap(args.partnerSessionId, {
+        position: args.position,
+        fromName: args.fromName,
+        toName: args.next.exerciseName,
+        setupLabel: args.setupLabel,
+        loadBasis: args.loadBasis,
+        loadUnit: args.loadUnit,
+        eachSide: args.eachSide,
+      });
+    }
+    swapDraftExercise(args.targetLocalId, args.next, history);
+    showToast('success', args.next.exerciseName);
+  };
 
   // Q14: a swap she made on a station I share. Pending while my station
   // still holds the old lift; after it applies the note follows the
@@ -1672,7 +1749,7 @@ export function Floor() {
   // two units equal the figure is the one printed before.
   const stationSetItems = useMemo(() => {
     if (!exercise) return [];
-    return exercise.sets.map((s) => {
+    const own = exercise.sets.map((s) => {
       const setTotalKg = totalLoadKg(s.weight ?? 0, exercise.loadBasis);
       const isRecord =
         recordTotalKg != null && setTotalKg > recordTotalKg && setTotalKg > 0;
@@ -1684,7 +1761,22 @@ export function Floor() {
         isRecord,
       };
     });
-  }, [exercise, recordTotalKg, stationUnit]);
+    // The partner's rows in my session (logged_by = him) stand beside my
+    // own sets as done cells, after them; nothing enters my draft.
+    const partnerForMe = myPartnerLoggedSets.map((s, i) => {
+      const setTotalKg = totalLoadKg(s.weight ?? 0, exercise.loadBasis);
+      const isRecord =
+        recordTotalKg != null && setTotalKg > recordTotalKg && setTotalKg > 0;
+      return {
+        localId: s.id,
+        position: own.length + i + 1,
+        displayWeight: String(roundDisplayWeight(toDisplayWeight(s.weight ?? 0, stationUnit))),
+        reps: s.reps,
+        isRecord,
+      };
+    });
+    return [...own, ...partnerForMe];
+  }, [exercise, recordTotalKg, stationUnit, myPartnerLoggedSets]);
 
   // REMOVE CONFIRMATION DIALOGS (station & logged set):
   // Keep each dialog bound to the live session and active station so it
@@ -2318,7 +2410,8 @@ export function Floor() {
   // done"); once every planned set is logged it becomes a filled ink tag
   // ("All sets done", the PR tag's shape in ink instead of red) with the
   // count beside it, and the count keeps following any set beyond the plan.
-  const loggedSets = exercise?.sets.length ?? 0;
+  const loggedSets =
+    (exercise?.sets.length ?? 0) + (onPartnerSide ? 0 : myPartnerLoggedSets.length);
   const countLabel = stationComplete
     ? `${loggedSets} of ${targetSets}`
     : targetSets > 0
@@ -3148,7 +3241,11 @@ export function Floor() {
           />
         ) : exercise ? (
           <TheLogger
-            setNumber={(onPartnerSide ? partnerSetCount : exercise.sets.length) + 1}
+            setNumber={
+              (onPartnerSide
+                ? partnerSetCount
+                : exercise.sets.length + myPartnerLoggedSets.length) + 1
+            }
             plannedSets={targetSets > 0 ? targetSets : null}
             rated={onPartnerSide ? partnerRating != null : exercise.rating != null}
             bodyweight={isBodyweight}
@@ -3450,31 +3547,94 @@ export function Floor() {
             onSwap={(next) => {
               const target = pickerFor;
               if (!target) return;
-              // Q13: a swap on a shared attached station (the Q12
-              // condition) is written to the partner's running session
-              // as one tagged row, so her phone reads the change too.
-              // Q18: only for "Both of us" — "Just me" leaves her
-              // station alone (the swapped lift is no longer shared).
-              if (exercise && sharedStation && partnerAttachedId && swapScope === 'both') {
-                void WorkoutService.recordPartnerSwap(partnerAttachedId, {
-                  position: exercise.position,
-                  fromName: exercise.exerciseName,
-                  toName: next.exerciseName,
-                  setupLabel: exercise.setupLabel,
-                  loadBasis: exercise.loadBasis,
-                  loadUnit: exercise.loadUnit,
-                  eachSide: exercise.eachSide,
-                });
-              }
-              swapDraftExercise(target, next, history);
               setPickerFor(null);
-              showToast('success', next.exerciseName);
+              if (!exercise) return;
+              const args = {
+                targetLocalId: target,
+                next,
+                fromName: exercise.exerciseName,
+                partnerSessionId: partnerAttachedId,
+                position: exercise.position,
+                setupLabel: exercise.setupLabel,
+                loadBasis: exercise.loadBasis,
+                loadUnit: exercise.loadUnit,
+                eachSide: exercise.eachSide,
+              };
+              // Q13: a swap on a shared attached station is written to
+              // the partner's running session as one tagged row, so her
+              // phone reads the change too. Q18: scope "Both of us" does
+              // it, "Just me" leaves her station alone. Q46 (owner,
+              // 2026-12-26): a shared swap while the remembered scope is
+              // "Just me" is asked once here instead of silently losing
+              // the partner switch on the new lift.
+              if (exercise && sharedStation && partnerAttachedId && swapScope !== 'both') {
+                setSwapBothPrompt(args);
+                return;
+              }
+              applySessionSwap(
+                args,
+                sharedStation && partnerAttachedId && swapScope === 'both' ? 'both' : 'me',
+              );
             }}
             swapScope={sharedStation && partnerAttachedId ? swapScope : undefined}
             onSwapScopeChange={(next) => setSplitPreference({ swapScope: next })}
             testID="live-swap-picker"
           />
         ) : null}
+
+        {/* Q46: the swap-scope prompt at the moment of the swap. */}
+        <MobileDialog
+          visible={swapBothPrompt !== null}
+          onOpenChange={(open) => {
+            if (!open) setSwapBothPrompt(null);
+          }}
+          title="Swap for both of us?"
+          testID="swap-both-dialog"
+        >
+          {swapBothPrompt ? (
+            <>
+              <Text
+                accessibilityRole="header"
+                style={[styles.confirmTitle, { color: colors.text }]}
+                testID="swap-both-title"
+              >
+                Swap for both of us?
+              </Text>
+              <Text
+                style={[styles.confirmBody, { color: colors.textSecondary }]}
+                testID="swap-both-message"
+              >
+                {`${partnerName} also has ${swapBothPrompt.fromName} on this station. Swapping for both keeps the partner switch here; just you leaves ${partnerName} on the old lift.`}
+              </Text>
+              <MobilePrimaryButton
+                onPress={() => {
+                  const pending = swapBothPrompt;
+                  setSwapBothPrompt(null);
+                  if (!pending) return;
+                  setSplitPreference({ swapScope: 'both' });
+                  applySessionSwap(pending, 'both');
+                }}
+                testID="swap-both-both"
+              >
+                Both of us
+              </MobilePrimaryButton>
+              <View style={styles.confirmActionGap} />
+              <MobilePrimaryButton
+                variant="secondary"
+                onPress={() => {
+                  const pending = swapBothPrompt;
+                  setSwapBothPrompt(null);
+                  if (!pending) return;
+                  setSplitPreference({ swapScope: 'me' });
+                  applySessionSwap(pending, 'me');
+                }}
+                testID="swap-both-me"
+              >
+                Just me
+              </MobilePrimaryButton>
+            </>
+          ) : null}
+        </MobileDialog>
 
         {/* Setup switcher, load-basis toggle, and station note (D6, D7, D10, D11). */}
         {exercise ? (

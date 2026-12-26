@@ -205,6 +205,7 @@ function spyOnPartner(args: {
   running?: SessionWithDetails | null;
   facts?: { displayName: string; weightUnit: WeightUnit };
   history?: SessionWithDetails[];
+  mySession?: SessionWithDetails | null;
 }) {
   const running = args.running === undefined ? makePartnerSession(1) : args.running;
   vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue(
@@ -219,6 +220,9 @@ function spyOnPartner(args: {
   );
   vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(
     ok(args.history ?? makePartnerHistory()),
+  );
+  vi.spyOn(WorkoutService, 'getSessionDetail').mockResolvedValue(
+    ok(args.mySession ?? null),
   );
 }
 
@@ -408,6 +412,52 @@ describe('Floor - train together (P2): the switch', () => {
     expect(rateSpy.mock.calls[0][0]).toBe('le-tina-1');
     expect(rateSpy.mock.calls[0][1]).toEqual({ rating: 'right' });
     expect(useWorkoutStore.getState().draft?.exercises[0].rating).toBeNull();
+  });
+
+  it('4b. sets the partner logged into MY session show live as done sets on my station (Q46)', async () => {
+    const partnerLift = {
+      id: 'le-mine-partner',
+      sessionId: 's-mine',
+      exerciseId: 'ex-lat',
+      position: 1,
+      tags: [],
+      setupLabel: null,
+      loadBasis: 'total' as const,
+      loadUnit: 'kg' as const,
+      eachSide: null,
+      note: null,
+      rating: null,
+      loggedBy: 'user-2',
+      exerciseName: 'Lat Pulldown',
+      sets: [
+        { id: 'set-p-1', loggedExerciseId: 'le-mine-partner', position: 1, reps: 10, weight: 10, note: null },
+        { id: 'set-p-2', loggedExerciseId: 'le-mine-partner', position: 2, reps: 10, weight: 10, note: null },
+      ],
+    };
+    const mySession: SessionWithDetails = {
+      id: 's-mine',
+      userId: 'u1',
+      startedAt: '2026-12-22T10:00:00.000Z',
+      note: null,
+      splitDay: 1,
+      exercises: [partnerLift],
+      cardio: [],
+    };
+    spyOnPartner({ mySession });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, serverSessionId: 's-mine' } }));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    await waitFor(() =>
+      expect(container.querySelector('[testid="stage-set-row-2"]')).not.toBeNull(),
+    );
+    // 10 kg in my pound station unit, two cells beside my own (none yet).
+    expect(container.querySelector('[testid="stage-set-figure-1"]')?.textContent).toBe('22');
+    expect(container.querySelector('[testid="stage-set-row-2"]')?.textContent).toContain('22');
+    expect(container.querySelector('[testid="stage-count"]')?.textContent).toContain('2 of 3');
+    // The draft is untouched: his rows are read, never copied.
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(0);
   });
 
   it('5. the station lines show both lifters on the same rows, her unit named, and not today for a lift she does not have', async () => {
@@ -1018,8 +1068,46 @@ describe('Floor - train together (Q18): swap scope', () => {
       (reactProps(search).onChangeText as (t: string) => void)('flat barbell bench press');
     });
     pick('Flat Barbell Bench Press');
+    // Q46: the swap asks once at the moment of the swap.
+    expect(swapSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('[testid="swap-both-dialog"]')).not.toBeNull();
+    fireEvent.click(document.querySelector('[testid="swap-both-me"]')!);
     await waitFor(() => expect(publishSpy).toHaveBeenCalledTimes(1));
     expect(swapSpy).not.toHaveBeenCalled();
+    expect(useSplitPreferenceStore.getState().swapScope).toBe('me');
+  });
+
+  it('prompts at the swap when the remembered scope is Just me; Both of us writes the partner swap, remembers it, and swaps my station', async () => {
+    const swapSpy = vi.spyOn(WorkoutService, 'recordPartnerSwap').mockResolvedValue(ok('le-1'));
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, serverSessionId: 's-mine' } }));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    fireEvent.click(container.querySelector('[aria-label="Change Lat Pulldown"]')!);
+    const search = document.querySelector('[testid="live-swap-picker-search"]')!;
+    await act(async () => {
+      (reactProps(search).onChangeText as (t: string) => void)('flat barbell bench press');
+    });
+    pick('Flat Barbell Bench Press');
+    expect(swapSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('[testid="swap-both-message"]')?.textContent).toContain('Tina');
+    fireEvent.click(document.querySelector('[testid="swap-both-both"]')!);
+    await waitFor(() => expect(swapSpy).toHaveBeenCalledTimes(1));
+    expect(swapSpy).toHaveBeenCalledWith(PARTNER_SESSION, {
+      position: 1,
+      fromName: 'Lat Pulldown',
+      toName: 'Flat Barbell Bench Press',
+      setupLabel: null,
+      loadBasis: 'total',
+      loadUnit: null,
+      eachSide: null,
+    });
+    expect(useSplitPreferenceStore.getState().swapScope).toBe('both');
+    expect(useWorkoutStore.getState().draft?.exercises[0].exerciseName).toBe(
+      'Flat Barbell Bench Press',
+    );
   });
 
   it('"Both of us": the partner write and the plan publish; the choice is remembered', async () => {
