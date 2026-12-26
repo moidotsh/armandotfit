@@ -17,7 +17,7 @@
 // nothing is stored.
 
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ChevronRight } from '@tamagui/lucide-icons-2';
 import {
   CalendarGrid,
@@ -239,6 +239,12 @@ export default function ProgressionScreen() {
   const { colors } = useAppTheme();
   const { height: windowHeight } = useWindowDimensions();
   const compact = windowHeight > 0 && windowHeight <= COMPACT_HEIGHT_BREAKPOINT;
+  // The day-off sheet body scrolls; the action button stays pinned below
+  // it (owner, 2026-12-26: the button sat under the fold on the phone).
+  const sheetScrollMax = Math.max(
+    160,
+    Math.round(windowHeight * 0.85) - 190,
+  );
 
   const summaryQuery = useDashboardSummary();
   const pbQuery = usePersonalBests();
@@ -437,38 +443,44 @@ export default function ProgressionScreen() {
             title="A day off"
             testID="day-off-sheet"
           >
-            <Text style={[styles.dayOffLead, { color: colors.textSecondary }]}>
-              Pick the date you did not train and why: sick, the gym closed, or an unplanned rest. The streak reads through any of them.
-            </Text>
-            <CalendarGrid
-              value={dayOffPick}
-              onChange={pickDayOff}
-              max={todayKey}
-              testID="day-off-calendar"
-            />
-            <Text style={[styles.dayOffKindLabel, { color: colors.textMuted }]}>Why</Text>
-            <SegmentedControl<DayOffKind>
-              variant="selection"
-              segments={DAY_OFF_KINDS.map((kind) => ({
-                value: kind,
-                label: DAY_OFF_KIND_SHORT_LABELS[kind],
-              }))}
-              value={dayOffKind}
-              onChange={setDayOffKind}
-              accessibilityLabel="Why the day was off"
-              testID="day-off-kind"
-            />
-            {daysOff.length > 0 ? (
-              <Text
-                style={[styles.dayOffMarked, { color: colors.textMuted }]}
-                testID="day-off-marked"
-              >
-                {`Marked: ${[...daysOff]
-                  .sort((a, b) => b.date.localeCompare(a.date))
-                  .map((m) => `${formatDayOff(m.date)} · ${DAY_OFF_KIND_LABELS[m.kind]}`)
-                  .join(', ')}`}
+            <ScrollView
+              style={{ maxHeight: sheetScrollMax }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.dayOffScrollBody}
+            >
+              <Text style={[styles.dayOffLead, { color: colors.textSecondary }]}>
+                Pick the date and why: sick, the gym closed, or an unplanned rest.
               </Text>
-            ) : null}
+              <CalendarGrid
+                value={dayOffPick}
+                onChange={pickDayOff}
+                max={todayKey}
+                testID="day-off-calendar"
+              />
+              <Text style={[styles.dayOffKindLabel, { color: colors.textMuted }]}>Why</Text>
+              <SegmentedControl<DayOffKind>
+                variant="selection"
+                segments={DAY_OFF_KINDS.map((kind) => ({
+                  value: kind,
+                  label: DAY_OFF_KIND_SHORT_LABELS[kind],
+                }))}
+                value={dayOffKind}
+                onChange={setDayOffKind}
+                accessibilityLabel="Why the day was off"
+                testID="day-off-kind"
+              />
+              {daysOff.length > 0 ? (
+                <Text
+                  style={[styles.dayOffMarked, { color: colors.textMuted }]}
+                  testID="day-off-marked"
+                >
+                  {`Marked: ${[...daysOff]
+                    .sort((a, b) => b.date.localeCompare(a.date))
+                    .map((m) => `${formatDayOff(m.date)} · ${DAY_OFF_KIND_LABELS[m.kind]}`)
+                    .join(', ')}`}
+                </Text>
+              ) : null}
+            </ScrollView>
             <View style={styles.dayOffAction}>
               <MobilePrimaryButton
                 onPress={confirmDayOff}
@@ -641,6 +653,9 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileMeta,
     marginTop: 8,
     marginBottom: 8,
+  },
+  dayOffScrollBody: {
+    paddingBottom: 4,
   },
   dayOffAction: {
     marginTop: 8,
