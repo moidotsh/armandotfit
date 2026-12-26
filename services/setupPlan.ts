@@ -654,6 +654,20 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
   }
 
   const totalStep = stepInTotalKg(stepKg, loadBasis);
+  // Q47 (owner, 2026-12-26): history awareness — the last session's
+  // printed range or the reps actually performed place today at least at
+  // that rung (`10–12 and 12 reps` never drops back to `8–10`). A
+  // session rated Too heavy keeps its drop.
+  const rungFromPrintedRange = (label: string | null): number | null => {
+    if (!label) return null;
+    const norm = label.trim().replace('-', '–');
+    const idx = REP_LADDER.findIndex((r) => rangeLabel(r) === norm);
+    return idx >= 0 ? idx : null;
+  };
+  const rungForReps = (reps: number): number => {
+    const idx = REP_LADDER.findIndex((r) => reps <= r[1]);
+    return idx >= 0 ? idx : REP_LADDER.length - 1;
+  };
   let weight: number | null = null;
   let rung = origin;
   let climbs = 0;
@@ -719,6 +733,22 @@ export function derivePlan(args: DerivePlanArgs): PlanResult {
   }
 
   const finalInstance = instances[instances.length - 1];
+  // Only at the SAME weight: a weight step resets the climb, so reps/range
+  // done at the old weight never hold the new weight at a higher rung.
+  const sameWeightAsToday =
+    weight !== null && Math.abs(finalInstance.totalKg - weight) < 1e-9;
+  if (finalInstance.rating !== 'heavy' && reason !== 'deload' && sameWeightAsToday) {
+    const printed = rungFromPrintedRange(finalInstance.targetRange);
+    // The reps performed place the rung only when the session was rated
+    // Just right (Too light already climbs; Heavy drops; unrated holds).
+    const performed =
+      finalInstance.rating === 'right' ? rungForReps(finalInstance.reps) : -1;
+    const implied = Math.max(printed ?? -1, performed);
+    if (implied > rung) {
+      rung = Math.min(capRung, implied);
+      lastRangeHere = REP_LADDER[rung];
+    }
+  }
   const last = {
     at: finalInstance.at,
     weightKg: fromTotalLoadKg(finalInstance.totalKg, loadBasis),

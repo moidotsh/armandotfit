@@ -437,6 +437,10 @@ function halfWeightKg(value: number): number {
   return Math.round(value * 50 + 1e-9) / 100;
 }
 
+function doubleWeightKg(value: number): number {
+  return Math.round(value * 200 + 1e-9) / 100;
+}
+
 /**
  * The draft after a basis change (d22): blocks of that movement and
  * label whose basis is `per-side` take the new reading — in
@@ -459,21 +463,23 @@ export function rebaseDraftSetupLoadBasis<
   const snapshot: DraftLoadBasisBlockSnapshot[] = [];
   let changed = false;
   const exercises = draft.exercises.map((e): TExercise => {
+    const sourceBasis = mode === 'read-as-per-side' || mode === 'double-numbers' ? 'total' : 'per-side';
     if (
       !sameMovement(e.exerciseName, exerciseName) ||
       !setupLabelMatches(e.setupLabel, setupLabel) ||
-      e.loadBasis !== 'per-side'
+      e.loadBasis !== sourceBasis
     ) {
       return e;
     }
     changed = true;
     let sets = e.sets;
     const setPlaces: DraftLoadBasisSetPlace[] = [];
-    if (mode === 'halve-numbers') {
+    if (mode === 'halve-numbers' || mode === 'double-numbers') {
+      const scale = mode === 'halve-numbers' ? halfWeightKg : doubleWeightKg;
       sets = e.sets.map((set) => {
         if (set.weight == null) return set;
         setPlaces.push({ setLocalId: set.localId, previousWeight: set.weight });
-        return { ...set, weight: halfWeightKg(set.weight) };
+        return { ...set, weight: scale(set.weight) };
       });
     }
     snapshot.push({
@@ -483,7 +489,12 @@ export function rebaseDraftSetupLoadBasis<
     });
     return {
       ...e,
-      loadBasis: mode === 'read-as-total' ? 'total' : e.loadBasis,
+      loadBasis:
+        mode === 'read-as-total'
+          ? 'total'
+          : mode === 'read-as-per-side'
+            ? 'per-side'
+            : e.loadBasis,
       sets,
     } as TExercise;
   });
@@ -554,20 +565,22 @@ export function rebaseQueuedSessionLoadBasis<T extends LogSessionDTO>(
 ): { dto: T; snapshot: Array<Omit<QueuedLoadBasisEntrySnapshot, 'payloadId'>> } {
   const snapshot: Array<Omit<QueuedLoadBasisEntrySnapshot, 'payloadId'>> = [];
   const exercises = dto.exercises.map((entry): LoggedExerciseInputDTO => {
+    const sourceBasis = mode === 'read-as-per-side' || mode === 'double-numbers' ? 'total' : 'per-side';
     if (
       !sameMovement(entry.exerciseName, exerciseName) ||
       !setupLabelMatches(entry.setupLabel, setupLabel) ||
-      entry.loadBasis !== 'per-side'
+      entry.loadBasis !== sourceBasis
     ) {
       return entry;
     }
     let sets = entry.sets;
     const setPlaces: QueuedLoadBasisSetPlace[] = [];
-    if (mode === 'halve-numbers') {
+    if (mode === 'halve-numbers' || mode === 'double-numbers') {
+      const scale = mode === 'halve-numbers' ? halfWeightKg : doubleWeightKg;
       sets = entry.sets.map((set, index) => {
         if (set.weight == null) return set;
         setPlaces.push({ index, previousWeight: set.weight });
-        return { ...set, weight: halfWeightKg(set.weight) };
+        return { ...set, weight: scale(set.weight) };
       });
     }
     snapshot.push({
@@ -577,7 +590,12 @@ export function rebaseQueuedSessionLoadBasis<T extends LogSessionDTO>(
     });
     return {
       ...entry,
-      loadBasis: mode === 'read-as-total' ? 'total' : entry.loadBasis,
+      loadBasis:
+        mode === 'read-as-total'
+          ? 'total'
+          : mode === 'read-as-per-side'
+            ? 'per-side'
+            : entry.loadBasis,
       sets,
     };
   });

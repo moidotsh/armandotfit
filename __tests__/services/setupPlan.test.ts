@@ -2731,11 +2731,11 @@ describe('Q33 - the range-was note (derivePlan.rangeWas -> buildStationCopy.rang
       nowMs: Date.parse('2026-12-24T12:00:00Z'),
     });
 
-  it('the owner\'s case: last session printed 10–12, the Rx now says 8–10 -> Range was 10–12, the rung follows the new origin', () => {
+  it('the owner\'s case (history awareness, Q47): last session printed 10–12 rated Just right -> today stays 10–12, no Range was note', () => {
     const p = plan([8, 10], row(10, 'right', '10–12'));
-    expect(p.today.range).toEqual([8, 10]);
-    expect(p.rangeWas).toBe(`10${R}12`);
-    expect(copy(p).rangeWas).toBe(`10${R}12`);
+    expect(p.today.range).toEqual([10, 12]);
+    expect(p.rangeWas).toBeNull();
+    expect(copy(p).rangeWas).toBeNull();
   });
 
   it('the Rx moved up: last printed 8–10, the origin now 10–12', () => {
@@ -2900,4 +2900,46 @@ describe('Q37 - progression bands: with no slot Rx or repsCap the plan falls bac
       derive('Power Clean', [row('Power Clean', 'light', 8)], { originRange: [8, 10], repsCap: [12, 15] }).today,
     ).toMatchObject({ range: [10, 12], reason: 'reps_climbed' });
   });
+
+
+describe('Q47 — history awareness: the last session places the rung', () => {
+  const mkRow = (weight: number, reps: number, rating: string | null, targetRange?: string): PlanExerciseRow => ({
+    exerciseName: 'Dumbbell Curl',
+    setupLabel: 'seated, incline',
+    loadBasis: 'total',
+    tags: [],
+    rating,
+    ...(targetRange !== undefined ? { targetRange } : {}),
+    sets: [{ weight, reps }],
+  });
+  const planWith = (history: PlanExerciseRow[], origin: readonly [number, number] = [8, 10]) =>
+    derivePlan({
+      sessions: history.map((r, i) => ({ startedAt: `2026-12-2${i}T10:00:00Z`, exercises: [r] })),
+      exerciseName: 'Dumbbell Curl',
+      setupLabel: 'seated, incline',
+      loadBasis: 'total',
+      originRange: origin,
+      stepKg: 2.5,
+    });
+
+  it('last time 10–12 rated Just right with 12 reps: today holds 10–12, never the 8–10 origin', () => {
+    const p = planWith([mkRow(37.5, 12, 'right', '10–12')]);
+    expect(p.today.range).toEqual([10, 12]);
+    expect(p.today.reason).toBe('holding');
+    expect(p.today.reps).toBe(12);
+    expect(p.rangeWas).toBeNull();
+  });
+
+  it('reps alone (no stored target range) rated Just right place the rung: 12 reps pushes 8–10 to 10–12', () => {
+    const p = planWith([mkRow(37.5, 12, 'right')]);
+    expect(p.today.range).toEqual([10, 12]);
+    expect(p.today.reason).toBe('holding');
+  });
+
+  it('Too heavy keeps its drop even with high reps', () => {
+    const p = planWith([mkRow(37.5, 12, 'heavy')]);
+    expect(p.today.reason).toBe('weight_down');
+    expect(p.today.range).toEqual([8, 10]);
+  });
+});
 });

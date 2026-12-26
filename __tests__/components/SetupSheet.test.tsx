@@ -2110,7 +2110,7 @@ describe('d22 — Fix past sets: the SetupSheet button and the Floor\'s shared s
     vi.spyOn(WorkoutService, 'readSetupLoadBasis').mockResolvedValue(
       ok({ rows: 4, sessions: 4, sets: 4, bodyweightSets: 0 }),
     );
-    const tracked = (mode: 'read-as-total' | 'halve-numbers') =>
+    const tracked = (mode: 'read-as-total' | 'halve-numbers' | 'read-as-per-side' | 'double-numbers') =>
       ok({
         mode,
         rows: 4,

@@ -21,6 +21,7 @@ export {
   scopeLoadBasisRows,
   loadBasisSnapshotOf,
   halfWeightKg,
+  doubleWeightKg,
   type LoadBasisChangeMode,
   type LoadBasisCandidateRow,
   type MatchedLoadBasisRow,

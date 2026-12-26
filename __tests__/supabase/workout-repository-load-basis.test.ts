@@ -267,7 +267,7 @@ describe('d22 — readSetupLoadBasis: the setup\'s per-side rows, all time, coun
 
     // d26: the read also lists the sessions those rows belong to (no
     // stored start in this fixture, so in meeting order).
-    expect(res).toEqual({
+    expect(res).toMatchObject({
       success: true,
       data: {
         rows: 3,
@@ -277,6 +277,13 @@ describe('d22 — readSetupLoadBasis: the setup\'s per-side rows, all time, coun
         sessionList: [
           { sessionId: 's1', startedAt: '', sets: 3, weightedSets: 3, latestWeightKg: 27.2155, latestReps: null },
           { sessionId: 's2', startedAt: '', sets: 3, weightedSets: 2, latestWeightKg: 27.2155, latestReps: null },
+        ],
+        // Q47: the setup's total-basis history (the explicit total row
+        // and the legacy row that resolves to total) rides in the read.
+        totalSummary: { rows: 2, sessions: 2, sets: 2, bodyweightSets: 0 },
+        totalSessionList: [
+          { sessionId: 'session-total-row', startedAt: '', sets: 1, weightedSets: 1, latestWeightKg: 27.2155, latestReps: null },
+          { sessionId: 'session-legacy-basis', startedAt: '', sets: 1, weightedSets: 1, latestWeightKg: 27.2155, latestReps: null },
         ],
       },
     });
@@ -716,4 +723,56 @@ describe('d26 — the scope: only the sessions it lists are written or counted; 
     expect(absent).toEqual(withNull);
     expect(basisUpdates).toEqual([{ basis: 'total', ids: ['a1', 'b1', 'b2', 'c1'] }]);
   });
+
+
+describe('Q47 — the other direction: total history read as per hand, or totals kept with doubled numbers', () => {
+  it('read-as-per-side flips total rows to per-side and keeps the numbers; per-side rows are untouched; the snapshot keeps the total basis', async () => {
+    addRow('t1', { basis: 'total', weights: [37.5, 37.5] });
+    addRow('p1', { basis: 'per-side', weights: [10] });
+
+    const res = await WorkoutService.changeSetupLoadBasisTracked(
+      'Bulgarian Split Squat',
+      null,
+      'read-as-per-side',
+    );
+
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.mode).toBe('read-as-per-side');
+    expect(res.data.rows).toBe(1);
+    expect(res.data.sets).toBe(2);
+    expect(res.data.changedRows).toEqual([{ id: 't1', previousBasis: 'total' }]);
+    expect(res.data.changedSets).toEqual([]);
+    expect(basisUpdates).toEqual([{ basis: 'per-side', ids: ['t1'] }]);
+    expect(setUpdates).toEqual([]);
+    expect(sets.map((x) => x.weight)).toEqual([37.5, 37.5, 10]);
+    expect(rows.find((r) => r.id === 'p1')?.load_basis).toBe('per-side');
+  });
+
+  it('double-numbers keeps total rows and doubles every weighted set by id; the snapshot carries each previous weight', async () => {
+    addRow('t1', { basis: 'total', weights: [37.5, 38] });
+    addRow('p1', { basis: 'per-side', weights: [10] });
+
+    const res = await WorkoutService.changeSetupLoadBasisTracked(
+      'Bulgarian Split Squat',
+      null,
+      'double-numbers',
+    );
+
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.mode).toBe('double-numbers');
+    expect(res.data.rows).toBe(1);
+    expect(res.data.sets).toBe(2);
+    expect(res.data.changedRows).toEqual([{ id: 't1', previousBasis: 'total' }]);
+    expect(res.data.changedSets).toEqual([
+      { id: 't1-set-0', previousWeight: 37.5 },
+      { id: 't1-set-1', previousWeight: 38 },
+    ]);
+    expect(basisUpdates).toEqual([]);
+    expect(sets.find((x) => x.id === 't1-set-0')?.weight).toBe(75);
+    expect(sets.find((x) => x.id === 't1-set-1')?.weight).toBe(76);
+    expect(sets.find((x) => x.id === 'p1-set-0')?.weight).toBe(10);
+  });
+});
 });

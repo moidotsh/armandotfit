@@ -194,7 +194,11 @@ export type RelabelLabelResolver = (row: RelabelCandidateRow) => string | null;
  * - `'halve-numbers'` — the rows keep `'per-side'`; every logged set's
  *   stored weight is halved (60 becomes 30 per hand, 60 total).
  */
-export type LoadBasisChangeMode = 'read-as-total' | 'halve-numbers';
+export type LoadBasisChangeMode =
+  | 'read-as-total'
+  | 'halve-numbers'
+  | 'read-as-per-side'
+  | 'double-numbers';
 
 /** One candidate row as the load-basis paths read it: the columns the
  * label resolution needs, the stored basis, the session it belongs to,
@@ -278,6 +282,11 @@ export interface SetupLoadBasisSession {
  * repository always fills it. */
 export interface SetupLoadBasisRead extends SetupLoadBasisSummary {
   sessionList?: SetupLoadBasisSession[];
+  /** Q47: the setup's TOTAL-basis history (rows entered as a total
+   *  before the station was read per hand) — the same computed summary
+   *  and SESSIONS list as the per-side side above. */
+  totalSummary?: SetupLoadBasisSummary;
+  totalSessionList?: SetupLoadBasisSession[];
 }
 
 /** The per-session scope of a tracked change (d26): only rows whose
@@ -1465,8 +1474,14 @@ export class WorkoutRepository
       if (exerciseIds.length === 0) return ok({ ...summarizeLoadBasisRows([]), sessionList: [] });
 
       const rows = await this.selectLoadBasisCandidatesPaged(exerciseIds, userId);
-      const matched = selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis);
-      return ok({ ...summarizeLoadBasisRows(matched), sessionList: summarizeLoadBasisSessions(matched) });
+      const matched = selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis, 'per-side');
+      const matchedTotal = selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis, 'total');
+      return ok({
+        ...summarizeLoadBasisRows(matched),
+        sessionList: summarizeLoadBasisSessions(matched),
+        totalSummary: summarizeLoadBasisRows(matchedTotal),
+        totalSessionList: summarizeLoadBasisSessions(matchedTotal),
+      });
     } catch (e) {
       return this.handleError('readSetupLoadBasis', e);
     }
@@ -1517,8 +1532,13 @@ export class WorkoutRepository
       const exerciseIds = await this.resolveExerciseIdsByName(targetName, userId);
       if (exerciseIds.length === 0) return ok(emptyLoadBasisResult(mode));
 
+      const sourceBasis: LoadBasis =
+        mode === 'read-as-per-side' || mode === 'double-numbers' ? 'total' : 'per-side';
       const rows = await this.selectLoadBasisCandidatesPaged(exerciseIds, userId);
-      const matched = scopeLoadBasisRows(selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis), scope);
+      const matched = scopeLoadBasisRows(
+        selectLoadBasisRows(rows, setupLabel, resolveLabel, resolveBasis, sourceBasis),
+        scope,
+      );
       const summary = summarizeLoadBasisRows(matched);
 
       const changedRows: LoadBasisRowSnapshot[] = [];
@@ -1528,13 +1548,17 @@ export class WorkoutRepository
       for (let i = 0; i < matched.length; i += WorkoutRepository.RELABEL_CHUNK_SIZE) {
         const chunk = matched.slice(i, i + WorkoutRepository.RELABEL_CHUNK_SIZE);
         try {
-          if (mode === 'read-as-total') {
-            await this.writeLoadBasisByRows(chunk.map((row) => row.id), 'total');
+          if (mode === 'read-as-total' || mode === 'read-as-per-side') {
+            const target: LoadBasis = mode === 'read-as-total' ? 'total' : 'per-side';
+            await this.writeLoadBasisByRows(chunk.map((row) => row.id), target);
             changedRows.push(...chunk.map((row) => ({ id: row.id, previousBasis: row.previousBasis })));
           } else {
             // Sets land value by value; a row counts as changed once
             // every one of its weighted sets landed.
-            const landed = await this.halveSetsOfRows(chunk, changedSets);
+            const landed =
+              mode === 'double-numbers'
+                ? await this.doubleSetsOfRows(chunk, changedSets)
+                : await this.halveSetsOfRows(chunk, changedSets);
             changedRows.push(
               ...chunk
                 .filter((row) => landed.has(row.id))
@@ -1549,7 +1573,14 @@ export class WorkoutRepository
           // halving mode: nothing was to be written for it.)
           complete = false;
           const landedIds = new Set(changedRows.map((row) => row.id));
-          const pendingRows = matched.slice(i).filter((row) => mode === 'read-as-total' || hasWeightedSets(row));
+          const pendingRows = matched
+            .slice(i)
+            .filter(
+              (row) =>
+                mode === 'read-as-total' ||
+                mode === 'read-as-per-side' ||
+                hasWeightedSets(row),
+            );
           for (const row of pendingRows) if (!landedIds.has(row.id)) failed.push(row.id);
           break;
         }
@@ -1738,6 +1769,45 @@ export class WorkoutRepository
       }
       for (const [half, ids] of byHalf) {
         await this.writeSetWeightByIds(ids, half);
+      }
+      for (const set of chunk) landedSets.push({ id: set.id, previousWeight: set.previousWeight });
+    }
+    const landedIds = new Set(landedSets.map((set) => set.id));
+    const landedRows = new Set<string>();
+    for (const row of rows) {
+      if (!hasWeightedSets(row)) continue;
+      const mine = (row.logged_sets ?? []).filter((set) => set.weight != null);
+      if (mine.every((set) => landedIds.has(set.id))) landedRows.add(row.id);
+    }
+    return landedRows;
+  }
+
+  /** The double-numbers write (Q47): every weighted set under the rows
+   *  is written at twice its stored weight (kg, 2 decimals), same shape
+   *  as the halving write and the same exact snapshot. */
+  private async doubleSetsOfRows(
+    rows: ReadonlyArray<MatchedLoadBasisRow>,
+    landedSets: LoadBasisSetSnapshot[],
+  ): Promise<Set<string>> {
+    const pending: Array<{ rowId: string; id: string; previousWeight: number }> = [];
+    for (const row of rows) {
+      for (const set of row.logged_sets ?? []) {
+        if (set.weight == null) continue;
+        pending.push({ rowId: row.id, id: set.id, previousWeight: Number(set.weight) });
+      }
+    }
+    const chunkSize = WorkoutRepository.RELABEL_CHUNK_SIZE;
+    for (let i = 0; i < pending.length; i += chunkSize) {
+      const chunk = pending.slice(i, i + chunkSize);
+      const byDouble = new Map<number, string[]>();
+      for (const set of chunk) {
+        const doubled = doubleWeightKg(set.previousWeight);
+        const ids = byDouble.get(doubled) ?? [];
+        ids.push(set.id);
+        byDouble.set(doubled, ids);
+      }
+      for (const [weight, ids] of byDouble) {
+        await this.writeSetWeightByIds(ids, weight);
       }
       for (const set of chunk) landedSets.push({ id: set.id, previousWeight: set.previousWeight });
     }
@@ -1976,6 +2046,12 @@ export function loadBasisSnapshotOf(result: LoadBasisSnapshot): LoadBasisSnapsho
     return Math.round(weightKg * 50 + 1e-9) / 100;
   }
 
+/** The stored weight doubled for the `double-numbers` write (Q47; kg, 2
+ *  decimals). */
+export function doubleWeightKg(weightKg: number): number {
+  return Math.round(weightKg * 200 + 1e-9) / 100;
+}
+
   function hasWeightedSets(row: Pick<LoadBasisCandidateRow, 'logged_sets'>): boolean {
     return (row.logged_sets ?? []).some((set) => set.weight != null);
   }
@@ -1997,13 +2073,14 @@ export function loadBasisSnapshotOf(result: LoadBasisSnapshot): LoadBasisSnapsho
     setupLabel: string | null,
     resolveLabel: RelabelLabelResolver,
     resolveBasis: LoadBasisResolver = columnLoadBasis,
+    basis: LoadBasis = 'per-side',
   ): MatchedLoadBasisRow[] {
     const target = normalizeSetupLabel(setupLabel)?.toLowerCase() ?? null;
     const matched: MatchedLoadBasisRow[] = [];
     for (const row of rows) {
       const resolved = normalizeSetupLabel(resolveLabel(row)) ?? null;
       if ((resolved?.toLowerCase() ?? null) !== target) continue;
-      if (resolveBasis(row) !== 'per-side') continue;
+      if (resolveBasis(row) !== basis) continue;
       matched.push({ ...row, previousBasis: toLoadBasis(row.load_basis) });
     }
     return matched;

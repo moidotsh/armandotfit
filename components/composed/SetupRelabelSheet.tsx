@@ -95,6 +95,11 @@ export const BASIS_ARM_WINDOW_MS = 4000;
 /** The one sentence that says what is wrong, in plain words (d22). */
 export const LOAD_BASIS_EXPLAIN =
   'These sets were entered per hand: the number you typed was read as one of two equal weights and doubled.';
+
+/** Q47 — the same sentence for the other direction: history entered as
+ *  a total, for a setup read per hand today. */
+export const LOAD_BASIS_TOTAL_HISTORY_EXPLAIN =
+  "These sets were entered as a total: the number you typed was read as the whole load. They can be read as one hand's weight instead.";
 /** Printed after the LOAD BASIS undo lands. */
 export const LOAD_BASIS_RESTORED_TEXT = 'Restored.';
 
@@ -609,11 +614,12 @@ export const LOAD_BASIS_NONE_PICKED = 'Per hand. No sessions picked, nothing wil
 export function formatBasisSessionLine(
   session: Pick<SetupLoadBasisSession, 'sets' | 'weightedSets' | 'latestWeightKg'>,
   unit: WeightUnit,
+  basis: LoadBasis = 'per-side',
 ): string {
   if (session.latestWeightKg == null || session.latestWeightKg <= 0) {
     return `${pluralSets(session.sets)}, no weight`;
   }
-  return `${formatSingleWeightForGap(session.latestWeightKg, 'per-side', unit)} · ${pluralSets(session.weightedSets)}`;
+  return `${formatSingleWeightForGap(session.latestWeightKg, basis, unit)} · ${pluralSets(session.weightedSets)}`;
 }
 
 /** One SESSIONS row's first line: the date the receipt list prints. */
@@ -653,12 +659,50 @@ export function scopeBasisFigures(
 export function formatBasisResultText(
   mode: LoadBasisChangeMode,
   sets: number,
-  figures: { weight: string; half: string },
+  figures: { weight: string; half: string; total?: string },
 ): string {
   if (mode === 'read-as-total') {
     return `Read ${pluralSets(sets)} as totals. ${figures.weight} is now ${figures.weight} total.`;
   }
+  if (mode === 'read-as-per-side') {
+    return `Read ${pluralSets(sets)} as per-hand. ${figures.weight} is now ${figures.weight} per hand (${figures.total ?? ''} total).`;
+  }
+  if (mode === 'double-numbers') {
+    return `Doubled ${pluralSets(sets)}. ${figures.weight} is now ${figures.total ?? ''} total.`;
+  }
   return `Halved ${pluralSets(sets)}. ${figures.weight} is now ${figures.half} per hand.`;
+}
+
+/** Q47 — the fact line for TOTAL-basis history of a per-hand setup. */
+export function formatBasisTotalHistoryFactLine(
+  summary: Pick<SetupLoadBasisSummary, 'sets' | 'sessions'>,
+  figures: { weight: string; half: string },
+): string {
+  const sessions = summary.sessions === 1 ? '1 session' : `${summary.sessions} sessions`;
+  return `Total. ${pluralSets(summary.sets)} in ${sessions}, the latest ${figures.weight} total (${figures.half} per hand).`;
+}
+
+/** Q47 — option copy for reading total history as per-hand (numbers
+ *  stay, each row becomes per-side: the effective load doubles). */
+export function formatBasisPerHandOption(
+  sets: number,
+  figures: { weight: string; total: string },
+): { first: string; second: string } {
+  return {
+    first: `${figures.weight} stays ${figures.weight} per hand (${figures.total} total). Same for all ${pluralSets(sets)}.`,
+    second: "Next sessions stay per hand: type one hand's weight.",
+  };
+}
+
+/** Q47 — option copy for keeping total basis and doubling the numbers. */
+export function formatBasisDoubleOption(
+  sets: number,
+  figures: { weight: string; total: string },
+): { first: string; second: string } {
+  return {
+    first: `${figures.weight} becomes ${figures.total} total. Same for all ${pluralSets(sets)}.`,
+    second: 'Next sessions open on total: type the weight you carry.',
+  };
 }
 
 /** The two options, in order: total leads (the app's default from d23
@@ -668,6 +712,20 @@ const BASIS_OPTIONS: ReadonlyArray<{ mode: LoadBasisChangeMode; title: string }>
   { mode: 'read-as-total', title: 'Read as totals' },
   { mode: 'halve-numbers', title: 'Keep per hand, halve the numbers' },
 ];
+
+/** Q47 — the total-basis history's two options, symmetric: numbers stay
+ *  and the rows become per-hand, or totals stay and the numbers double. */
+const TOTAL_BASIS_OPTIONS: ReadonlyArray<{ mode: LoadBasisChangeMode; title: string }> = [
+  { mode: 'read-as-per-side', title: 'Read as per hand' },
+  { mode: 'double-numbers', title: 'Keep total, double the numbers' },
+];
+
+const BASIS_MODE_SLUG: Record<LoadBasisChangeMode, string> = {
+  'read-as-total': 'total',
+  'halve-numbers': 'half',
+  'read-as-per-side': 'per-hand',
+  'double-numbers': 'double',
+};
 
 // ──────────────────────────────────────────────────────────────────────
 // Shared sheet
@@ -729,15 +787,30 @@ export function SetupRelabelSheet({
   const busy = busyMode !== null || basisBusy !== null;
   const setupKeyId = setup?.key ?? null;
   const setupLabel = setup?.label ?? null;
-  const basisSectionVisible = setup != null && setup.basis === 'per-side' && (basisSummary?.sets ?? 0) > 0;
+  const basisTotalSummary = basisSummary?.totalSummary ?? null;
+  const basisSideSets = basisSummary?.sets ?? 0;
+  const basisTotalSets = basisTotalSummary?.sets ?? 0;
+  const basisGroup: 'per-side' | 'total' | null =
+    setup != null && setup.basis === 'per-side'
+      ? basisSideSets > 0
+        ? 'per-side'
+        : basisTotalSets > 0
+          ? 'total'
+          : null
+      : null;
+  const basisSectionVisible = basisGroup !== null;
+  const basisActiveSummary =
+    basisGroup === 'total' ? basisTotalSummary : basisSummary;
 
   // d26: the scope. When the read listed its sessions, every figure is
   // computed over the INCLUDED ones (unchecked sessions are out of the
   // fact line, both options, the plate and the write); without a list
   // the read's own summary and the setup row speak, as before.
+  const basisSessionSource =
+    basisGroup === 'total' ? basisSummary?.totalSessionList : basisSummary?.sessionList;
   const basisScope = useMemo(
-    () => (basisSummary?.sessionList ? scopeBasisFigures(basisSummary.sessionList, basisExcluded) : null),
-    [basisSummary, basisExcluded],
+    () => (basisSessionSource ? scopeBasisFigures(basisSessionSource, basisExcluded) : null),
+    [basisSessionSource, basisExcluded],
   );
 
   // Reset form state whenever the sheet opens on a different setup.
@@ -953,10 +1026,13 @@ export function SetupRelabelSheet({
     () =>
       basisScope
         ? { sets: basisScope.sets, sessions: basisScope.sessions }
-        : { sets: basisSummary?.sets ?? 0, sessions: basisSummary?.sessions ?? 0 },
-    [basisScope, basisSummary],
+        : {
+            sets: basisActiveSummary?.sets ?? 0,
+            sessions: basisActiveSummary?.sessions ?? 0,
+          },
+    [basisScope, basisActiveSummary],
   );
-  const basisSessionRows = basisSummary?.sessionList ?? [];
+  const basisSessionRows = basisSessionSource ?? [];
   const basisNoneIncluded = basisScope?.included.length === 0;
   // run 20b - the setup's sides (its stored fact, else the lift's
   // default) name the side in the fact line and say the one-rep volume.
@@ -964,7 +1040,9 @@ export function SetupRelabelSheet({
   const basisFactText = basisNoneIncluded
     ? LOAD_BASIS_NONE_PICKED
     : basisFiguresNow
-      ? formatBasisFactLine(basisCounts, basisFiguresNow, basisSide)
+      ? basisGroup === 'total'
+        ? formatBasisTotalHistoryFactLine(basisCounts, basisFiguresNow)
+        : formatBasisFactLine(basisCounts, basisFiguresNow, basisSide)
       : null;
 
   const handlePickBasisOption = useCallback(
@@ -1332,7 +1410,7 @@ export function SetupRelabelSheet({
                       style={[styles.meta, { color: colors.textMuted }]}
                       testID={`${testID}-basis-explain`}
                     >
-                      {LOAD_BASIS_EXPLAIN}
+                      {basisGroup === 'total' ? LOAD_BASIS_TOTAL_HISTORY_EXPLAIN : LOAD_BASIS_EXPLAIN}
                     </Text>
                     {basisSummary && basisFactText ? (
                       <>
@@ -1356,7 +1434,11 @@ export function SetupRelabelSheet({
                                   <MobileCheckboxItem
                                     testID={`${testID}-basis-session-${session.sessionId}-toggle`}
                                     title={formatBasisSessionDate(session.startedAt)}
-                                    subtitle={formatBasisSessionLine(session, unit)}
+                                    subtitle={formatBasisSessionLine(
+                                      session,
+                                      unit,
+                                      basisGroup === 'total' ? 'total' : 'per-side',
+                                    )}
                                     checked={!basisExcluded.includes(session.sessionId)}
                                     onToggle={() => handleToggleBasisSession(session.sessionId)}
                                   />
@@ -1367,13 +1449,17 @@ export function SetupRelabelSheet({
                         ) : null}
                         {basisFiguresNow ? (
                         <View style={[styles.register, { borderTopColor: colors.text }]}>
-                          {BASIS_OPTIONS.map((option) => {
+                          {(basisGroup === 'total' ? TOTAL_BASIS_OPTIONS : BASIS_OPTIONS).map((option) => {
                             const isSelected = basisChoice === option.mode;
-                            const slug = option.mode === 'read-as-total' ? 'total' : 'half';
+                            const slug = BASIS_MODE_SLUG[option.mode];
                             const lines =
                               option.mode === 'read-as-total'
                                 ? formatBasisTotalOption(basisCounts.sets, basisFiguresNow)
-                                : formatBasisHalfOption(basisCounts.sets, basisFiguresNow);
+                                : option.mode === 'halve-numbers'
+                                  ? formatBasisHalfOption(basisCounts.sets, basisFiguresNow)
+                                  : option.mode === 'read-as-per-side'
+                                    ? formatBasisPerHandOption(basisCounts.sets, basisFiguresNow)
+                                    : formatBasisDoubleOption(basisCounts.sets, basisFiguresNow);
                             return (
                               <Pressable
                                 key={option.mode}
