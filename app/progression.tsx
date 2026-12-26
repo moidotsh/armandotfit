@@ -4,7 +4,9 @@
 // followed by the streak as a poster figure at 112/700 (96 on windows
 // 667 tall or less) in primary ink (not red) and "Day streak · Best N"
 // in mobileBody secondary ink. Beneath it sit the 44px ruled "Out sick
-// today?" row and the whole-fact totals line. "Personal bests" opens
+// today?" row, the "Mark a past day off" row (a calendar sheet marks any
+// past date, a sick day or a holiday, in the same sickDays list the
+// streak reads through) and the whole-fact totals line. "Personal bests" opens
 // with a 2px ink rule and 56px ruled rows ranked by estimated max
 // (wrapping name and setup at left, estimated max and best set with
 // date at right). "Records by date" keeps brandText red on each record
@@ -16,7 +18,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ChevronRight } from '@tamagui/lucide-icons-2';
-import { EmptyState } from '../components/MobilePremium';
+import { CalendarGrid, EmptyState, MobilePrimaryButton, MobileSheet } from '../components/MobilePremium';
 import { LoadingSpinner } from '../components/primitives';
 import { BoardShell } from '../components/composed';
 import { useAppTheme } from '../context';
@@ -208,6 +210,17 @@ function localTodayKey(): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+/** 'YYYY-MM-DD' → 'Dec 25' (with the year when it is not this year). */
+function formatDayOff(ymd: string): string {
+  const d = new Date(`${ymd}T12:00:00`);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
 export default function ProgressionScreen() {
   const { colors } = useAppTheme();
   const { height: windowHeight } = useWindowDimensions();
@@ -236,6 +249,28 @@ export default function ProgressionScreen() {
       { onError: (err) => logger.warn('mutations', 'sick-day update failed:', err.message) },
     );
   }, [profileReady, outSick, sickDays, todayKey, updateProfile]);
+
+  // A PAST DAY OFF — a calendar sheet marks any date up to today as a
+  // sick day or a holiday in the same sickDays list, so a streak the
+  // gym's closure broke reads through it exactly like today's mark.
+  const [dayOffOpen, setDayOffOpen] = React.useState(false);
+  const [dayOffPick, setDayOffPick] = React.useState<string | null>(null);
+  const pickedIsMarked = dayOffPick != null && sickDays.includes(dayOffPick);
+  const openDayOffSheet = React.useCallback(() => {
+    setDayOffPick(null);
+    setDayOffOpen(true);
+  }, []);
+  const confirmDayOff = React.useCallback(() => {
+    if (!profileReady || dayOffPick == null) return;
+    const next = pickedIsMarked
+      ? sickDays.filter((d) => d !== dayOffPick)
+      : [...sickDays, dayOffPick].sort();
+    updateProfile.mutate(
+      { sickDays: next },
+      { onError: (err) => logger.warn('mutations', 'day-off update failed:', err.message) },
+    );
+    setDayOffOpen(false);
+  }, [profileReady, dayOffPick, pickedIsMarked, sickDays, updateProfile]);
 
   const historyQuery = useSessionHistory();
 
@@ -324,6 +359,66 @@ export default function ProgressionScreen() {
               {outSick ? 'Out sick — tap to return' : 'Out sick today?'}
             </Text>
           </Pressable>
+
+          {/* A past day off — the calendar sheet (up to today). */}
+          <Pressable
+            onPress={openDayOffSheet}
+            accessibilityRole="button"
+            accessibilityLabel="Mark a past day off — a sick day or a holiday"
+            accessibilityState={{ disabled: !profileReady }}
+            style={({ pressed }) => [
+              styles.dayOffRow,
+              { borderBottomColor: colors.border },
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
+            testID="day-off-mark"
+          >
+            <Text style={[styles.sickWord, { color: colors.text }]}>
+              Mark a past day off
+            </Text>
+            <ChevronRight size={20} color={colors.textMuted} />
+          </Pressable>
+
+          <MobileSheet
+            open={dayOffOpen}
+            onOpenChange={(open) => {
+              setDayOffOpen(open);
+              if (!open) setDayOffPick(null);
+            }}
+            title="A day off"
+            testID="day-off-sheet"
+          >
+            <Text style={[styles.dayOffLead, { color: colors.textSecondary }]}>
+              Pick the date you did not train. A sick day or a holiday reads the same: the streak reads through it.
+            </Text>
+            <CalendarGrid
+              value={dayOffPick}
+              onChange={setDayOffPick}
+              max={todayKey}
+              testID="day-off-calendar"
+            />
+            {sickDays.length > 0 ? (
+              <Text
+                style={[styles.dayOffMarked, { color: colors.textMuted }]}
+                testID="day-off-marked"
+              >
+                {`Marked: ${[...sickDays].sort().reverse().map(formatDayOff).join(', ')}`}
+              </Text>
+            ) : null}
+            <View style={styles.dayOffAction}>
+              <MobilePrimaryButton
+                onPress={confirmDayOff}
+                disabled={!profileReady || dayOffPick == null}
+                testID="day-off-confirm"
+              >
+                {dayOffPick == null
+                  ? 'Pick a date'
+                  : pickedIsMarked
+                    ? `Remove ${formatDayOff(dayOffPick)}`
+                    : `Mark ${formatDayOff(dayOffPick)} off`}
+              </MobilePrimaryButton>
+            </View>
+          </MobileSheet>
 
           {/* Totals — one whole-fact line. */}
           <View style={styles.totalsBlock}>
@@ -464,6 +559,26 @@ const styles = StyleSheet.create({
   },
   sickWord: {
     ...theme.typography.mobileMeta,
+  },
+  dayOffRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    borderBottomWidth: 1,
+  },
+  dayOffLead: {
+    ...theme.typography.mobileBody,
+    marginBottom: 8,
+  },
+  dayOffMarked: {
+    ...theme.typography.mobileMeta,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  dayOffAction: {
+    marginTop: 8,
   },
   totalsBlock: {
     marginTop: 16,
