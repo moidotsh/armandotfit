@@ -563,7 +563,7 @@ export default function ProgramScreen() {
       ? splitsFor(liveProgram.split, programEdition).length
       : liveRotationLength(liveProgram);
     const liveStatement = liveProgram.kind === 'edition'
-      ? `Full body, ${liveDays} days, two ways.`
+      ? 'Full body, two ways.'
       : `${liveProgramLabel(liveProgram)} — ${liveDays} days.`;
     // THE LIVE ONE PINS TO THE TOP (owner, 2026-12-26): the card that
     // carries the Live badge is the first card. The two-a-day card is

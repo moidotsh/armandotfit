@@ -92,7 +92,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     const text = overview.textContent ?? '';
 
     expect(text).toContain(`Program${FACT_JOIN}Version 1`);
-    expect(text).toContain('Full body, 4 days, two ways.');
+    expect(text).toContain('Full body, two ways.');
     expect(text).toContain('Live');
     expect(text).toContain('sessions a week');
     expect(text).toContain('Day 1');
@@ -105,7 +105,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     expect(queryByText('OTHER SPLITS')).toBeNull();
 
     // Statement at mobileHero (40/700), wrapping.
-    const statement = getByText('Full body, 4 days, two ways.');
+    const statement = getByText('Full body, two ways.');
     expect(flattenedStyle(statement).fontSize).toBe(theme.typography.mobileHero.fontSize);
     expect(reactProps(statement).numberOfLines).toBeUndefined();
 
