@@ -214,22 +214,23 @@ describe('the core swap — the Floor Crunch carries the upper-abs slot in every
   }
 });
 
-// The owner's add (2026-12-26): Bicycle Crunch (air-bike) rides right
-// after the Floor Crunch on Days 2 and 4 of the lower-focus one-a-day
-// edition only, at 2-3 x 15-20, plain floor.
-describe('the Bicycle Crunch follows the Floor Crunch in FEMALE_ONE_A_DAY_SPLITS', () => {
-  it('Days 2 and 4: Floor Crunch then Bicycle Crunch (2-3 x 15-20); Days 1 and 3 carry none', () => {
+// The owner's oblique slot (2026-12-26): Russian Twist (russian-twist,
+// obliques-only bilateral rotation) rides right after the Floor Crunch
+// on Days 2 and 4 of the lower-focus one-a-day edition only, at
+// 2-3 x 15-20, plain floor. Bicycle Crunch held it first the same day.
+describe('the Russian Twist follows the Floor Crunch in FEMALE_ONE_A_DAY_SPLITS', () => {
+  it('Days 2 and 4: Floor Crunch then Russian Twist (2-3 x 15-20); Days 1 and 3 carry none', () => {
     for (const day of FEMALE_ONE_A_DAY_SPLITS) {
       const session = day.session;
       const idx = session.findIndex((s) => s.exercise === 'floor-crunch');
       if (day.day === 2 || day.day === 4) {
         expect(idx, `day ${day.day}`).toBeGreaterThanOrEqual(0);
-        expect(session[idx + 1]?.exercise, `day ${day.day}`).toBe('air-bike');
+        expect(session[idx + 1]?.exercise, `day ${day.day}`).toBe('russian-twist');
         expect(session[idx + 1]?.setupLabel, `day ${day.day}`).toBeUndefined();
         expect(session[idx + 1]?.sets).toEqual([2, 3]);
         expect(session[idx + 1]?.reps).toEqual([15, 20]);
       } else {
-        expect(session.some((s) => s.exercise === 'air-bike'), `day ${day.day}`).toBe(false);
+        expect(session.some((s) => s.exercise === 'russian-twist'), `day ${day.day}`).toBe(false);
       }
     }
   });

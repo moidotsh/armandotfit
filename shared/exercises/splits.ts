@@ -68,8 +68,9 @@ export type ExerciseKey =
   // stay catalog keys. In UPPER_LOWER_STARTER, Lower A's Floor Crunch
   // became cable-wood-chop (obliques) so Lower A and Lower B differ
   // under A/B variety (Lower B now carries the Floor Crunch).
-  // air-bike (Bicycle Crunch) sits right after the Floor Crunch on
-  // Days 2 and 4 of FEMALE_ONE_A_DAY_SPLITS only (owner, 2026-12-26).
+  // russian-twist (Russian Twist) sits right after the Floor Crunch on
+  // Days 2 and 4 of FEMALE_ONE_A_DAY_SPLITS only (owner, 2026-12-26:
+  // Bicycle Crunch gave way to the obliques-only bilateral rotation).
   // Standing Machine Calf Raise became Seated Calf Raise everywhere it
   // appeared; the paired Legs B / Lower B days that already carried the
   // Seated Calf Raise now carry Single-Leg Calf Raise for A/B variety
@@ -84,7 +85,7 @@ export type ExerciseKey =
   | 'machine-overhead-tricep-extension'
   | 'close-grip-bench-press'
   | 'barbell-skull-crusher'
-  | 'air-bike'
+  | 'russian-twist'
   | 'cable-wood-chop'
   | 'cable-rope-crunch'
   | 'floor-crunch'
@@ -395,7 +396,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'air-bike', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'russian-twist', sets: [2, 3], reps: [15, 20] },
       // Small muscle, low CNS: the full ladder.
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10], repsCap: [15, 20] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
@@ -426,7 +427,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'air-bike', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'russian-twist', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       // A mid cap: heavy rows at 15-20 stop being rows.
