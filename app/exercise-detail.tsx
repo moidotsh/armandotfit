@@ -2,10 +2,10 @@
 // THE SPEC SHEET (docs/architecture/interval-thesis.md §8; redesign
 // run d10, owner 2026-12-12): "What is this lift?" The NAME is the
 // statement — the hero rank (40/700), wrapping, never cut. THE PLATE
-// is a still box: one 1px border frame, the two figures (start and
-// finish) side by side at equal widths, 4 between them, each printed
-// monochrome — an engraving, not a photo, and nothing loops (the
-// crossfade and its keyframes are gone: THE STILL SYSTEM). Under it,
+// is one moving frame: the A -> B crossfade the Floor's HOW-TO already
+// runs (shared/exercises/plateLoop.ts), printed monochrome sepia — an
+// engraving, not a photo; one tap holds the frame, one more releases
+// it. Under it,
 // every section opens on a label in plain words, in caps, muted:
 // YOUR BEST (the number to beat — the selected setup's last top set
 // as a register line, the FIGURE in red, the label never), TRAJECTORY
@@ -20,6 +20,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   Image,
   Pressable,
   StyleSheet,
@@ -58,6 +59,7 @@ import {
   useWeightUnit,
 } from '../hooks';
 import {
+  COPY_MIDDOT,
   COPY_MULTIPLY,
   deriveExerciseVolumeByWeek,
   deriveTrajectory,
@@ -84,6 +86,8 @@ import {
   equipmentSlugs,
   type MuscleSlug,
 } from '../shared/exercises';
+import { plateOffsetFor } from '../shared/exercises/plateOffsets';
+import { IS_WEB, injectPlateKeyframes, plateLoopCss } from '../shared/exercises/plateLoop';
 import { INTERVAL, theme, PAGE_GUTTER, PRESS_DIP } from '../constants';
 import {
   cardioStationBySlug,
@@ -139,6 +143,53 @@ export default function ExerciseDetailScreen() {
   const addCardioToDraft = useWorkoutStore((s) => s.addCardioToDraft);
 
   const exercise = query.data;
+  // THE PLATE LOOP — the A -> B crossfade, the same choreography the
+  // Floor's HOW-TO runs (shared/exercises/plateLoop.ts): web plays the
+  // injected CSS keyframes, native runs an Animated opacity loop. One
+  // tap holds the frame, one more releases it.
+  const [platePaused, setPlatePaused] = useState(false);
+  const plateBOpacity = useRef(new Animated.Value(0)).current;
+  const plateLoop = useRef<Animated.CompositeAnimation | null>(null);
+  const startPlateLoop = useCallback(() => {
+    plateLoop.current?.stop();
+    plateBOpacity.setValue(0);
+    plateLoop.current = Animated.loop(
+      Animated.sequence([
+        Animated.timing(plateBOpacity, {
+          toValue: 1,
+          duration: 600,
+          delay: 1000,
+          useNativeDriver: false,
+        }),
+        Animated.timing(plateBOpacity, {
+          toValue: 0,
+          duration: 600,
+          delay: 1000,
+          useNativeDriver: false,
+        }),
+      ]),
+    );
+    plateLoop.current.start();
+  }, [plateBOpacity]);
+  const stopPlateLoop = useCallback(() => {
+    plateLoop.current?.stop();
+    plateBOpacity.setValue(0);
+  }, [plateBOpacity]);
+  const platePaired = Boolean(exercise?.image && exercise?.imageB);
+  const plateOffset = plateOffsetFor(slug ?? '');
+  injectPlateKeyframes();
+  useEffect(() => {
+    if (IS_WEB) return;
+    if (!platePaired || platePaused) {
+      stopPlateLoop();
+      return;
+    }
+    startPlateLoop();
+  }, [platePaired, platePaused, startPlateLoop, stopPlateLoop]);
+  useEffect(() => {
+    setPlatePaused(false);
+    stopPlateLoop();
+  }, [slug, stopPlateLoop]);
   const sessions = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
   const historyWindowFull = sessions.length >= HISTORY_LIMIT;
 
@@ -394,42 +445,63 @@ export default function ExerciseDetailScreen() {
             {exercise.name}
           </Text>
 
-          {/* THE PLATE — a still box: one 1px frame, the two figures
-              side by side at equal widths, 4 between them, each printed
-              monochrome. Nothing loops and nothing flips: the two
-              frames are simply both there. */}
+          {/* THE PLATE — one frame that moves: the A -> B crossfade
+              the HOW-TO already runs (shared/exercises/plateLoop.ts).
+              One 1px frame, the figure at full width, monochrome sepia;
+              one tap holds the frame, one more releases it. */}
           {exercise.image ? (
-            <View
-              accessibilityRole="image"
+            <Pressable
+              onPress={exercise.imageB ? () => setPlatePaused((p) => !p) : undefined}
+              accessibilityRole={exercise.imageB ? 'imagebutton' : 'image'}
               accessibilityLabel={
                 exercise.imageB
-                  ? `Plate: ${exercise.name} — the start and the finish of the lift`
+                  ? `Plate: ${exercise.name} — ${platePaused ? 'held; tap to resume' : 'tap to hold'}`
                   : `Plate: ${exercise.name}`
               }
               style={[styles.plate, { borderColor: colors.border }]}
               testID="entry-plate"
             >
-              <View style={styles.plateFrame}>
+              <View style={styles.plateStack}>
                 <Image
                   source={{ uri: plateUrl(exercise.image) }}
-                  style={styles.plateImage}
+                  style={[StyleSheet.absoluteFillObject, styles.plateImage] as unknown as ImageStyle[]}
                   accessibilityElementsHidden
                   testID="entry-plate-image-a"
-                  resizeMode="contain"
+                  resizeMode="cover"
                 />
+                {exercise.imageB ? (
+                  <Animated.View
+                    style={[
+                      StyleSheet.absoluteFillObject,
+                      IS_WEB
+                        ? ([
+                            plateLoopCss,
+                            { animationPlayState: platePaused ? 'paused' : 'running' },
+                          ] as unknown as import('react-native').ViewStyle)
+                        : ({ opacity: plateBOpacity } as unknown as import('react-native').ViewStyle),
+                      {
+                        transform: plateOffset
+                          ? ([{ translateX: -plateOffset.dx, translateY: -plateOffset.dy }] as unknown as import('react-native').ViewStyle['transform'])
+                          : undefined,
+                      },
+                    ]}
+                  >
+                    <Image
+                      source={{ uri: plateUrl(exercise.imageB) }}
+                      style={[StyleSheet.absoluteFillObject, styles.plateImage] as unknown as ImageStyle[]}
+                      accessibilityElementsHidden
+                      testID="entry-plate-image-b"
+                      resizeMode="cover"
+                    />
+                  </Animated.View>
+                ) : null}
               </View>
               {exercise.imageB ? (
-                <View style={styles.plateFrame}>
-                  <Image
-                    source={{ uri: plateUrl(exercise.imageB) }}
-                    style={styles.plateImage}
-                    accessibilityElementsHidden
-                    testID="entry-plate-image-b"
-                    resizeMode="contain"
-                  />
-                </View>
+                <Text style={[styles.plateWord, { color: colors.textMuted }]}>
+                  {platePaused ? 'HELD' : `1 ${COPY_MIDDOT} 2`}
+                </Text>
               ) : null}
-            </View>
+            </Pressable>
           ) : null}
 
           {/* YOUR BEST — the last top set as a ruled row under its
@@ -788,26 +860,29 @@ const styles = StyleSheet.create({
   headline: {
     ...theme.typography.mobileHero,
   },
-  // THE PLATE — one bordered box, the frames side by side at equal
-  // widths with 4 between them; each figure prints monochrome (RN
-  // does not type `filter`; RN-web renders it — the cast keeps the
-  // literal out of ImageStyle).
+  // THE PLATE — one bordered box, one frame that crossfades A -> B at
+  // full width (RN does not type `filter`; RN-web renders it — the cast
+  // keeps the literal out of ImageStyle).
   plate: {
     borderWidth: 1,
     borderRadius: 0,
-    padding: 4,
-    gap: 4,
+    paddingVertical: 8,
     marginTop: 12,
-    flexDirection: 'row',
+    marginBottom: 8,
   },
-  plateFrame: {
-    flex: 1,
+  plateStack: {
+    position: 'relative' as const,
+    height: 220,
+    width: '100%',
   },
   plateImage: {
-    width: '100%',
-    height: 200,
     filter: 'grayscale(1) sepia(0.22) contrast(1.04) brightness(1.03)',
   } as unknown as ImageStyle,
+  plateWord: {
+    ...theme.typography.mobileEyebrow,
+    marginTop: 4,
+    textAlign: 'center',
+  },
   typeLine: {
     ...INTERVAL.whisperLine,
     marginTop: 2,

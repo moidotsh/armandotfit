@@ -119,6 +119,7 @@ import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
 import type { EffortRating, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
 import { useSyncExternalStore } from 'react';
 import { plateOffsetFor } from '../../shared/exercises/plateOffsets';
+import { IS_WEB, injectPlateKeyframes, plateLoopCss } from '../../shared/exercises/plateLoop';
 import {
   nextDefaultSessionMode,
   theme,
@@ -247,31 +248,6 @@ export function floorBoardRowParts(
     ? fullLabel.slice(setupPrefix.length)
     : null;
   return { label: block.exerciseName, sublabel, fullLabel };
-}
-
-const PLATE_LOOP_KEYFRAMES = `@keyframes plateB {
-  0%, 20% { opacity: 0; }
-  50% { opacity: 1; }
-  80%, 100% { opacity: 0; }
-}`;
-const plateLoopCss = {
-  animation: 'plateB 3s ease-in-out infinite',
-} as unknown as import('react-native').ViewStyle;
-
-// The surface seam for the plate loop: web drives the fade with the
-// injected keyframes (Library's plate runs the same rule); native has
-// no CSS engine, so the same choreography runs as an Animated opacity.
-const IS_WEB = typeof document !== 'undefined';
-
-let plateKeyframesInjected = false;
-function injectPlateKeyframes() {
-  if (typeof document === 'undefined' || plateKeyframesInjected) return;
-  plateKeyframesInjected = true;
-  if (document.getElementById('plate-loop-css')) return;
-  const style = document.createElement('style');
-  style.id = 'plate-loop-css';
-  style.textContent = PLATE_LOOP_KEYFRAMES;
-  document.head.appendChild(style);
 }
 
 /** TRAIN TOGETHER (P2) - her queued sets on her side of the set row. */
