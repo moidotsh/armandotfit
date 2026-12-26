@@ -425,6 +425,47 @@ describe('SessionTimetable', () => {
     expect(container.querySelectorAll('[testid="receipt-grid-scroll"] scrollview')).toHaveLength(0);
   });
 
+  it('drops the trailing add column when there is no fourth set to print (three sets at 350 stay one line)', () => {
+    const onAddSet = vi.fn();
+    const { container } = render(
+      <Wrap>
+        <SessionTimetable
+          setColumns={3}
+          showHeader
+          testIDPrefix="receipt-grid"
+          rows={[
+            {
+              key: 'ex-1',
+              index: 1,
+              name: 'Tibia Raise',
+              cells: [1, 2, 3].map((n) => ({
+                state: 'done' as const,
+                primary: `${X} 10`,
+                secondary: 'reps',
+                testID: `rc-${n}`,
+              })),
+              trailingCell: {
+                state: 'add',
+                primary: '+',
+                secondary: 'Add set',
+                onPress: onAddSet,
+                testID: 'rc-add',
+                accessibilityLabel: 'Add a set to Tibia Raise',
+              },
+            },
+          ]}
+        />
+      </Wrap>,
+    );
+    layoutAt(container, 'receipt-grid', 350);
+
+    // Three sets share the one line (78 each, as the fit computes) and
+    // the add cell is dropped rather than wrapping onto a second line.
+    expect(slotWidths(container, 'receipt-grid-row-0-line-0')).toEqual([78, 78, 78]);
+    expect(container.querySelectorAll('[testid="receipt-grid-row-0-line-1"]')).toHaveLength(0);
+    expect(container.querySelector('[testid="rc-add"]')).toBeNull();
+  });
+
   it('omits the header row when showHeader is false and fires row press handlers', () => {
     const onRowPress = vi.fn();
     const { container } = render(

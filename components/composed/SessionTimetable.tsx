@@ -197,12 +197,29 @@ export function SessionTimetable({
 
   const normalizedSetCols = Math.max(0, Math.floor(setColumns));
   const hasTrailingColumn = rows.some((r) => r.trailingCell != null);
-  const totalColumns = normalizedSetCols + (hasTrailingColumn ? 1 : 0);
-
-  const { columnWidth, lines } = useMemo(
-    () => fitColumns(containerWidth, SESSION_TIMETABLE_STATION_WIDTH, totalColumns),
-    [containerWidth, totalColumns],
+  // THE BOARD RULE (owner, 2026-12-26): the trailing Add set column never
+  // earns a new line on its own. When there is no fourth set to print,
+  // adding the cell would wrap the grid onto a second line just for "+",
+  // so the column is dropped; with four or more sets the second line
+  // exists anyway and the cell rides beside them.
+  const setOnlyFit = useMemo(
+    () => fitColumns(containerWidth, SESSION_TIMETABLE_STATION_WIDTH, normalizedSetCols),
+    [containerWidth, normalizedSetCols],
   );
+  const trailingFit = useMemo(
+    () =>
+      fitColumns(
+        containerWidth,
+        SESSION_TIMETABLE_STATION_WIDTH,
+        normalizedSetCols + (hasTrailingColumn ? 1 : 0),
+      ),
+    [containerWidth, normalizedSetCols, hasTrailingColumn],
+  );
+  const keepTrailingColumn =
+    hasTrailingColumn && trailingFit.lines.length <= setOnlyFit.lines.length;
+  const totalColumns = normalizedSetCols + (keepTrailingColumn ? 1 : 0);
+
+  const { columnWidth, lines } = keepTrailingColumn ? trailingFit : setOnlyFit;
   // Every line is laid out to the first line's length; a short last line
   // is padded with blank cells so the row closes as a rectangle and the
   // hairlines run unbroken.
