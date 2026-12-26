@@ -161,14 +161,15 @@ describe('authored program setup labels', () => {
   });
 });
 
-// ── The core swap (2026-12-14) — the Cable Crunch carries the upper-abs
-// slot of all four editions. The crunch machine folded the trunk against
-// a pad and pushed the belly out (the owner: none of that); the cable
-// crunch is the loadable trunk-flexion pattern, and the Leg Raise keeps
-// the lower-abs slot on Days 1 and 3. A content pin, not a law: the
-// laws above are untouched. ──────────────────────────────────────────
+// ── The core swap (2026-12-14, amended 2026-12-26) — the Floor Crunch
+// carries the upper-abs slot of all four editions. The crunch machine
+// folded the trunk against a pad and pushed the belly out (the owner:
+// none of that), so 2026-12-14 put the Cable Crunch there; the owner,
+// 2026-12-26, verbatim: "Change all cable crunch to floor crunch."
+// The Leg Raise keeps the lower-abs slot on Days 1 and 3. A content
+// pin, not a law: the laws above are untouched. ────────────────────
 
-describe('the core swap — the Cable Crunch carries the upper-abs slot in every edition', () => {
+describe('the core swap — the Floor Crunch carries the upper-abs slot in every edition', () => {
   const swapped: ReadonlyArray<{ name: string; days: readonly LawDay[] }> = [
     { name: 'TWO_A_DAY_SPLITS', days: TWO_A_DAY_SPLITS },
     { name: 'ONE_A_DAY_SPLITS', days: oneADayToLawDays(ONE_A_DAY_SPLITS) },
@@ -177,31 +178,35 @@ describe('the core swap — the Cable Crunch carries the upper-abs slot in every
   ];
 
   for (const { name, days } of swapped) {
-    it(`${name}: no crunch machine on any day; Days 2 and 4 each carry one Cable Crunch (kneeling, rope, 2–3 × 15–20)`, () => {
+    it(`${name}: no crunch machine or cable crunch on any day; Days 2 and 4 each carry one Floor Crunch (2-3 x 15-20, plain floor)`, () => {
       const slotsOf = (day: number) => {
         const d = days.find((x) => x.day === day);
         return d ? [...d.am, ...d.pm] : [];
       };
 
-      // Every day, every window: the crunch machine is gone…
+      // Every day, every window: neither the crunch machine nor the cable crunch...
       expect(days.map((d) => d.day)).toEqual([1, 2, 3, 4]);
       for (const d of days) {
         expect(
           [...d.am, ...d.pm].some((s) => s.exercise === 'machine-ab-crunch'),
           `${name} day ${d.day} still programs the crunch machine`,
         ).toBe(false);
+        expect(
+          [...d.am, ...d.pm].some((s) => s.exercise === 'cable-rope-crunch'),
+          `${name} day ${d.day} still programs the cable crunch`,
+        ).toBe(false);
       }
-      // …and the Cable Crunch sits exactly where it sat — Day 2 and Day 4, nowhere else.
+      // ...and the Floor Crunch sits exactly where the Cable Crunch sat — Day 2 and Day 4, nowhere else.
       const crunchDays = days
-        .filter((d) => slotsOf(d.day).some((s) => s.exercise === 'cable-rope-crunch'))
+        .filter((d) => slotsOf(d.day).some((s) => s.exercise === 'floor-crunch'))
         .map((d) => d.day);
       expect(crunchDays, name).toEqual([2, 4]);
 
       for (const day of [2, 4]) {
-        const crunches = slotsOf(day).filter((s) => s.exercise === 'cable-rope-crunch');
+        const crunches = slotsOf(day).filter((s) => s.exercise === 'floor-crunch');
         expect(crunches.length, `${name} day ${day}`).toBe(1);
-        // Two fields changed per slot — the exercise and its setup label; the Rx never moved.
-        expect(crunches[0].setupLabel).toBe('kneeling, rope');
+        // The plain floor setup: no authored setup label; the Rx never moved.
+        expect(crunches[0].setupLabel).toBeUndefined();
         expect(crunches[0].sets).toEqual([2, 3]);
         expect(crunches[0].reps).toEqual([15, 20]);
       }

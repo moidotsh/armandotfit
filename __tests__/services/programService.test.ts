@@ -32,8 +32,8 @@ describe('resolveSlots', () => {
     expect(slots[0].reps).toEqual([8, 10]);
     expect(slots[0].setupLabel).toBeUndefined();
     // Position 2 unaffected.
-    expect(slots[1].exercise).toBe('cable-rope-crunch');
-    expect(slots[1].setupLabel).toBe('kneeling, rope');
+    expect(slots[1].exercise).toBe('floor-crunch');
+    expect(slots[1].setupLabel).toBeUndefined();
   });
 
   it('authored setupLabel survives on non-overridden slots', () => {
@@ -52,7 +52,7 @@ describe('resolveSlots', () => {
     expect(slots[0].setupLabel).toBe('overhand, v grip');
     expect(slots[0].exercise).toBe('lat-pulldown'); // identity untouched
     // Neighbor without a setup pin keeps its authored label.
-    expect(slots[1].setupLabel).toBe('kneeling, rope');
+    expect(slots[2].setupLabel).toBe('seated, incline');
   });
 
   it('a null setupLabel pins the plain setup (clears the authored label)', () => {

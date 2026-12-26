@@ -126,7 +126,7 @@ export const MUSCLE_DISPLAY_NAMES: Record<MuscleSlug, string> = {
   [MuscleSlug.BICEPS]: 'Biceps',
   [MuscleSlug.TRICEPS]: 'Triceps',
   [MuscleSlug.FOREARMS]: 'Forearms',
-  [MuscleSlug.ABS]: 'Abs',
+  [MuscleSlug.ABS]: 'Upper Abs',
   [MuscleSlug.LOWER_ABS]: 'Lower Abs',
   [MuscleSlug.OBLIQUES]: 'Obliques',
   [MuscleSlug.QUADS]: 'Quads',

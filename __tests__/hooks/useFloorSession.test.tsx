@@ -191,7 +191,7 @@ describe('useFloorSession — history-aware default setup hydration', () => {
     expect(result.current.draft!.exercises[2].setupLabel).toBe('seated, incline');
     expect(result.current.draft!.exercises[3].setupLabel).toBe('rope pin');
 
-    // Lifter touches Dumbbell Curl by hand before history arrives, and logs a set on Machine Ab Crunch.
+    // Lifter touches Dumbbell Curl by hand before history arrives, and logs a set on Floor Crunch.
     const abCrunchId = result.current.draft!.exercises[1].localId;
     const dbCurlId = result.current.draft!.exercises[2].localId;
     act(() => {
@@ -215,9 +215,9 @@ describe('useFloorSession — history-aware default setup hydration', () => {
     // Untouched Lat Pulldown updated from authored -> real history 'dual pulley'.
     expect(after[0].setupLabel).toBe('dual pulley');
     expect(after[0].loadBasis).toBe('total');
-    // Station with a logged set stayed untouched.
+    // Station with a logged set stayed untouched (plain floor setup, no label).
     expect(after[1].sets).toHaveLength(1);
-    expect(after[1].setupLabel).toBe('kneeling, rope');
+    expect(after[1].setupLabel).toBeNull();
     // Station whose setup/basis was chosen by hand kept the lifter's choice.
     expect(after[2].setupLabel).toBe('preacher bench');
     expect(after[2].loadBasis).toBe('total');

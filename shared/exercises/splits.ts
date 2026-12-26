@@ -59,9 +59,14 @@ export type ExerciseKey =
   | 'plie-dumbbell-squat'
   // Program-starter identities (the PPL / Upper-Lower / Bro starters
   // below — all CORE + seeded, same catalog, authored the same way).
-  // cable-rope-crunch also carries the upper-abs slot of all four
-  // full-body editions above (the 2026-12-14 core swap: it replaced
-  // machine-ab-crunch, which the PPL and Fully Equal starters keep).
+  // floor-crunch carries the upper-abs slot of all four full-body
+  // editions above and the PPL and Upper/Lower starters (owner,
+  // 2026-12-26: every Cable Crunch slot becomes a Floor Crunch). The
+  // 2026-12-14 core swap put cable-rope-crunch there, replacing
+  // machine-ab-crunch, which the Fully Equal starter keeps; both
+  // stay catalog keys. In UPPER_LOWER_STARTER, Lower A's Floor Crunch
+  // became cable-wood-chop (obliques) so Lower A and Lower B differ
+  // under A/B variety (Lower B now carries the Floor Crunch).
   | 'flat-barbell-bench-press'
   | 'incline-dumbbell-press'
   | 'barbell-overhead-press'
@@ -174,7 +179,7 @@ export const TWO_A_DAY_SPLITS: TwoADayDay[] = [
     ],
     pm: [
       { exercise: 'lat-pulldown', setupLabel: 'underhand, lat bar', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'dumbbell-curl', setupLabel: 'seated, incline', sets: [3, 3], reps: [8, 10] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 3], reps: [15, 20] },
     ],
@@ -206,7 +211,7 @@ export const TWO_A_DAY_SPLITS: TwoADayDay[] = [
     ],
     pm: [
       { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [3, 3], reps: [10, 12] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 3], reps: [15, 20] },
     ],
@@ -238,7 +243,7 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
     day: 2,
     title: 'Full Body Day 2',
     session: [
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
@@ -268,7 +273,7 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [3, 3], reps: [10, 12] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 3], reps: [15, 20] },
     ],
@@ -319,7 +324,7 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
     ],
     pm: [
       { exercise: 'lat-pulldown', setupLabel: 'underhand, lat bar', sets: [2, 2], reps: [8, 10] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'dumbbell-curl', setupLabel: 'seated, incline', sets: [2, 2], reps: [8, 10] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },
     ],
@@ -351,7 +356,7 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
     ],
     pm: [
       { exercise: 'cable-row', setupLabel: 'seated, neutral, v grip', sets: [2, 2], reps: [8, 10] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-curl', setupLabel: 'neutral, rope', sets: [2, 2], reps: [10, 12] },
       { exercise: 'face-pull', setupLabel: 'neutral, rope', sets: [2, 2], reps: [12, 15] },
     ],
@@ -381,7 +386,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     title: 'Full Body Day 2',
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       // Small muscle, low CNS: the full ladder.
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10], repsCap: [15, 20] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
@@ -411,7 +416,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
     title: 'Full Body Day 4',
     session: [
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-chest-fly', sets: [2, 2], reps: [12, 15] },
       // A mid cap: heavy rows at 15-20 stop being rows.
@@ -484,7 +489,7 @@ export const PPL_STARTER: StarterDay[] = [
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
     ],
   },
   {
@@ -555,7 +560,7 @@ export const UPPER_LOWER_STARTER: StarterDay[] = [
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'cable-wood-chop', setupLabel: 'high to low', sets: [2, 3], reps: [12, 15] },
     ],
   },
   {
@@ -581,7 +586,7 @@ export const UPPER_LOWER_STARTER: StarterDay[] = [
       { exercise: 'leg-extension', sets: [3, 3], reps: [12, 15] },
       { exercise: 'glute-bridge', setupLabel: 'barbell', sets: [3, 3], reps: [10, 12] },
       { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
-      { exercise: 'cable-rope-crunch', setupLabel: 'kneeling, rope', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
     ],
   },
 ];

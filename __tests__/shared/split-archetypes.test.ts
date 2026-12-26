@@ -193,7 +193,7 @@ describe('the starters pass their archetype laws', () => {
     expect(PPL_STARTER.every((d) => d.session.length === 7)).toBe(true);
     // Abs ride the rotation (the owner's ask).
     const coreSlots = PPL_STARTER.flatMap((d) =>
-      d.session.filter((s) => ['machine-ab-crunch', 'leg-raise', 'cable-rope-crunch', 'cable-wood-chop', 'hanging-knee-raise'].includes(s.exercise)),
+      d.session.filter((s) => ['machine-ab-crunch', 'leg-raise', 'floor-crunch', 'cable-wood-chop', 'hanging-knee-raise'].includes(s.exercise)),
     );
     expect(coreSlots.length).toBeGreaterThanOrEqual(4);
   });
