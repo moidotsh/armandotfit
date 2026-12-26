@@ -414,6 +414,32 @@ describe('Floor - train together (P2): the switch', () => {
     expect(useWorkoutStore.getState().draft?.exercises[0].rating).toBeNull();
   });
 
+  it('4c. a rest started logging for Tina stays on her side: switching to You hides it, switching back to Tina shows it again (Q47)', async () => {
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+    vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      ok({ loggedExerciseId: 'le-tina-1', queued: false }),
+    );
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() =>
+      expect(container.querySelector('[testid="armed-set-rest"]')).not.toBeNull(),
+    );
+
+    // Back on my side: her rest band is not shown (my clock is empty).
+    fireEvent.click(container.querySelector('[testid="logger-who-you"]')!);
+    expect(container.querySelector('[testid="armed-set-rest"]')).toBeNull();
+
+    // On her side again her rest is still running.
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    expect(container.querySelector('[testid="armed-set-rest"]')).not.toBeNull();
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+  });
+
   it('4b. sets the partner logged into MY session show live as done sets on my station (Q46)', async () => {
     const partnerLift = {
       id: 'le-mine-partner',

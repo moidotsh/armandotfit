@@ -43,6 +43,11 @@ import { REST_DEFAULT_SEC } from '../constants';
 /** The rest countdown's ceiling — a defensive clamp on startRest. */
 export const REST_MAX_SEC = 600;
 
+/** Whose rest the clock holds: the signed-in lifter's or the partner's
+ *  side of the station (train together) — two clocks, never shared
+ *  (owner, 2026-12-26: Tina's rest never shows on my side). */
+export type RestSide = 'you' | 'partner';
+
 interface RestState {
   // SECTION: Loading
   // (intentionally empty)
@@ -58,9 +63,10 @@ interface RestState {
 
   // SECTION: UI
   endsAt: number | null;
-  startRest: (sec?: number) => void;
-  adjustRest: (deltaSeconds: number) => void;
-  dismissRest: () => void;
+  partnerEndsAt: number | null;
+  startRest: (sec?: number, side?: RestSide) => void;
+  adjustRest: (deltaSeconds: number, side?: RestSide) => void;
+  dismissRest: (side?: RestSide) => void;
 }
 
 export const useRestStore = create<RestState>()((set, get) => ({
@@ -78,12 +84,14 @@ export const useRestStore = create<RestState>()((set, get) => ({
 
   // SECTION: UI
   endsAt: null,
-  startRest: (sec) => {
+  partnerEndsAt: null,
+  startRest: (sec, side = 'you') => {
     const s = Math.max(1, Math.min(REST_MAX_SEC, sec ?? REST_DEFAULT_SEC));
-    set({ endsAt: Date.now() + s * 1000 });
+    const end = Date.now() + s * 1000;
+    set(side === 'partner' ? { partnerEndsAt: end } : { endsAt: end });
   },
-  adjustRest: (deltaSeconds) => {
-    const endsAt = get().endsAt;
+  adjustRest: (deltaSeconds, side = 'you') => {
+    const endsAt = side === 'partner' ? get().partnerEndsAt : get().endsAt;
     if (endsAt == null) return;
     const now = Date.now();
     if (Math.floor((endsAt - now) / 1000) <= 0) return;
@@ -91,7 +99,8 @@ export const useRestStore = create<RestState>()((set, get) => ({
       now,
       Math.min(now + REST_MAX_SEC * 1000, endsAt + deltaSeconds * 1000),
     );
-    set({ endsAt: nextEndsAt });
+    set(side === 'partner' ? { partnerEndsAt: nextEndsAt } : { endsAt: nextEndsAt });
   },
-  dismissRest: () => set({ endsAt: null }),
+  dismissRest: (side = 'you') =>
+    set(side === 'partner' ? { partnerEndsAt: null } : { endsAt: null }),
 }));

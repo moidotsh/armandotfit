@@ -28,4 +28,17 @@ describe('the rest clock store', () => {
     useRestStore.getState().startRest(REST_MAX_SEC + 500);
     expect(useRestStore.getState().endsAt! - Date.now()).toBeLessThanOrEqual(REST_MAX_SEC * 1000);
   });
+
+  it('keeps my rest and the partner rest apart: starting/dismissing one leaves the other alone', () => {
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+    useRestStore.getState().startRest(90, 'you');
+    useRestStore.getState().startRest(90, 'partner');
+    expect(useRestStore.getState().endsAt).not.toBeNull();
+    expect(useRestStore.getState().partnerEndsAt).not.toBeNull();
+    useRestStore.getState().dismissRest('partner');
+    expect(useRestStore.getState().partnerEndsAt).toBeNull();
+    expect(useRestStore.getState().endsAt).not.toBeNull();
+    useRestStore.getState().dismissRest('you');
+    expect(useRestStore.getState().endsAt).toBeNull();
+  });
 });

@@ -8,16 +8,22 @@
 // or a dismiss). The clock itself NEVER animates — time-driven
 // figures render static (thesis §6, F2's law).
 
-import { useMemo } from 'react';
-import { useRestStore } from '../stores';
+import { useCallback, useMemo } from 'react';
+import { useRestStore, type RestSide } from '../stores';
 import { useNowTick } from './useNowTick';
 
-export function useRestClock() {
+export function useRestClock(side: RestSide = 'you') {
   const now = useNowTick();
-  const endsAt = useRestStore((s) => s.endsAt);
-  const startRest = useRestStore((s) => s.startRest);
-  const adjustRest = useRestStore((s) => s.adjustRest);
-  const dismissRest = useRestStore((s) => s.dismissRest);
+  const endsAt = useRestStore((s) => (side === 'partner' ? s.partnerEndsAt : s.endsAt));
+  const start = useRestStore((s) => s.startRest);
+  const adjust = useRestStore((s) => s.adjustRest);
+  const dismiss = useRestStore((s) => s.dismissRest);
+  const startRest = useCallback((sec?: number) => start(sec, side), [start, side]);
+  const adjustRest = useCallback(
+    (deltaSeconds: number) => adjust(deltaSeconds, side),
+    [adjust, side],
+  );
+  const dismissRest = useCallback(() => dismiss(side), [dismiss, side]);
 
   const active = endsAt != null;
   const remainingSec = useMemo(() => {

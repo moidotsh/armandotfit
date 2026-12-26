@@ -328,6 +328,10 @@ export function Floor() {
   // default interval (1:30). No tuning, no per-station memory — it
   // starts, it runs, it ends.
   const restClock = useRestClock();
+  // The partner's own rest clock (owner, 2026-12-26): logging for Tina
+  // runs HER rest, never visible on my side; switching back to her
+  // shows what remains of it.
+  const partnerRestClock = useRestClock('partner');
 
   // THE DELOAD WEEK — while set, the TARGET rests at the Rx low end
   // and the earned-load suggestion stays off (program stays TS-only;
@@ -917,6 +921,7 @@ export function Floor() {
   const who: 'you' | 'partner' =
     attached && exercise ? (whoByStation[exercise.localId] ?? 'you') : 'you';
   const onPartnerSide = attached && who === 'partner';
+  const sideRestClock = onPartnerSide ? partnerRestClock : restClock;
   const partnerName = formatPartnerName(partner.name ?? WHO_PARTNER_FALLBACK_TEXT);
   const activeLocalIdForPartner = exercise?.localId ?? '';
   const movementName = exercise?.exerciseName.trim().toLowerCase() ?? '';
@@ -1990,12 +1995,12 @@ export function Floor() {
 
   // The rest line — the clock's read side; runs the default interval
   // and accepts ±15 s adjustments from the rest band.
-  const restLine: RestLine | null = restClock.active
+  const restLine: RestLine | null = sideRestClock.active
     ? {
-        readout: restClock.readout,
-        settled: restClock.settled,
-        onDismiss: restClock.dismissRest,
-        onAdjust: restClock.adjustRest,
+        readout: sideRestClock.readout,
+        settled: sideRestClock.settled,
+        onDismiss: sideRestClock.dismissRest,
+        onAdjust: sideRestClock.adjustRest,
       }
     : null;
 
@@ -2218,8 +2223,7 @@ export function Floor() {
       [stationKey]: { weight: partnerArmed.weight ?? 0, reps: partnerArmed.reps },
     }));
     hapticImpactLight();
-    restClock.startRest();
-    restPrevRef.current = { active: true, settled: false };
+    partnerRestClock.startRest();
     setAnnouncement(
       `Set logged for ${partnerName} — ${partnerArmed.weight ?? 0} ${partnerUnit} × ${partnerArmed.reps} · rest started`,
     );
@@ -3103,7 +3107,7 @@ export function Floor() {
                       : exercises[index + 1].exerciseName
                   }
                   onPress={() => setStationIndex(index + 1)}
-                  bright={restClock.settled}
+                  bright={sideRestClock.settled}
                   gated={stationNeedsRating}
                   gatedInk={stationNeedsRating}
                   testID="stage-next-station"

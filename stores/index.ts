@@ -45,5 +45,5 @@ export {
 
 // THE REST INSTRUMENT (gauge-thesis §7) — the rest countdown's
 // ephemeral deadline + the persisted interval preference.
-export { useRestStore, REST_MAX_SEC } from './restStore';
+export { useRestStore, REST_MAX_SEC, type RestSide } from './restStore';
 export { useDeloadStore } from './deloadStore';
