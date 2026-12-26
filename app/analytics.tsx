@@ -28,6 +28,7 @@ import {
   View,
 } from 'react-native';
 import { EmptyState, SegmentedControl } from '../components/MobilePremium';
+import { DAY_OFF_KINDS, DAY_OFF_KIND_LABELS, type DayOffKind } from '../shared/types';
 import { LoadingSpinner } from '../components/primitives';
 import { BoardShell, TrendGraph } from '../components/composed';
 import { useAppTheme } from '../context';
@@ -37,6 +38,7 @@ import {
   useSessionHistory,
   useActivityLog,
   useBodyweightHistory,
+  useProfile,
   useWeightUnit,
 } from '../hooks';
 import {
@@ -501,6 +503,18 @@ export default function AnalyticsScreen() {
   const [range, setRange] = useState<Range>(30);
   const historyQuery = useAnalyticsHistory(range);
 
+  // Days off this year — declared marks by kind from profile.daysOff.
+  const profileQuery = useProfile();
+  const daysOffThisYear = useMemo(() => {
+    const yearPrefix = `${new Date().getFullYear()}-`;
+    return (profileQuery.data?.daysOff ?? []).filter((m) => m.date.startsWith(yearPrefix));
+  }, [profileQuery.data]);
+  const daysOffCounts = useMemo(() => {
+    const counts: Record<DayOffKind, number> = { sick: 0, closed: 0, unplanned: 0 };
+    for (const m of daysOffThisYear) counts[m.kind] += 1;
+    return counts;
+  }, [daysOffThisYear]);
+
   // Balance — lowest-share muscle group over the picked range.
   const detailsQuery = useSessionHistory();
   const lowestGroup = useMemo(() => {
@@ -863,6 +877,34 @@ export default function AnalyticsScreen() {
               </View>
             </View>
           )}
+
+          {/* Days off this year — the declared marks by kind: sick,
+              gym closed, unplanned rest. Any kind reads neutral for the
+              streak; the year's count is where the kinds come apart. */}
+          {profileQuery.isSuccess ? (
+            <View style={styles.block}>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                Days off this year
+              </Text>
+              <View style={[styles.sectionRule, { borderTopColor: colors.border }]}>
+                {DAY_OFF_KINDS.map((kind) => (
+                  <View
+                    key={kind}
+                    testID={`analytics-days-off-${kind}`}
+                    accessibilityLabel={`${DAY_OFF_KIND_LABELS[kind]} days off this year: ${daysOffCounts[kind]}`}
+                    style={[styles.ruledRow, { borderBottomColor: colors.border }]}
+                  >
+                    <Text style={[styles.rowTitle, { color: colors.text }]}>
+                      {DAY_OFF_KIND_LABELS[kind]}
+                    </Text>
+                    <Text style={[styles.rowFigure, { color: colors.text }]} numberOfLines={1}>
+                      {String(daysOffCounts[kind])}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
 
           {/* Cardio — ruled row in plain words. */}
           {detailsQuery.isSuccess && cardioSecInRange > 0 ? (

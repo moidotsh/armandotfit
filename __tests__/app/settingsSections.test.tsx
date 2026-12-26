@@ -48,7 +48,8 @@ const SIGNED_IN_PROFILE: Profile = {
   id: 'user-1',
   displayName: 'Koba',
   restDays: [],
-  sickDays: [],
+  dynamicRestDays: 0,
+  daysOff: [],
   weightUnit: 'kg',
   createdAt: '2026-01-01T00:00:00.000Z',
 };
@@ -172,6 +173,8 @@ const CONTROL_ROWS = [
 const ROW_ORDER = [
   'settings-row-program',
   'settings-row-rest-days',
+  'settings-row-dynamic-rest-days',
+  'settings-row-rest-days-week',
   'settings-row-deload',
   'settings-row-body-weight',
   'settings-row-partner',
@@ -211,7 +214,7 @@ afterEach(() => {
 });
 
 describe('Settings home, the sections (Q7)', () => {
-  it('Q7-1 - four groups and eight rows in order; the screen rows carry a value and a chevron, the control rows carry their control and no chevron (Q8-1)', async () => {
+  it('Q7-1 - four groups and ten rows in order; the screen rows carry a value and a chevron, the control rows carry their control and no chevron (Q8-1)', async () => {
     const { container } = renderHome({
       partner: null,
       weights: [],
@@ -255,7 +258,12 @@ describe('Settings home, the sections (Q7)', () => {
     // text - the control itself sits on the row, its cells are the
     // buttons, the words are D2's.
     expect(byId(container, 'settings-row-program')?.textContent).toBe('ProgramUpper focusLower focus');
-    expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Rest daysSMTWTFS');
+    expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Static rest daysSMTWTFS');
+    expect(byId(container, 'settings-row-dynamic-rest-days')?.textContent).toBe(
+      'Dynamic rest days−0+',
+    );
+    // The read-only rest-days-a-week readout: the sum of static + dynamic.
+    expect(byId(container, 'settings-row-rest-days-week')?.textContent).toBe('Rest days a week0');
     expect(byId(container, 'settings-row-deload')?.textContent).toBe('Deload weekOffOn');
     expect(byId(container, 'settings-row-appearance')?.textContent).toBe('ThemeLightDarkAuto');
     expect(byId(container, 'settings-row-weight-unit')?.textContent).toBe('Weight unitKilogramsPounds');
@@ -299,6 +307,8 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'rest-day-1')?.getAttribute('accessibilitystate')).toContain('checked:true');
     expect(byId(container, 'rest-day-4')?.getAttribute('accessibilitystate')).toContain('checked:true');
     expect(byId(container, 'rest-day-0')?.getAttribute('accessibilitystate')).toContain('checked:false');
+    // Static Monday + Thursday, dynamic 0: the readout says 2.
+    expect(byId(container, 'settings-row-rest-days-week-value')?.textContent).toBe('2');
     expect(byId(container, 'deload-tile-on')?.getAttribute('accessibilitystate')).toContain('selected:true');
     expect(byId(container, 'deload-tile-off')?.getAttribute('accessibilitystate')).toContain('selected:false');
   });
@@ -460,5 +470,63 @@ describe('Settings home, the sections (Q7)', () => {
     // app/+not-found.tsx (THE DEAD END, "Nothing runs here.", a row back
     // home), mirrored to 404.html by the web export.
     expect(existsSync(join(root, 'app/+not-found.tsx'))).toBe(true);
+  });
+
+  it('Q8-4 - dynamic rest days: the stepper patches the count and the readout sums static + dynamic; a seventh static day clamps it', async () => {
+    useAuthStore.getState().setSession({ userId: 'user-1', email: 'me@example.com' });
+    const update = vi
+      .spyOn(userProfileRepository, 'update')
+      .mockResolvedValue({ success: true, data: SIGNED_IN_PROFILE });
+
+    const two = renderHome({
+      partner: null,
+      profile: { ...SIGNED_IN_PROFILE, restDays: [1, 4], dynamicRestDays: 0 },
+      history: HISTORY,
+    });
+    await waitFor(() =>
+      expect(byId(two.container, 'settings-row-rest-days-week-value')?.textContent).toBe('2'),
+    );
+    fireEvent.click(byId(two.container, 'dynamic-rest-day-inc')!);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenLastCalledWith('user-1', { dynamicRestDays: 1 });
+    cleanup();
+
+    // Monday, Thursday, dynamic 1 → 3 rest days a week.
+    const three = renderHome({
+      partner: null,
+      profile: { ...SIGNED_IN_PROFILE, restDays: [1, 4], dynamicRestDays: 1 },
+      history: HISTORY,
+    });
+    await waitFor(() =>
+      expect(byId(three.container, 'settings-row-rest-days-week-value')?.textContent).toBe('3'),
+    );
+    fireEvent.click(byId(three.container, 'dynamic-rest-day-dec')!);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update).toHaveBeenLastCalledWith('user-1', { dynamicRestDays: 0 });
+    cleanup();
+
+    // Six static days + dynamic 1 fills the week: the increment is
+    // disabled, and adding the seventh static day clamps the dynamic count.
+    const full = renderHome({
+      partner: null,
+      profile: {
+        ...SIGNED_IN_PROFILE,
+        restDays: [0, 1, 2, 3, 4, 5],
+        dynamicRestDays: 1,
+      },
+      history: HISTORY,
+    });
+    await waitFor(() =>
+      expect(byId(full.container, 'settings-row-rest-days-week-value')?.textContent).toBe('7'),
+    );
+    expect(byId(full.container, 'dynamic-rest-day-inc')?.getAttribute('accessibilitystate')).toContain(
+      'disabled:true',
+    );
+    fireEvent.click(byId(full.container, 'rest-day-6')!);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(3));
+    expect(update).toHaveBeenLastCalledWith('user-1', {
+      restDays: [0, 1, 2, 3, 4, 5, 6],
+      dynamicRestDays: 0,
+    });
   });
 });

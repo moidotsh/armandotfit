@@ -39,7 +39,8 @@ const SIGNED_IN_PROFILE: Profile = {
   id: 'user-1',
   displayName: 'Lifter',
   restDays: [],
-  sickDays: [],
+  dynamicRestDays: 0,
+  daysOff: [],
   weightUnit: 'lb',
   createdAt: '2026-01-01T00:00:00.000Z',
 };

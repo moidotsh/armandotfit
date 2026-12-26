@@ -40,7 +40,7 @@ describe('d22 — the set edit sheet labels the weight field with its basis', ()
   it('reads "Weight per hand" on a per-side row and "Weight total" on a total row (testIDs unchanged)', async () => {
     useNetworkStore.setState({ isOnline: true });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
-    qc.setQueryData(queryKeys.profile.current(), { id: 'user-1', displayName: 'Lifter', restDays: [], sickDays: [], weightUnit: 'lb', createdAt: 'x' });
+    qc.setQueryData(queryKeys.profile.current(), { id: 'user-1', displayName: 'Lifter', restDays: [], dynamicRestDays: 0, daysOff: [], weightUnit: 'lb', createdAt: 'x' });
     qc.setQueryData(queryKeys.workouts.detail('sess-1'), SESSION);
     qc.setQueryData(queryKeys.workouts.history(), []);
 

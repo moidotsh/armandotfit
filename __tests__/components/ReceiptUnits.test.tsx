@@ -45,7 +45,7 @@ async function renderReceipt(weightUnit: WeightUnit, loadUnit: WeightUnit | null
   useNetworkStore.setState({ isOnline: true });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } } });
   qc.setQueryData(queryKeys.profile.current(), {
-    id: 'user-1', displayName: 'Lifter', restDays: [], sickDays: [], weightUnit, createdAt: 'x',
+    id: 'user-1', displayName: 'Lifter', restDays: [], dynamicRestDays: 0, daysOff: [], weightUnit, createdAt: 'x',
   });
   qc.setQueryData(queryKeys.workouts.detail('sess-1'), makeSession(loadUnit));
   qc.setQueryData(queryKeys.workouts.history(), []);

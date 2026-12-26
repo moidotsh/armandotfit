@@ -57,7 +57,7 @@ async function renderReceipt(session: SessionWithDetails) {
     defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity } },
   });
   qc.setQueryData(queryKeys.profile.current(), {
-    id: 'user-1', displayName: 'Lifter', restDays: [], sickDays: [], weightUnit: 'lb', createdAt: 'x',
+    id: 'user-1', displayName: 'Lifter', restDays: [], dynamicRestDays: 0, daysOff: [], weightUnit: 'lb', createdAt: 'x',
   });
   qc.setQueryData(queryKeys.workouts.detail('sess-1'), session);
   qc.setQueryData(queryKeys.workouts.history(), []);

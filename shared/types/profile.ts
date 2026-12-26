@@ -13,16 +13,47 @@ export type PreferredSplit = 'oneADay' | 'twoADay';
 /** The weight DISPLAY unit (users.weight_unit). Storage stays kg. */
 export type WeightUnit = 'kg' | 'lb';
 
-/** User row. restDays drives the rest-day deactivation in the picker;
- * weightUnit drives the display conversion (kg storage throughout). */
+/** The kind of a declared day off (users.days_off entries). The
+ * vocabulary lives in TS (greenslate): 'closed' is the gym shut (a
+ * holiday or a closure), distinct from an unplanned rest. */
+export const DAY_OFF_KINDS = ['sick', 'closed', 'unplanned'] as const;
+export type DayOffKind = (typeof DAY_OFF_KINDS)[number];
+
+/** The plain words for the kinds (analytics rows, marked lists). */
+export const DAY_OFF_KIND_LABELS: Record<DayOffKind, string> = {
+  sick: 'Sick',
+  closed: 'Gym closed',
+  unplanned: 'Unplanned rest',
+};
+
+/** The short words for the kind segment (fit three across on a phone). */
+export const DAY_OFF_KIND_SHORT_LABELS: Record<DayOffKind, string> = {
+  sick: 'Sick',
+  closed: 'Gym closed',
+  unplanned: 'Unplanned',
+};
+
+/** One declared day off: a local calendar date and why it was marked. */
+export interface DayOffMark {
+  /** Local calendar date, 'YYYY-MM-DD'. */
+  date: string;
+  kind: DayOffKind;
+}
+
+/** User row. restDays (static weekdays) drives the rest-day deactivation
+ * in the picker; dynamicRestDays is the weekly count of moving rest
+ * days; weightUnit drives the display conversion (kg throughout). */
 export interface Profile {
   id: ID;
   displayName: string;
-  /** JS getDay integers (Sun=0..Sat=6) marked as rest. */
+  /** Static rest days — JS getDay integers (Sun=0..Sat=6). */
   restDays: number[];
-  /** Singular marked days off ('YYYY-MM-DD' local) — sick days. The
-   * streak reads them as neutral (computed, never stored). */
-  sickDays: string[];
+  /** Dynamic rest days — a weekly count (0..7) that move; the readout
+   * is restDays.length + dynamicRestDays. */
+  dynamicRestDays: number;
+  /** Declared days off with their kind. The streak reads any kind as
+   * neutral (dates computed, never stored). */
+  daysOff: DayOffMark[];
   /** Display-only preference — every stored weight is kg. */
   weightUnit: WeightUnit;
   createdAt: string;
@@ -32,6 +63,7 @@ export interface Profile {
 export interface ProfileUpdateDTO {
   displayName?: string;
   restDays?: number[];
-  sickDays?: string[];
+  dynamicRestDays?: number;
+  daysOff?: DayOffMark[];
   weightUnit?: WeightUnit;
 }

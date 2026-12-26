@@ -93,7 +93,8 @@ describe('SplitSelectionScreen (THE TIMETABLE picker)', () => {
       id: 'u1',
       displayName: 'Lifter',
       restDays: [1],
-      sickDays: [],
+      dynamicRestDays: 0,
+      daysOff: [],
       weightUnit: 'lb',
       createdAt: '2026-01-01T00:00:00.000Z',
     });
@@ -139,7 +140,8 @@ describe('SplitSelectionScreen (THE TIMETABLE picker)', () => {
       id: 'u1',
       displayName: 'Lifter',
       restDays: [1],
-      sickDays: [],
+      dynamicRestDays: 0,
+      daysOff: [],
       weightUnit: 'lb',
       createdAt: '2026-01-01T00:00:00.000Z',
     });

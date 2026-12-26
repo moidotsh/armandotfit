@@ -34,7 +34,11 @@ export function useDashboardSummary() {
   const activity = useActivityLog();
   const profile = useProfile();
   const restDays = profile.data?.restDays ?? EMPTY_REST_DAYS;
-  const sickDays = profile.data?.sickDays ?? EMPTY_SICK_DAYS;
+  const daysOff = profile.data?.daysOff;
+  const sickDays = useMemo(
+    () => daysOff?.map((m) => m.date) ?? EMPTY_SICK_DAYS,
+    [daysOff],
+  );
   const data = useMemo(
     () =>
       activity.data

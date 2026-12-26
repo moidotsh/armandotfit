@@ -4,7 +4,8 @@
 //
 // SETTINGS SECTIONS (Q7): the home is a short page of grouped rows in
 // the index's own row grammar (56 tall, a hairline under): TRAINING
-// (Program, Rest days, Deload week, Body weight), PARTNER (Training
+// (Program, Static rest days, Dynamic rest days, Rest days a week,
+// Deload week, Body weight), PARTNER (Training
 // partner), YOUR SETUPS (Setups), APPEARANCE (Theme, Weight unit), then
 // ACCOUNT (the signed-in line and the one verb, Sign out) and the
 // colophon row. A value is a fact read from the same queries the
@@ -29,7 +30,9 @@ import {
   SettingsThemeSegment,
   SettingsProgramSegment,
   SettingsUnitSegment,
-  SettingsRestDaysCells,
+  SettingsStaticRestDaysRow,
+  SettingsDynamicRestDays,
+  SettingsRestDaysWeek,
   SettingsSectionLabel,
   formatBodyWeightValue,
   formatPartnerValue,
@@ -143,9 +146,14 @@ export default function SettingsScreen() {
         <SettingsControlRow title="Program" testID="settings-row-program">
           <SettingsProgramSegment />
         </SettingsControlRow>
-        <SettingsControlRow title="Rest days" testID="settings-row-rest-days">
-          <SettingsRestDaysCells />
+        <SettingsStaticRestDaysRow />
+        <SettingsControlRow
+          title="Dynamic rest days"
+          testID="settings-row-dynamic-rest-days"
+        >
+          <SettingsDynamicRestDays />
         </SettingsControlRow>
+        <SettingsRestDaysWeek />
         <SettingsControlRow title="Deload week" testID="settings-row-deload">
           <SettingsDeloadSegment />
         </SettingsControlRow>

@@ -90,8 +90,9 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 10]).toBe('20270502000000_setup_model.sql');
-    expect(files[files.length - 9]).toBe('20270503000000_equipment_unit.sql');
+    const setupModelAt = files.indexOf('20270502000000_setup_model.sql');
+    expect(setupModelAt).toBeGreaterThanOrEqual(0);
+    expect(files[setupModelAt + 1]).toBe('20270503000000_equipment_unit.sql');
 
     const sql = read('supabase/migrations/20270503000000_equipment_unit.sql');
     // The header carries the owner's sanction and the three refusals.
@@ -123,7 +124,10 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 8]).toBe('20270503000001_each_side.sql');
+    expect(files[files.indexOf('20270503000001_each_side.sql')]).toBe('20270503000001_each_side.sql');
+    expect(files.indexOf('20270503000001_each_side.sql')).toBe(
+      files.indexOf('20270503000000_equipment_unit.sql') + 1,
+    );
 
     const sql = read('supabase/migrations/20270503000001_each_side.sql');
     // The header carries the owner's sanction and his example, and the refusals.
@@ -157,8 +161,10 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 9]).toBe('20270503000000_equipment_unit.sql');
-    expect(files[files.length - 7]).toBe('20270503000002_training_together.sql');
+    expect(files.indexOf('20270503000000_equipment_unit.sql')).toBeGreaterThanOrEqual(0);
+    expect(files.indexOf('20270503000002_training_together.sql')).toBe(
+      files.indexOf('20270503000000_equipment_unit.sql') + 2,
+    );
 
     const sql = read('supabase/migrations/20270503000002_training_together.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -225,8 +231,10 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 7]).toBe('20270503000002_training_together.sql');
-    expect(files[files.length - 6]).toBe('20270503000003_partner_connect.sql');
+    expect(files.indexOf('20270503000002_training_together.sql')).toBeGreaterThanOrEqual(0);
+    expect(files.indexOf('20270503000003_partner_connect.sql')).toBe(
+      files.indexOf('20270503000002_training_together.sql') + 1,
+    );
 
     const sql = read('supabase/migrations/20270503000003_partner_connect.sql');
     // The header carries the owner's sanction (his words) and the refusals.
@@ -268,9 +276,10 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 6]).toBe('20270503000003_partner_connect.sql');
-    expect(files[files.length - 5]).toBe('20270503000004_link_arman_tina.sql');
-    expect(files[files.length - 4]).toBe('20270503000005_partner_lookup.sql');
+    const partnerConnectAt = files.indexOf('20270503000003_partner_connect.sql');
+    expect(partnerConnectAt).toBeGreaterThanOrEqual(0);
+    expect(files[partnerConnectAt + 1]).toBe('20270503000004_link_arman_tina.sql');
+    expect(files[partnerConnectAt + 2]).toBe('20270503000005_partner_lookup.sql');
 
     // --- The one-time link: the owner's words are its sanction; the
     // SQL is exactly two inserts on training_partners, no schema, no
@@ -341,8 +350,9 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(resolve(process.cwd(), 'supabase/migrations'))
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 3]).toBe('20270503000006_session_plan.sql');
-    expect(files[files.length - 2]).toBe('20270503000007_sessions_partner_read_fix.sql');
+    const sessionPlanAt = files.indexOf('20270503000006_session_plan.sql');
+    expect(sessionPlanAt).toBeGreaterThanOrEqual(0);
+    expect(files[sessionPlanAt + 1]).toBe('20270503000007_sessions_partner_read_fix.sql');
 
     const sql = read('supabase/migrations/20270503000007_sessions_partner_read_fix.sql');
     const statements = sql
@@ -366,7 +376,9 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     const files = readdirSync(resolve(process.cwd(), 'supabase/migrations'))
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files[files.length - 1]).toBe('20270503000008_logged_range.sql');
+    expect(files.indexOf('20270503000008_logged_range.sql')).toBe(
+      files.indexOf('20270503000007_sessions_partner_read_fix.sql') + 1,
+    );
 
     const sql = read('supabase/migrations/20270503000008_logged_range.sql');
     // The header carries the date and the owner's words (verbatim).
@@ -470,5 +482,33 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
 
   it('HISTORY_LIMIT is raised to 200 (D8)', () => {
     expect(HISTORY_LIMIT).toBe(200);
+  });
+
+  it('dynamic_rest_days and day_off_kinds sort after logged_range in that order: one integer column + CHECK, then the jsonb kinds with the sick_days backfill (owner, 2026-12-26)', () => {
+    const files = readdirSync(resolve(process.cwd(), 'supabase/migrations'))
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const loggedAt = files.indexOf('20270503000008_logged_range.sql');
+    expect(loggedAt).toBeGreaterThanOrEqual(0);
+    expect(files[loggedAt + 1]).toBe('20270503000010_dynamic_rest_days.sql');
+    expect(files[loggedAt + 2]).toBe('20270503000011_day_off_kinds.sql');
+    expect(files[files.length - 1]).toBe('20270503000011_day_off_kinds.sql');
+
+    const restSql = read('supabase/migrations/20270503000010_dynamic_rest_days.sql');
+    const flatRest = restSql.replace(/^--\s?/gm, '').replace(/\s+/g, ' ');
+    expect(flatRest).toContain('2026-12-26');
+    expect(flatRest).toContain('3 rest days/week');
+    expect(restSql).toContain(
+      'add column if not exists dynamic_rest_days integer not null default 0',
+    );
+    expect(restSql).toContain('dynamic_rest_days >= 0 and dynamic_rest_days <= 7');
+
+    const kindsSql = read('supabase/migrations/20270503000011_day_off_kinds.sql');
+    const flatKinds = kindsSql.replace(/^--\s?/gm, '').replace(/\s+/g, ' ');
+    expect(flatKinds).toContain('2026-12-26');
+    expect(flatKinds).toContain('how many unplanned rests');
+    expect(kindsSql).toContain("add column if not exists days_off jsonb not null default '[]'::jsonb");
+    expect(kindsSql).toContain("jsonb_build_object('date', d::text, 'kind', 'sick')");
+    expect(kindsSql).toContain('where cardinality(u.sick_days) > 0');
   });
 });

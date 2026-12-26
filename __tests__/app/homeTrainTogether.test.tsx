@@ -116,7 +116,8 @@ function renderHome() {
     id: 'u1',
     displayName: 'Lifter',
     restDays: [],
-    sickDays: [],
+    dynamicRestDays: 0,
+    daysOff: [],
     weightUnit: 'lb',
     createdAt: 'x',
   });

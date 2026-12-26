@@ -402,10 +402,15 @@ export function SettingsUnitSegment() {
   );
 }
 
-/** Rest days on their row: the seven weekday cells, 32 square. Reads
- *  from the profile cache; mutates via the patch-profile mutation, which
- *  optimistically updates the cache so the toggle feels instant. */
-export function SettingsRestDaysCells() {
+const REST_DAYS_PER_WEEK = 7;
+
+/** Static rest days — the weekly cadence (a weekday off every week):
+ *  the title over the seven 32-square weekday cells, a two-line block
+ *  because the title and the seven cells cannot share a 375 row.
+ *  Reads from the profile cache; mutates via the patch-profile mutation,
+ *  which optimistically updates the cache so the toggle feels instant.
+ *  Adding a static day clamps a dynamic count that no longer fits. */
+export function SettingsStaticRestDaysRow() {
   const { colors } = useAppTheme();
   const profileQuery = useProfile();
   const updateProfile = useUpdateProfile();
@@ -415,6 +420,7 @@ export function SettingsRestDaysCells() {
   // succeeds the measure stays silent (loading asserts nothing).
   const profileReady = profileQuery.isSuccess;
   const restDays = profileQuery.data?.restDays ?? [];
+  const dynamicRestDays = profileQuery.data?.dynamicRestDays ?? 0;
 
   const handleToggleRestDay = useCallback(
     (id: string) => {
@@ -424,20 +430,36 @@ export function SettingsRestDaysCells() {
       const next = restDays.includes(dow)
         ? restDays.filter((d) => d !== dow)
         : [...restDays, dow].sort((a, b) => a - b);
-      updateProfile.mutate({ restDays: next }, {
-        onError: (err) => {
-          logger.warn('mutations', 'rest-day update failed:', err.message);
+      const clampedDynamic = Math.min(dynamicRestDays, REST_DAYS_PER_WEEK - next.length);
+      updateProfile.mutate(
+        {
+          restDays: next,
+          ...(clampedDynamic !== dynamicRestDays
+            ? { dynamicRestDays: clampedDynamic }
+            : null),
         },
-      });
+        {
+          onError: (err) => {
+            logger.warn('mutations', 'rest-day update failed:', err.message);
+          },
+        },
+      );
     },
-    [profileReady, restDays, updateProfile],
+    [profileReady, restDays, dynamicRestDays, updateProfile],
   );
 
   const restDayIds = restDays.map(String);
 
   return (
-    <View style={settingsStyles.restDayRow}>
-      {DAY_OF_WEEK_LABELS.map((d) => {
+    <View
+      testID="settings-row-rest-days"
+      style={[settingsStyles.restDaysBlock, { borderBottomColor: colors.border }]}
+    >
+      <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+        Static rest days
+      </Text>
+      <View style={settingsStyles.restDayRow}>
+        {DAY_OF_WEEK_LABELS.map((d) => {
         const isRest = restDayIds.includes(String(d.id));
         return (
           <Pressable
@@ -465,9 +487,118 @@ export function SettingsRestDaysCells() {
             >
               {d.label.slice(0, 1)}
             </Text>
-          </Pressable>
-        );
-      })}
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/** Dynamic rest days on their row: a 32-square minus / value / plus
+ *  stepper in the same cells as the weekdays. The count moves week to
+ *  week (0..7 minus the static days); mutates optimistically. */
+export function SettingsDynamicRestDays() {
+  const { colors } = useAppTheme();
+  const profileQuery = useProfile();
+  const updateProfile = useUpdateProfile();
+  const profileReady = profileQuery.isSuccess;
+  const restDays = profileQuery.data?.restDays ?? [];
+  const value = profileQuery.data?.dynamicRestDays ?? 0;
+  const max = Math.max(0, REST_DAYS_PER_WEEK - restDays.length);
+
+  const setValue = useCallback(
+    (next: number) => {
+      if (!profileReady) return;
+      const clamped = Math.min(max, Math.max(0, next));
+      if (clamped === value) return;
+      updateProfile.mutate(
+        { dynamicRestDays: clamped },
+        {
+          onError: (err) => {
+            logger.warn('mutations', 'dynamic rest-day update failed:', err.message);
+          },
+        },
+      );
+    },
+    [profileReady, max, value, updateProfile],
+  );
+
+  const decDisabled = !profileReady || value <= 0;
+  const incDisabled = !profileReady || value >= max;
+  const cell = (disabled: boolean) => [
+    settingsStyles.restDayCell,
+    { borderColor: colors.border },
+    disabled ? { opacity: 0.4 } : null,
+  ];
+
+  return (
+    <View style={settingsStyles.dynamicRestRow}>
+      <Pressable
+        onPress={() => setValue(value - 1)}
+        accessibilityRole="button"
+        accessibilityLabel="Decrease dynamic rest days"
+        accessibilityState={{ disabled: decDisabled }}
+        hitSlop={{ top: 6, bottom: 6 }}
+        style={({ pressed }) => [
+          cell(decDisabled),
+          pressed ? { opacity: PRESS_DIP } : null,
+        ]}
+        testID="dynamic-rest-day-dec"
+      >
+        <Text style={[settingsStyles.restDayLetter, { color: colors.text }]}>−</Text>
+      </Pressable>
+      <Text
+        style={[settingsStyles.dynamicRestValue, { color: colors.text }]}
+        accessibilityLabel="Dynamic rest days per week"
+        testID="dynamic-rest-day-value"
+      >
+        {profileReady ? String(value) : ''}
+      </Text>
+      <Pressable
+        onPress={() => setValue(value + 1)}
+        accessibilityRole="button"
+        accessibilityLabel="Increase dynamic rest days"
+        accessibilityState={{ disabled: incDisabled }}
+        hitSlop={{ top: 6, bottom: 6 }}
+        style={({ pressed }) => [
+          cell(incDisabled),
+          pressed ? { opacity: PRESS_DIP } : null,
+        ]}
+        testID="dynamic-rest-day-inc"
+      >
+        <Text style={[settingsStyles.restDayLetter, { color: colors.text }]}>+</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** Read-only: how many rest days the week holds — the static weekdays
+ *  plus the dynamic count. Prints nothing while the profile loads (D3). */
+export function SettingsRestDaysWeek() {
+  const { colors } = useAppTheme();
+  const profileQuery = useProfile();
+  const profileReady = profileQuery.isSuccess;
+  const restDays = profileQuery.data?.restDays ?? [];
+  const dynamicRestDays = profileQuery.data?.dynamicRestDays ?? 0;
+  const total = restDays.length + dynamicRestDays;
+  const value = profileReady ? String(total) : '';
+  return (
+    <View
+      testID="settings-row-rest-days-week"
+      accessibilityLabel={profileReady ? `Rest days a week: ${total}` : undefined}
+      style={[settingsStyles.row, { borderBottomColor: colors.border }]}
+    >
+      <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+        Rest days a week
+      </Text>
+      <Text
+        testID="settings-row-rest-days-week-value"
+        style={[settingsStyles.rowValue, { color: colors.textMuted }]}
+        numberOfLines={1}
+      >
+        {value}
+      </Text>
     </View>
   );
 }
@@ -527,12 +658,29 @@ export const settingsStyles = StyleSheet.create({
     ...theme.typography.mobileLedger,
     fontWeight: '600',
   },
-  // THE REST-DAY CELLS - seven framed initials, 32 square (they fit on
-  // the row at 375; the 6 hit slop above and below keeps the hit box 44
-  // tall); a rest day is an ink field.
+  // THE STATIC REST-DAYS BLOCK - the title over the seven framed
+  // initials (32 square; the 6 hit slop above and below keeps the hit
+  // box 44 tall); a rest day is an ink field. Two lines: the title and
+  // the seven cells cannot share a 375 row.
+  restDaysBlock: {
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    gap: 4,
+  },
   restDayRow: {
     flexDirection: 'row',
     gap: 2,
+  },
+  // THE DYNAMIC REST-DAY STEPPER - minus / value / plus on the row.
+  dynamicRestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dynamicRestValue: {
+    ...theme.typography.mobileFigure,
+    minWidth: 24,
+    textAlign: 'center',
   },
   restDayCell: {
     width: 32,

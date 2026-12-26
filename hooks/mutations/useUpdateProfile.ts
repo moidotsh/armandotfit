@@ -45,7 +45,10 @@ export function useUpdateProfile() {
           ...previousProfile,
           ...(dto.displayName !== undefined ? { displayName: dto.displayName } : null),
           ...(dto.restDays !== undefined ? { restDays: dto.restDays } : null),
-          ...(dto.sickDays !== undefined ? { sickDays: dto.sickDays } : null),
+          ...(dto.dynamicRestDays !== undefined
+            ? { dynamicRestDays: dto.dynamicRestDays }
+            : null),
+          ...(dto.daysOff !== undefined ? { daysOff: dto.daysOff } : null),
           ...(dto.weightUnit !== undefined ? { weightUnit: dto.weightUnit } : null),
         };
         queryClient.setQueryData<Profile | null>(profileKey, optimistic);

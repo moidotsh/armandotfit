@@ -14,7 +14,8 @@ import {
   RepositoryErrorCode,
   ok,
 } from './types';
-import type { Profile, ProfileUpdateDTO, WeightUnit } from '../../../shared/types';
+import type { DayOffKind, DayOffMark, Profile, ProfileUpdateDTO, WeightUnit } from '../../../shared/types';
+import { DAY_OFF_KINDS } from '../../../shared/types';
 import { isWeightUnit } from '../../../utils/weight';
 
 interface UserRow {
@@ -22,7 +23,9 @@ interface UserRow {
   display_name: string;
   weight_unit: string;
   rest_days: number[] | null;
+  dynamic_rest_days: number | null;
   sick_days: string[] | null;
+  days_off: unknown;
   created_at: string;
 }
 
@@ -69,7 +72,12 @@ export class UserProfileRepository
       const snake: Record<string, unknown> = {};
       if (dto.displayName !== undefined) snake.display_name = dto.displayName;
       if (dto.restDays !== undefined) snake.rest_days = dto.restDays;
-      if (dto.sickDays !== undefined) snake.sick_days = dto.sickDays;
+      if (dto.dynamicRestDays !== undefined) snake.dynamic_rest_days = dto.dynamicRestDays;
+      if (dto.daysOff !== undefined) {
+        // days_off is the source; sick_days mirrors the dates for old bundles.
+        snake.days_off = dto.daysOff;
+        snake.sick_days = dto.daysOff.map((m) => m.date);
+      }
       if (dto.weightUnit !== undefined) snake.weight_unit = dto.weightUnit;
       if (Object.keys(snake).length === 0) {
         const existing = await this.findByUserId(id);
@@ -136,12 +144,39 @@ function toWeightUnit(v: string | null | undefined): WeightUnit {
   return isWeightUnit(v) ? v : 'kg';
 }
 
+/** dynamic_rest_days → a whole number 0..7 ('kg-style' fallback: 0). */
+function toDynamicRestDays(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(7, Math.max(0, Math.round(n)));
+}
+
+/** days_off jsonb → typed marks; entries with an unknown kind or a
+ * malformed date are dropped. Pre-migration rows (no days_off content)
+ * fall back to sick_days as 'sick' marks. */
+function toDaysOff(row: UserRow): DayOffMark[] {
+  if (Array.isArray(row.days_off)) {
+    const marks: DayOffMark[] = [];
+    for (const item of row.days_off) {
+      if (!item || typeof item !== 'object') continue;
+      const date = (item as { date?: unknown }).date;
+      const kind = (item as { kind?: unknown }).kind;
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      if (typeof kind !== 'string' || !(DAY_OFF_KINDS as readonly string[]).includes(kind)) continue;
+      marks.push({ date, kind: kind as DayOffKind });
+    }
+    return marks.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  return (row.sick_days ?? []).map((date) => ({ date, kind: 'sick' as const }));
+}
+
 function toProfile(row: UserRow): Profile {
   return {
     id: row.id,
     displayName: row.display_name,
     restDays: row.rest_days ?? [],
-    sickDays: row.sick_days ?? [],
+    dynamicRestDays: toDynamicRestDays(row.dynamic_rest_days),
+    daysOff: toDaysOff(row),
     weightUnit: toWeightUnit(row.weight_unit),
     createdAt: row.created_at,
   };

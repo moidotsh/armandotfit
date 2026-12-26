@@ -1,8 +1,10 @@
 // __tests__/app/progressionDayOff.test.tsx
-// Retroactive day off (owner, 2026-12-26): the Progress screen's
-// "Mark a past day off" row opens a calendar sheet up to today; picking
-// a day writes it into profile.sickDays (the same list the streak reads
-// through), and picking a marked day removes it.
+// Days off with kinds (owner, 2026-12-26): the Progress screen declares
+// a day off (up to today) with its kind — sick, gym closed, unplanned
+// rest — in profile.daysOff, the same list the streak reads through.
+// Picking a marked date loads its kind; same kind removes it, another
+// kind saves the change. The old one-tap today row still marks today as
+// sick.
 
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react';
@@ -15,7 +17,7 @@ import { useAuthStore, useNetworkStore, useProgramOverrideStore, useWorkoutStore
 import { AuthService } from '../../utils/supabase';
 import { userProfileRepository } from '../../utils/supabase/repositories';
 import ProgressionScreen from '../../app/progression';
-import type { Profile } from '../../shared/types';
+import type { DayOffMark, Profile } from '../../shared/types';
 
 function ymd(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -36,12 +38,13 @@ function dayLabel(d: Date): string {
   return `${weekday}, ${month} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-function makeProfile(sickDays: string[]): Profile {
+function makeProfile(daysOff: DayOffMark[]): Profile {
   return {
     id: 'user-1',
     displayName: 'Lifter',
     restDays: [],
-    sickDays,
+    dynamicRestDays: 0,
+    daysOff,
     weightUnit: 'lb',
     createdAt: '2026-01-01T00:00:00.000Z',
   };
@@ -82,6 +85,9 @@ function renderProgression(qc: QueryClient) {
   );
 }
 
+const byAttr = (container: HTMLElement, attr: string, value: string) =>
+  container.querySelector(`[${attr}="${value}"]`);
+
 beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.getState().reset();
@@ -106,56 +112,105 @@ afterEach(() => {
   sessionSaveQueue.reset();
 });
 
-describe('Progress screen — a past day off can be declared', () => {
-  it('picks yesterday in the calendar sheet and writes it to sickDays', async () => {
+describe('Progress screen — days off carry their kind', () => {
+  it('picks yesterday and Gym closed, then writes the typed mark', async () => {
     const yest = yesterday();
     const yestYmd = ymd(yest);
     const profile = makeProfile([]);
     const update = vi
       .spyOn(userProfileRepository, 'update')
-      .mockResolvedValue({ success: true, data: { ...profile, sickDays: [yestYmd] } });
+      .mockResolvedValue({ success: true, data: profile });
     const qc = makeQueryClient(profile);
     const { container } = renderProgression(qc);
 
-    await waitFor(() => expect(container.querySelector('[testid="day-off-mark"]')).toBeTruthy());
-    fireEvent.click(container.querySelector('[testid="day-off-mark"]')!);
+    await waitFor(() => expect(byAttr(container, 'testid', 'day-off-mark')).toBeTruthy());
+    fireEvent.click(byAttr(container, 'testid', 'day-off-mark')!);
 
-    const sheet = container.querySelector('[testid="day-off-sheet"]');
+    const sheet = byAttr(container, 'testid', 'day-off-sheet');
     expect(sheet).toBeTruthy();
-    const cell = container.querySelector(`[accessibilitylabel="${dayLabel(yest)}"]`);
+    const cell = byAttr(container, 'accessibilitylabel', dayLabel(yest));
     expect(cell).toBeTruthy();
     fireEvent.click(cell!);
+    fireEvent.click(byAttr(container, 'accessibilitylabel', 'Gym closed')!);
 
-    const confirm = container.querySelector('[testid="day-off-confirm"]') as HTMLElement | null;
+    const confirm = byAttr(container, 'testid', 'day-off-confirm') as HTMLElement | null;
     expect(confirm).toBeTruthy();
-    expect(confirm!.textContent).toMatch(/Mark .* off/);
+    expect(confirm!.textContent).toMatch(/^Mark .* · Gym closed$/);
     fireEvent.click(confirm!);
 
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(update).toHaveBeenCalledWith('user-1', { sickDays: [yestYmd] });
+    expect(update).toHaveBeenCalledWith('user-1', {
+      daysOff: [{ date: yestYmd, kind: 'closed' }],
+    });
   });
 
-  it('a marked past day can be removed from the same sheet', async () => {
+  it('a marked day loads its kind; the same kind offers Remove', async () => {
     const yest = yesterday();
     const yestYmd = ymd(yest);
-    const profile = makeProfile([yestYmd]);
+    const profile = makeProfile([{ date: yestYmd, kind: 'closed' }]);
     const update = vi
       .spyOn(userProfileRepository, 'update')
-      .mockResolvedValue({ success: true, data: { ...profile, sickDays: [] } });
+      .mockResolvedValue({ success: true, data: profile });
     const qc = makeQueryClient(profile);
     const { container } = renderProgression(qc);
 
-    await waitFor(() => expect(container.querySelector('[testid="day-off-mark"]')).toBeTruthy());
-    fireEvent.click(container.querySelector('[testid="day-off-mark"]')!);
-    expect(container.querySelector('[testid="day-off-marked"]')?.textContent).toContain('Marked:');
+    await waitFor(() => expect(byAttr(container, 'testid', 'day-off-mark')).toBeTruthy());
+    fireEvent.click(byAttr(container, 'testid', 'day-off-mark')!);
+    expect(byAttr(container, 'testid', 'day-off-marked')?.textContent).toContain('Marked: ');
+    expect(byAttr(container, 'testid', 'day-off-marked')?.textContent).toContain('Gym closed');
 
-    const cell = container.querySelector(`[accessibilitylabel="${dayLabel(yest)}"]`);
-    fireEvent.click(cell!);
-    const confirm = container.querySelector('[testid="day-off-confirm"]') as HTMLElement | null;
+    fireEvent.click(byAttr(container, 'accessibilitylabel', dayLabel(yest))!);
+    expect(
+      byAttr(container, 'accessibilitylabel', 'Gym closed')?.getAttribute('accessibilitystate'),
+    ).toContain('checked:true');
+    const confirm = byAttr(container, 'testid', 'day-off-confirm') as HTMLElement | null;
     expect(confirm!.textContent).toMatch(/^Remove /);
     fireEvent.click(confirm!);
 
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(update).toHaveBeenCalledWith('user-1', { sickDays: [] });
+    expect(update).toHaveBeenCalledWith('user-1', { daysOff: [] });
+  });
+
+  it('another kind on a marked day saves the change', async () => {
+    const yest = yesterday();
+    const yestYmd = ymd(yest);
+    const profile = makeProfile([{ date: yestYmd, kind: 'closed' }]);
+    const update = vi
+      .spyOn(userProfileRepository, 'update')
+      .mockResolvedValue({ success: true, data: profile });
+    const qc = makeQueryClient(profile);
+    const { container } = renderProgression(qc);
+
+    await waitFor(() => expect(byAttr(container, 'testid', 'day-off-mark')).toBeTruthy());
+    fireEvent.click(byAttr(container, 'testid', 'day-off-mark')!);
+    fireEvent.click(byAttr(container, 'accessibilitylabel', dayLabel(yest))!);
+    fireEvent.click(byAttr(container, 'accessibilitylabel', 'Sick')!);
+    const confirm = byAttr(container, 'testid', 'day-off-confirm') as HTMLElement | null;
+    expect(confirm!.textContent).toMatch(/^Save .* · Sick$/);
+    fireEvent.click(confirm!);
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledWith('user-1', {
+      daysOff: [{ date: yestYmd, kind: 'sick' }],
+    });
+  });
+
+  it('the one-tap today row still marks today as sick', async () => {
+    const today = ymd(new Date());
+    const profile = makeProfile([]);
+    const update = vi
+      .spyOn(userProfileRepository, 'update')
+      .mockResolvedValue({ success: true, data: profile });
+    const qc = makeQueryClient(profile);
+    const { container } = renderProgression(qc);
+
+    await waitFor(() => expect(byAttr(container, 'testid', 'sick-mark')).toBeTruthy());
+    expect(byAttr(container, 'testid', 'sick-mark')?.textContent).toBe('Out sick today?');
+    fireEvent.click(byAttr(container, 'testid', 'sick-mark')!);
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledWith('user-1', {
+      daysOff: [{ date: today, kind: 'sick' }],
+    });
   });
 });
