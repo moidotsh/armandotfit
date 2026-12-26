@@ -51,6 +51,7 @@ export type ExerciseKey =
   | 'dumbbell-romanian-deadlift'
   | 'leg-extension'
   | 'seated-calf-raise-machine'
+  | 'single-leg-calf-raise'
   | 'lying-leg-curl-machine'
   | 'glute-bridge'
   | 'glute-kickback'
@@ -69,6 +70,10 @@ export type ExerciseKey =
   // under A/B variety (Lower B now carries the Floor Crunch).
   // air-bike (Bicycle Crunch) sits right after the Floor Crunch on
   // Days 2 and 4 of FEMALE_ONE_A_DAY_SPLITS only (owner, 2026-12-26).
+  // Standing Machine Calf Raise became Seated Calf Raise everywhere it
+  // appeared; the paired Legs B / Lower B days that already carried the
+  // Seated Calf Raise now carry Single-Leg Calf Raise for A/B variety
+  // (owner, 2026-12-26).
   | 'flat-barbell-bench-press'
   | 'incline-dumbbell-press'
   | 'barbell-overhead-press'
@@ -192,7 +197,7 @@ export const TWO_A_DAY_SPLITS: TwoADayDay[] = [
     title: 'Workout Day 3',
     am: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [2, 2], reps: [8, 10] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'back-extension', sets: [2, 3], reps: [10, 12] },
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
     ],
@@ -260,7 +265,7 @@ export const ONE_A_DAY_SPLITS: OneADayDay[] = [
     title: 'Full Body Day 3',
     session: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [2, 2], reps: [8, 10] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'back-extension', sets: [2, 3], reps: [10, 12] },
       { exercise: 'machine-incline-press', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-dip', sets: [2, 2], reps: [8, 10] },
@@ -337,7 +342,7 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
     title: 'Workout Day 3',
     am: [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 2], reps: [10, 12] },
       { exercise: 'thigh-abductor', sets: [2, 3], reps: [12, 15] },
     ],
@@ -409,7 +414,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10], repsCap: [10, 12] },
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
       { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 2], reps: [10, 12] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'machine-incline-press', sets: [2, 2], reps: [10, 12] },
       { exercise: 'machine-dip', sets: [2, 2], reps: [10, 12] },
       { exercise: 'cable-lateral-raise', setupLabel: 'handle, egyptian', sets: [2, 2], reps: [15, 20] },
@@ -492,7 +497,7 @@ export const PPL_STARTER: StarterDay[] = [
       { exercise: 'leg-press', sets: [3, 3], reps: [8, 10] },
       { exercise: 'leg-extension', sets: [3, 3], reps: [12, 15] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
     ],
@@ -531,7 +536,7 @@ export const PPL_STARTER: StarterDay[] = [
       { exercise: 'bulgarian-split-squat', setupLabel: 'dumbbell', sets: [3, 3], reps: [8, 10] },
       { exercise: 'lying-leg-curl-machine', sets: [3, 3], reps: [8, 10] },
       { exercise: 'glute-bridge', setupLabel: 'barbell', sets: [3, 3], reps: [10, 12] },
-      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'single-leg-calf-raise', sets: [3, 3], reps: [12, 15] },
       { exercise: 'thigh-abductor', sets: [2, 3], reps: [12, 15] },
       { exercise: 'back-extension', sets: [2, 3], reps: [10, 12] },
     ],
@@ -563,7 +568,7 @@ export const UPPER_LOWER_STARTER: StarterDay[] = [
       { exercise: 'romanian-deadlift-barbell', sets: [3, 3], reps: [8, 10] },
       { exercise: 'leg-press', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
       { exercise: 'cable-wood-chop', setupLabel: 'high to low', sets: [2, 3], reps: [12, 15] },
     ],
@@ -590,7 +595,7 @@ export const UPPER_LOWER_STARTER: StarterDay[] = [
       { exercise: 'lying-leg-curl-machine', sets: [3, 3], reps: [8, 10] },
       { exercise: 'leg-extension', sets: [3, 3], reps: [12, 15] },
       { exercise: 'glute-bridge', setupLabel: 'barbell', sets: [3, 3], reps: [10, 12] },
-      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'single-leg-calf-raise', sets: [3, 3], reps: [12, 15] },
       { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
     ],
   },
@@ -633,7 +638,7 @@ export const BRO_STARTER: StarterDay[] = [
       { exercise: 'leg-press', sets: [3, 3], reps: [8, 10] },
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'leg-extension', sets: [3, 3], reps: [12, 15] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
     ],
   },
   {
@@ -709,7 +714,7 @@ export const FULLY_EQUAL_STARTER: StarterDay[] = [
       { exercise: 'hanging-knee-raise', sets: [3, 3], reps: [12, 15] },
       { exercise: 'cable-wood-chop', setupLabel: 'high to low', sets: [3, 3], reps: [12, 15] },
       { exercise: 'cable-wrist-curl', sets: [3, 3], reps: [12, 15] },
-      { exercise: 'standing-machine-calf-raise', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
     ],
   },
 ];
