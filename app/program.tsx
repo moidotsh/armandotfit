@@ -563,8 +563,17 @@ export default function ProgramScreen() {
       ? splitsFor(liveProgram.split, programEdition).length
       : liveRotationLength(liveProgram);
     const liveStatement = liveProgram.kind === 'edition'
-      ? `${liveDays} days, two ways.`
+      ? `Full body, ${liveDays} days, two ways.`
       : `${liveProgramLabel(liveProgram)} — ${liveDays} days.`;
+    // THE LIVE ONE PINS TO THE TOP (owner, 2026-12-26): the card that
+    // carries the Live badge is the first card. The two-a-day card is
+    // the odd one out only when the one-a-day edition is live; a
+    // generated board card moves above both.
+    const pinnedGenerated = liveProgram.kind === 'generated';
+    const editionOrder: readonly PreferredSplit[] =
+      liveProgram.kind === 'edition' && liveProgram.split === 'oneADay'
+        ? ['oneADay', 'twoADay']
+        : ['twoADay', 'oneADay'];
     const statsOf = (which: PreferredSplit) => {
       const days = splitsFor(which, programEdition);
       const windows: SessionWindow[] = which === 'twoADay' ? ['am', 'pm'] : ['single'];
@@ -592,10 +601,76 @@ export default function ProgramScreen() {
           {liveStatement}
         </Text>
 
+        {/* THE LIVE BOARD — when a Split Lab program runs the week,
+            its card leads the shelf (the Live one pins to the top) and
+            carries the same card grammar; tapping opens the lab at its
+            seed. */}
+        {liveProgram.kind === 'generated' ? (() => {
+          const board = generatedBoard(
+            liveProgram.program,
+            liveProgram.seed,
+            liveProgram.edition,
+          );
+          const genWindows: SessionWindow[] =
+            liveProgram.program === 'fullBodyHighFrequency' ? ['am', 'pm'] : ['single'];
+          const slots = board.days.flatMap((d) =>
+            genWindows.flatMap((w) => resolveLiveSlots(liveProgram, d.day, w, overrides)),
+          );
+          const sessions = board.days.length * genWindows.length;
+          const strip = dayStripLabel(board.days, genWindows.length);
+          const rows = derivePlanMuscleShare(slots, 4);
+          const genLead = rows[0]?.share ?? 1;
+          return (
+            <Pressable
+              onPress={() => navigateToSplitLab(liveProgram.program, liveProgram.seed)}
+              accessibilityRole="button"
+              accessibilityLabel={`${GENERATED_PROGRAM_LABELS[liveProgram.program]}, seed ${liveProgram.seed} — ${board.days.length} days, ${slots.length} lifts, ${sessions} sessions a week. Open it in the Split Lab`}
+              style={({ pressed }) => [
+                styles.card,
+                { borderTopColor: colors.text },
+                styles.cardFirst,
+                pressed ? { opacity: PRESS_DIP } : null,
+              ]}
+              testID="program-card-generated-live"
+            >
+              <View style={styles.cardHead}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  {joinFacts([GENERATED_PROGRAM_LABELS[liveProgram.program], `seed ${liveProgram.seed}`])}
+                </Text>
+                <Text style={[styles.liveWord, { color: colors.brandText }]}>Live</Text>
+                <ChevronRight size={20} color={colors.textMuted} />
+              </View>
+              <View style={styles.cardFigureRow}>
+                <Text
+                  style={[styles.cardBigFigure, { color: colors.text }]}
+                  accessibilityLabel={`${sessions} sessions per week`}
+                  numberOfLines={1}
+                >
+                  {String(sessions)}
+                </Text>
+                <Text style={[styles.cardBigUnit, { color: colors.textSecondary }]}>
+                  sessions a week
+                </Text>
+                <Text style={[styles.cardSideFacts, { color: colors.textSecondary }]}>
+                  {joinFacts([`${board.days.length} days`, `${slots.length} lifts`])}
+                </Text>
+              </View>
+              <Text style={[styles.cardStrip, { color: colors.textSecondary }]}>
+                {strip}
+              </Text>
+              {rows.length > 0 ? (
+                <View style={styles.cardShare}>
+                  {renderShareRows(rows, genLead)}
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })() : null}
+
         {/* THE EDITION CARDS — a 2px ink rule on top, 22/700 wrapping
             title, 40/700 sessions figure, plain-label day strip and
             8px ink balance bars; tap to read the days. */}
-        {(['twoADay', 'oneADay'] as const).map((which, i) => {
+        {editionOrder.map((which, i) => {
           const st = statsOf(which);
           const isLive = isSameLiveProgram({ kind: 'edition', split: which }, liveProgram);
           const edDays = splitsFor(which, programEdition);
@@ -617,7 +692,7 @@ export default function ProgramScreen() {
               style={({ pressed }) => [
                 styles.card,
                 { borderTopColor: colors.text },
-                i === 0 ? styles.cardFirst : styles.cardNotFirst,
+                i === 0 && !pinnedGenerated ? styles.cardFirst : styles.cardNotFirst,
                 pressed ? { opacity: PRESS_DIP } : null,
               ]}
               testID={`program-card-${which}`}
@@ -658,70 +733,6 @@ export default function ProgramScreen() {
           );
         })}
 
-        {/* THE LIVE BOARD — when a Split Lab program runs the week,
-            its card follows the same card grammar; tapping opens the
-            lab at its seed. */}
-        {liveProgram.kind === 'generated' ? (() => {
-          const board = generatedBoard(
-            liveProgram.program,
-            liveProgram.seed,
-            liveProgram.edition,
-          );
-          const genWindows: SessionWindow[] =
-            liveProgram.program === 'fullBodyHighFrequency' ? ['am', 'pm'] : ['single'];
-          const slots = board.days.flatMap((d) =>
-            genWindows.flatMap((w) => resolveLiveSlots(liveProgram, d.day, w, overrides)),
-          );
-          const sessions = board.days.length * genWindows.length;
-          const strip = dayStripLabel(board.days, genWindows.length);
-          const rows = derivePlanMuscleShare(slots, 4);
-          const genLead = rows[0]?.share ?? 1;
-          return (
-            <Pressable
-              onPress={() => navigateToSplitLab(liveProgram.program, liveProgram.seed)}
-              accessibilityRole="button"
-              accessibilityLabel={`${GENERATED_PROGRAM_LABELS[liveProgram.program]}, seed ${liveProgram.seed} — ${board.days.length} days, ${slots.length} lifts, ${sessions} sessions a week. Open it in the Split Lab`}
-              style={({ pressed }) => [
-                styles.card,
-                { borderTopColor: colors.text },
-                styles.cardNotFirst,
-                pressed ? { opacity: PRESS_DIP } : null,
-              ]}
-              testID="program-card-generated-live"
-            >
-              <View style={styles.cardHead}>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>
-                  {joinFacts([GENERATED_PROGRAM_LABELS[liveProgram.program], `seed ${liveProgram.seed}`])}
-                </Text>
-                <Text style={[styles.liveWord, { color: colors.brandText }]}>Live</Text>
-                <ChevronRight size={20} color={colors.textMuted} />
-              </View>
-              <View style={styles.cardFigureRow}>
-                <Text
-                  style={[styles.cardBigFigure, { color: colors.text }]}
-                  accessibilityLabel={`${sessions} sessions per week`}
-                  numberOfLines={1}
-                >
-                  {String(sessions)}
-                </Text>
-                <Text style={[styles.cardBigUnit, { color: colors.textSecondary }]}>
-                  sessions a week
-                </Text>
-                <Text style={[styles.cardSideFacts, { color: colors.textSecondary }]}>
-                  {joinFacts([`${board.days.length} days`, `${slots.length} lifts`])}
-                </Text>
-              </View>
-              <Text style={[styles.cardStrip, { color: colors.textSecondary }]}>
-                {strip}
-              </Text>
-              {rows.length > 0 ? (
-                <View style={styles.cardShare}>
-                  {renderShareRows(rows, genLead)}
-                </View>
-              ) : null}
-            </Pressable>
-          );
-        })() : null}
 
         {/* OTHER SPLITS — one quiet link under the cards, opening the
             starters and generator shelf. */}

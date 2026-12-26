@@ -92,7 +92,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     const text = overview.textContent ?? '';
 
     expect(text).toContain(`Program${FACT_JOIN}Version 1`);
-    expect(text).toContain('4 days, two ways.');
+    expect(text).toContain('Full body, 4 days, two ways.');
     expect(text).toContain('Live');
     expect(text).toContain('sessions a week');
     expect(text).toContain('Day 1');
@@ -105,7 +105,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     expect(queryByText('OTHER SPLITS')).toBeNull();
 
     // Statement at mobileHero (40/700), wrapping.
-    const statement = getByText('4 days, two ways.');
+    const statement = getByText('Full body, 4 days, two ways.');
     expect(flattenedStyle(statement).fontSize).toBe(theme.typography.mobileHero.fontSize);
     expect(reactProps(statement).numberOfLines).toBeUndefined();
 
@@ -118,7 +118,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     expect(flattenedStyle(oneCard).borderTopColor).toBe(theme.colors.light.text);
 
     // Card title at 22/700, wrapping; Live in colors.brandText.
-    const twoTitle = getByText('Two-a-day');
+    const twoTitle = getByText('Full body, two-a-day');
     expect(flattenedStyle(twoTitle).fontSize).toBe(22);
     expect(flattenedStyle(twoTitle).fontWeight).toBe('700');
     expect(reactProps(twoTitle).numberOfLines).toBeUndefined();
@@ -137,6 +137,34 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
 
     // Other splits link keeps its testID.
     expect(byTestId(container, 'program-other-splits-link')).toBeTruthy();
+  });
+
+  it('pins the Live edition card to the top (one-a-day live puts One-a-day first)', () => {
+    useSplitPreferenceStore.setState({
+      splitType: 'oneADay',
+      liveProgram: { kind: 'edition', split: 'oneADay' },
+    });
+    const { container } = renderProgram({});
+    const twoCard = byTestId(container, 'program-card-twoADay');
+    const oneCard = byTestId(container, 'program-card-oneADay');
+    expect(oneCard.compareDocumentPosition(twoCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(oneCard.textContent).toContain('Live');
+    expect(twoCard.textContent).not.toContain('Live');
+  });
+
+  it('pins the generated-board live card above both edition cards', () => {
+    useSplitPreferenceStore.setState({
+      liveProgram: {
+        kind: 'generated',
+        program: 'pushPullLegs',
+        seed: 42,
+        edition: 'upper',
+      },
+    });
+    const { container } = renderProgram({});
+    const card = byTestId(container, 'program-card-generated-live');
+    const twoCard = byTestId(container, 'program-card-twoADay');
+    expect(card.compareDocumentPosition(twoCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('C3: renders the generated-board live card with the same card grammar when a Split Lab program is live', () => {
@@ -164,7 +192,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     const page = byTestId(container, 'program-days');
     const text = page.textContent ?? '';
 
-    expect(text).toContain('Two-a-day');
+    expect(text).toContain('Full body, two-a-day');
     expect(text).toContain('8 sessions a week');
     expect(text).toContain('DAY 1');
     expect(text).toContain('DAY 4');
@@ -174,7 +202,7 @@ describe('ProgramScreen (THE TIMETABLE program)', () => {
     expect(queryByText('PM')).toBeNull();
 
     // Head title 40/700, fact line 17/500 in secondary ink, wrapping.
-    const heading = getByText('Two-a-day');
+    const heading = getByText('Full body, two-a-day');
     expect(flattenedStyle(heading).fontSize).toBe(40);
     expect(reactProps(heading).numberOfLines).toBeUndefined();
 

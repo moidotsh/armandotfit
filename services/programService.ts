@@ -204,7 +204,7 @@ export function liveProgramKey(program: LiveProgram): string {
 export function liveProgramLabel(program: LiveProgram): string {
   switch (program.kind) {
     case 'edition':
-      return program.split === 'twoADay' ? 'Two-a-day' : 'One-a-day';
+      return program.split === 'twoADay' ? 'Full body, two-a-day' : 'Full body, one-a-day';
     case 'starter':
       return STARTER_PROGRAM_LABELS[program.program];
     case 'generated':

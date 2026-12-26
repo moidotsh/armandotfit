@@ -213,7 +213,7 @@ describe('useHydrated and cold-load hydration across clocks & params', () => {
 
     expect(errors).toEqual([]);
     expect(container.querySelector('[testid="program-overview"]')).toBeNull();
-    expect(container.textContent).toContain('Two-a-day');
+    expect(container.textContent).toContain('Full body, two-a-day');
 
     await act(async () => {
       root?.unmount();

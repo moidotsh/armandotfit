@@ -34,9 +34,12 @@
 // rewrites THIS without touching splitType, so the edition preference
 // survives for the couple page and the lab's comparison baseline.
 // splitType — the remembered EDITION (the picker's edition-live
-// default; 'twoADay' is the app's primary program). setPreference with
-// a splitType keeps liveProgram in sync — choosing an edition at the
-// selector IS making it live.
+// default; 'oneADay' upper focus is the default for a fresh install and
+// a new account, owner 2026-12-26). A persisted state keeps whatever
+// the lifter already had: the persist merge puts the stored keys over
+// these defaults, so no existing user is overwritten. setPreference
+// with a splitType keeps liveProgram in sync — choosing an edition at
+// the selector IS making it live.
 // sessionMode — the AM/PM window the picker opens with.
 // Every session start re-writes the defaults (the last choice wins).
 // =============================================================================
@@ -91,10 +94,10 @@ export const useSplitPreferenceStore = create<SplitPreferenceState>()(
       // (intentionally empty)
 
       // SECTION: UI
-      splitType: 'twoADay',
+      splitType: 'oneADay',
       sessionMode: 'am',
       edition: 'upper',
-      liveProgram: { kind: 'edition', split: 'twoADay' },
+      liveProgram: { kind: 'edition', split: 'oneADay' },
       swapScope: 'me',
       setPreference: (pref) =>
         set((state) => ({

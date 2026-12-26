@@ -170,6 +170,8 @@ describe('liveProgramKey / label / equality — the LIVE badge machinery', () =>
   });
 
   it('labels name the program', () => {
+    expect(liveProgramLabel(TWO_A_DAY)).toBe('Full body, two-a-day');
+    expect(liveProgramLabel(ONE_A_DAY)).toBe('Full body, one-a-day');
     expect(liveProgramLabel(PPL)).toBe('Push/Pull/Leg');
     expect(liveProgramLabel(GEN_PPL)).toBe('Push / Pull / Leg · seed 4271');
   });

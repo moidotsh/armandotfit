@@ -7,8 +7,9 @@
 // setup's unit too, as the station does.
 
 import React from 'react';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider, ToastProvider } from '../../context';
 import { queryKeys } from '../../lib/react-query';
@@ -268,5 +269,21 @@ describe('HomeScreen plan row leads with the setup unit (19-units-views)', () =>
     expect(nullUnit.container.querySelector('[testid="home-board-figure-0"]')?.textContent).toBe(
       `100 ${COPY_MULTIPLY} 10${COPY_RANGE_DASH}12`,
     );
+  });
+
+  it('the Program jump row opens /program with no query string (never the press event)', () => {
+    vi.setSystemTime(new Date(2026, 11, 12, 18, 0, 0));
+    vi.mocked(router.push).mockClear();
+    const qc = makeQueryClient({
+      weightUnit: 'kg',
+      history: makeDay2History({ rowUnit: 'lb', latWeight: 300, curlWeight: 28 }),
+    });
+    const { container } = renderHome(qc);
+    const row = container.querySelector('[testid="home-index-program"]');
+    expect(row).toBeTruthy();
+    fireEvent.click(row!);
+    const calls = vi.mocked(router.push).mock.calls.map((c) => String(c[0]));
+    expect(calls).toContain('/program');
+    expect(calls.some((u) => u.includes('[object'))).toBe(false);
   });
 });

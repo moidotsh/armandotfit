@@ -654,7 +654,7 @@ export default function HomeScreen() {
                 `${liveRotationLength(liveProgram)} days`,
                 liveProgramLabel(liveProgram),
               ]),
-              navigateToProgram,
+              () => navigateToProgram(),
               'home-index-program',
             )}
             {jumpLine(
