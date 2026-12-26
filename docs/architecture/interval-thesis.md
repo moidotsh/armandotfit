@@ -876,6 +876,15 @@ changes. Probe: no content node's `transform` differs from `none`
 across a log, a settle, and a clock tick; no `Animation` import
 outside curtain/sheet machinery.
 
+**Amendment (owner, 2026-12-26): the plate pair loop.** The two-frame
+exercise plate (frame A the start, frame B the finish) crossfades
+A to B and back: opacity only, the `plateB` keyframes on web and an
+Animated opacity on native, one tap holds a frame (shared/exercises/
+plateLoop.ts). It runs in the Floor's HOW-TO and on the exercise page's
+plate, which previously printed the two frames side by side and made
+each too small. This is the one sanctioned content animation; the
+transform bar and every other law above still hold.
+
 ## 7. The rest instrument (behavior kept, rank corrected)
 
 Hypertrophy lives on rest intervals. The behavior is pinned: starts
