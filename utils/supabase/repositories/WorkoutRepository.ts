@@ -26,6 +26,7 @@ import type {
   LoggedExerciseInputDTO,
   LoggedExerciseWithSets,
   LoggedSet,
+  LiveDraftSnapshot,
   LogSessionDTO,
   SessionPlanStation,
   SessionUpdateDTO,
@@ -54,6 +55,9 @@ interface SessionRow {
   /** Q15 (20270503000006) - the owner's published plan; absent before
    *  the migration. */
   plan?: SessionPlanStation[] | null;
+  /** Q47b (20270503000012) - the owner's running draft snapshot; absent
+   *  before the migration. */
+  live_draft?: unknown;
 }
 
 export interface LoggedExerciseRow {
@@ -818,15 +822,44 @@ export class WorkoutRepository
   }
 
   /**
+   * Q47b: publish the owner's running draft snapshot on the session
+   * row (one small jsonb write, rewritten as the owner logs) so the
+   * linked partner reads the owner's live sets and rating from the
+   * running-session read. Only the owner's policy admits the write.
+   */
+  async publishLiveDraft(
+    sessionId: string,
+    liveDraft: LiveDraftSnapshot | null,
+  ): Promise<RepositoryResult<void>> {
+    try {
+      const { data, error } = await supabase
+        .from(WorkoutRepository.SESSIONS)
+        .update({ live_draft: liveDraft })
+        .eq('id', sessionId)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        return err('No session with that id', RepositoryErrorCode.NOT_FOUND);
+      }
+      return ok(undefined);
+    } catch (e) {
+      return this.handleError('publishLiveDraft', e);
+    }
+  }
+
+  /**
    * End the signed-in lifter's session: `ended_at` is written once
    * (the first end wins; a second end changes nothing) - only the
-   * owner's policy admits it. Null back = already ended.
+   * owner's policy admits it. Null back = already ended. Q47b: the
+   * live draft snapshot is cleared with the end - the saved rows are
+   * the truth once the session is closed.
    */
   async endSession(sessionId: string): Promise<RepositoryResult<void>> {
     try {
       const { error } = await supabase
         .from(WorkoutRepository.SESSIONS)
-        .update({ ended_at: new Date().toISOString() })
+        .update({ ended_at: new Date().toISOString(), live_draft: null })
         .eq('id', sessionId)
         .is('ended_at', null)
         .select('id')
@@ -2215,6 +2248,9 @@ function toSession(row: SessionRow): TrainingSession {
     note: row.note,
     splitDay: row.split_day,
     ...(row.plan !== undefined ? { plan: row.plan } : {}),
+    ...(row.live_draft !== undefined
+      ? { liveDraft: (row.live_draft as LiveDraftSnapshot | null) ?? null }
+      : {}),
   };
 }
 

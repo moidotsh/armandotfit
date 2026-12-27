@@ -28,6 +28,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { WorkoutService } from '../services';
+import { subscribeSessionLive } from '../utils/supabase';
 import { HISTORY_LIMIT } from './queries';
 import { useAuthStore, useIsOnline, useWorkoutStore } from '../stores';
 import { queryKeys } from '../lib/react-query';
@@ -240,6 +241,17 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
       lastReadAt: new Date().toISOString(),
     }));
   }, [partnerId]);
+
+  // Q47b: the partner's running session pings us (their own set, swap,
+  // live draft, finish) - re-read it at once; the 20s poll stays the
+  // fallback when the socket is down.
+  const partnerSessionId = reads.session?.id ?? null;
+  useEffect(() => {
+    if (!partnerSessionId) return;
+    return subscribeSessionLive(partnerSessionId, () => {
+      void pollRunning();
+    });
+  }, [partnerSessionId, pollRunning]);
 
   // While a partner is linked and the app is active, the read repeats on
   // the timer; unmount, a lost link or the background clears it. Without

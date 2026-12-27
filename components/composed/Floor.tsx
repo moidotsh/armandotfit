@@ -123,7 +123,7 @@ import {
   type StationCopy,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
-import type { EffortRating, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
+import type { EffortRating, LiveDraftSnapshot, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
 import { useSyncExternalStore } from 'react';
 import { plateOffsetFor } from '../../shared/exercises/plateOffsets';
 import { IS_WEB, injectPlateKeyframes, plateLoopCss } from '../../shared/exercises/plateLoop';
@@ -983,6 +983,22 @@ export function Floor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partnerAttached, partnerSetupChoice, partnerLiftsToday, partnerSetups, partner.unit, activeLocalIdForPartner, plateEntry]);
 
+  // Q47b: the partner's own live draft snapshot for this station (her
+  // own sets and rating, before she taps Finish).
+  const partnerLiveStation = useMemo(() => {
+    if (!partnerAttached || !exercise) return null;
+    const stations = partner.session?.liveDraft?.stations ?? [];
+    return (
+      stations.find(
+        (st) =>
+          st.exerciseName.trim().toLowerCase() === movementName &&
+          (st.setupLabel ?? null) === (partnerStation?.setupLabel ?? null),
+      ) ??
+      stations.find((st) => st.exerciseName.trim().toLowerCase() === movementName) ??
+      null
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partnerAttached, partner.session?.liveDraft, exercise, movementName, partnerStation?.setupLabel]);
   const partnerUnit = partnerStation?.unit ?? partner.unit;
   const partnerStepKg = fromDisplayWeight(weightStep(partnerUnit), partnerUnit);
   const partnerSide = partnerStation?.eachSide
@@ -1102,7 +1118,18 @@ export function Floor() {
       .map((item) => item.args);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partnerPendingCount, partnerAttachedId, partnerStation, movementName]);
-  const partnerLoggedSets = partnerStation?.lift?.sets ?? [];
+  const partnerServerSets = partnerStation?.lift?.sets ?? [];
+  const partnerLoggedSets = [
+    ...partnerServerSets,
+    ...(partnerLiveStation?.sets ?? []).map((set, i) => ({
+      id: `live-${i}`,
+      loggedExerciseId: `live-${i}`,
+      position: partnerServerSets.length + i + 1,
+      reps: set.reps,
+      weight: set.weight,
+      note: set.note ?? null,
+    })),
+  ];
   const partnerSetCount = partnerLoggedSets.length + partnerPendingSets.length;
   // Shared stations only: the switch, her due set and her writes exist
   // only where her session holds this station's lift - on her plan (Q15,
@@ -1152,6 +1179,49 @@ export function Floor() {
     [ownPartnerLifts],
   );
   const finishSets = sessionSets + partnerLoggedSetCount;
+  const myPartnerRating = useMemo(
+    () =>
+      myPartnerLoggedLifts.length > 0
+        ? (myPartnerLoggedLifts[myPartnerLoggedLifts.length - 1].rating ?? null)
+        : null,
+    [myPartnerLoggedLifts],
+  );
+
+  // Q47b: my running draft as ONE snapshot on my session row - the
+  // linked partner reads my own live sets and rating from the running-
+  // session read (one small write per draft change, debounced). Only
+  // with a linked partner and a server session; the finish path is
+  // untouched and endSession clears it.
+  const liveDraftSnapshot = useMemo<LiveDraftSnapshot>(
+    () => ({
+      stations: (draftSession?.exercises ?? []).map((e) => ({
+        exerciseName: e.exerciseName,
+        setupLabel: e.setupLabel,
+        loadBasis: e.loadBasis,
+        loadUnit: e.loadUnit,
+        eachSide: e.eachSide,
+        rating: e.rating,
+        sets: e.sets
+          .filter((set) => set.reps !== null && set.weight !== null)
+          .map((set) => ({
+            reps: set.reps as number,
+            weight: set.weight as number,
+            note: set.note,
+          })),
+      })),
+    }),
+    [draftSession?.exercises],
+  );
+  const liveDraftKey = JSON.stringify(liveDraftSnapshot);
+  useEffect(() => {
+    const serverSessionId = draftSession?.serverSessionId ?? null;
+    if (!partner.partnerId || !serverSessionId) return;
+    const timer = setTimeout(() => {
+      void WorkoutService.publishLiveDraft(serverSessionId, liveDraftSnapshot);
+    }, 250);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partner.partnerId, draftSession?.serverSessionId, liveDraftKey]);
 
   // Q46: the one apply path for a mid-workout swap ("both" also writes
   // the tagged row into the partner's running session).
@@ -1287,7 +1357,11 @@ export function Floor() {
   // through the one plan ladder, over her history.
   const partnerNextCopy = useMemo(() => {
     const lift = partnerStation?.lift;
-    const rating = lift?.rating ?? partnerRatingPending[activeLocalIdForPartner] ?? null;
+    const rating =
+      lift?.rating ??
+      partnerRatingPending[activeLocalIdForPartner] ??
+      partnerLiveStation?.rating ??
+      null;
     if (!partnerAttached || !exercise || !partnerStation || !rating) return null;
     const filledSets = partnerLoggedSets.filter((set) => set.weight != null && set.reps != null);
     if (filledSets.length === 0) return null;
@@ -2260,7 +2334,11 @@ export function Floor() {
 
   // The feel rating on her side: updateLiftFields carries it on her lift;
   // with no lift yet (her sets are queued) it rides the next set write.
-  const partnerRating = partnerStation?.lift?.rating ?? partnerRatingPending[activeLocalIdForPartner] ?? null;
+  const partnerRating =
+    partnerStation?.lift?.rating ??
+    partnerRatingPending[activeLocalIdForPartner] ??
+    partnerLiveStation?.rating ??
+    null;
   const handlePartnerRate = async (rating: EffortRating) => {
     if (!sharedStation) return;
     const stationKey = activeLocalIdForPartner;
@@ -2269,7 +2347,7 @@ export function Floor() {
       setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: rating }));
       return;
     }
-    const res = await WorkoutService.updateLiftFields(lift.id, { rating });
+    const res = await WorkoutService.updateLiftFields(lift.id, { rating }, partnerAttachedId);
     if (!res.success) {
       setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: rating }));
       return;
@@ -2342,9 +2420,10 @@ export function Floor() {
   // rare deliberate skip). Free stations (no target) never gate.
   const stationNeedsRating =
     targetSets > 0 &&
-    (exercise?.sets.length ?? 0) >= targetSets &&
+    (exercise?.sets.length ?? 0) + myPartnerLoggedSets.length >= targetSets &&
     exercise != null &&
-    exercise.rating == null;
+    exercise.rating == null &&
+    myPartnerRating == null;
   const stationComplete =
     targetSets > 0 && (exercise?.sets.length ?? 0) >= targetSets;
 
@@ -2360,7 +2439,7 @@ export function Floor() {
   const dockRef = useRef<View>(null);
   const ratingAskRef = useRef<{ key: string | null; complete: boolean } | null>(null);
   const activeLocalId = exercise?.localId ?? null;
-  const activeRating = exercise?.rating ?? null;
+  const activeRating = exercise?.rating ?? myPartnerRating;
   // The one scroll: both measurements answer asynchronously in window
   // coordinates and the move waits for them; by exactly the amount the
   // row hides under the dock (or sits above the scroller's top).
@@ -3115,10 +3194,12 @@ export function Floor() {
                   How did the weight feel?" (d24); chosen cell fills red and a
                   ruled Next time line replaces the question when the plan can
                   project next session (sentence fallback otherwise). */}
-              {(onPartnerSide ? partnerSetCount > 0 : exercise.sets.length > 0) ? (
+              {(onPartnerSide
+                ? partnerSetCount > 0
+                : exercise.sets.length + myPartnerLoggedSets.length > 0) ? (
                 <View ref={ratingRowRef}>
                   <VerdictRow
-                    rating={onPartnerSide ? partnerRating : exercise.rating}
+                    rating={onPartnerSide ? partnerRating : activeRating}
                     bodyweight={isBodyweight}
                     nextCopy={activeNextCopy}
                     nudge={
@@ -3127,7 +3208,20 @@ export function Floor() {
                     }
                     onRate={(r) => {
                       if (onPartnerSide) void handlePartnerRate(r);
-                      else setDraftExerciseRating(exercise.localId, r);
+                      else {
+                        setDraftExerciseRating(exercise.localId, r);
+                        // A rating the partner typed for me lives on his
+                        // row of my session: my tap updates that row too
+                        // (live on his phone, and the receipt agrees).
+                        const mine = myPartnerLoggedLifts[myPartnerLoggedLifts.length - 1];
+                        if (mine && mine.rating !== r && draftSession?.serverSessionId) {
+                          void WorkoutService.updateLiftFields(
+                            mine.id,
+                            { rating: r },
+                            draftSession.serverSessionId,
+                          );
+                        }
+                      }
                     }}
                     complete={
                       onPartnerSide

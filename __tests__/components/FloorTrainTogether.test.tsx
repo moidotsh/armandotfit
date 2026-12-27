@@ -479,6 +479,57 @@ describe('Floor - train together (P2): the switch', () => {
     expect(closeSpy).toHaveBeenCalledWith('my-session', { discarded: true });
   });
 
+  it('4e. Q47b: my own draft publishes its live snapshot on my session when a partner is linked, so his phone reads my own sets live', async () => {
+    const pub = vi.spyOn(WorkoutService, 'publishLiveDraft').mockResolvedValue(ok(undefined));
+    spyOnPartner({});
+    seedDraft(
+      [
+        makeExercise({
+          sets: [{ localId: 's1', position: 1, reps: 10, weight: 40, note: null }],
+        }),
+      ],
+      PARTNER_SESSION,
+    );
+    useWorkoutStore.setState({
+      draft: { ...useWorkoutStore.getState().draft!, serverSessionId: 'my-session' },
+    });
+    const { unmount } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(pub).toHaveBeenCalled(), { timeout: 3000 });
+    expect(pub.mock.calls[0][0]).toBe('my-session');
+    expect(pub.mock.calls[0][1]?.stations[0].exerciseName).toBe('Lat Pulldown');
+    expect(pub.mock.calls[0][1]?.stations[0].sets).toEqual([
+      { reps: 10, weight: 40, note: null },
+    ]);
+    unmount();
+  });
+
+  it('4f. Q47b: the partner\'s live draft shows her own sets and rating on her side of my station before she finishes', async () => {
+    const running = makePartnerSession(1);
+    running.liveDraft = {
+      stations: [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: null,
+          loadBasis: 'total',
+          loadUnit: 'kg',
+          eachSide: null,
+          rating: 'right',
+          sets: [{ reps: 8, weight: 50 }],
+        },
+      ],
+    };
+    spyOnPartner({ running });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    // Her server set (61.5) + her live draft set (50) both stand as done sets.
+    expect(container.querySelector('[testid="stage-set-row-2"]')).not.toBeNull();
+    expect(container.querySelector('[testid="stage-set-figure-2"]')?.textContent).toBe('50');
+    // Her live verdict shows too.
+    expect(container.querySelector('[testid="stage-rating-right"]')).not.toBeNull();
+  });
+
   it('4b. sets the partner logged into MY session show live as done sets on my station (Q46)', async () => {
     const partnerLift = {
       id: 'le-mine-partner',

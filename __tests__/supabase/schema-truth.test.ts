@@ -493,7 +493,10 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     expect(files[loggedAt + 1]).toBe('20270503000009_program_tuning.sql');
     expect(files[loggedAt + 2]).toBe('20270503000010_dynamic_rest_days.sql');
     expect(files[loggedAt + 3]).toBe('20270503000011_day_off_kinds.sql');
-    expect(files[files.length - 1]).toBe('20270503000011_day_off_kinds.sql');
+    expect(files[loggedAt + 4]).toBe('20270503000012_live_draft.sql');
+    expect(files[files.length - 1]).toBe('20270503000012_live_draft.sql');
+    const liveSql = read('supabase/migrations/20270503000012_live_draft.sql');
+    expect(liveSql).toContain('add column if not exists live_draft jsonb');
 
     const restSql = read('supabase/migrations/20270503000010_dynamic_rest_days.sql');
     const flatRest = restSql.replace(/^--\s?/gm, '').replace(/\s+/g, ' ');

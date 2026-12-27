@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { WorkoutService } from '../services';
+import { subscribeSessionLive } from '../utils/supabase';
 import type { ID, LoggedExerciseWithSets } from '../shared/types';
 
 /** How often the own-session partner-rows read repeats while attached
@@ -38,6 +39,15 @@ export function usePartnerLoggedForMe(
       return;
     }
     void load();
+  }, [enabled, serverSessionId, load]);
+
+  // Q47b: the partner's write on this session pings us - re-read at
+  // once instead of waiting for the 10s fallback tick.
+  useEffect(() => {
+    if (!enabled || !serverSessionId) return;
+    return subscribeSessionLive(serverSessionId, () => {
+      void load();
+    });
   }, [enabled, serverSessionId, load]);
 
   // Returning to the front re-reads at once (both phones agree).

@@ -29,6 +29,32 @@ export interface TrainingSession {
    *  them (sessions.plan) - null when none was published, absent on a
    *  project where the migration is not applied yet. */
   plan?: SessionPlanStation[] | null;
+  /** Q47b: the owner's running draft snapshot (sessions.live_draft) -
+   *  the partner's live read of the owner's own sets and rating. */
+  liveDraft?: LiveDraftSnapshot | null;
+}
+
+/** One committed set of a live draft snapshot (kg, as stored). */
+export interface LiveDraftSet {
+  reps: number;
+  weight: number;
+  note?: string | null;
+}
+
+/** One station of the running draft as the partner reads it live. */
+export interface LiveDraftStation {
+  exerciseName: string;
+  setupLabel: string | null;
+  loadBasis: LoadBasis;
+  loadUnit: WeightUnit | null;
+  eachSide: boolean | null;
+  rating: EffortRating | null;
+  sets: LiveDraftSet[];
+}
+
+/** Q47b: the running draft on the session row. */
+export interface LiveDraftSnapshot {
+  stations: LiveDraftStation[];
 }
 
 /** One planned station of a running session (Q15, sessions.plan). */

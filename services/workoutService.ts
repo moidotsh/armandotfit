@@ -34,6 +34,7 @@ import {
   type UserFacts,
 } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES } from '../shared/exercises/data';
+import { publishSessionLive } from '../utils/supabase';
 import { isLoadBasisLocked } from './loadBasis';
 import { rowLoadBasis, rowSetupLabel } from './setupPlan';
 import { sessionSaveQueue } from './sessionSaveQueue';
@@ -42,6 +43,7 @@ import { logger } from '../utils/logger';
 import type {
   EffortRating,
   ID,
+  LiveDraftSnapshot,
   LoadBasis,
   LoggedExerciseInputDTO,
   LoggedExerciseWithSets,
@@ -160,7 +162,9 @@ export class WorkoutService {
   static async logSession(
     dto: LogSessionDTO,
   ): Promise<RepositoryResult<SessionWithDetails>> {
-    return workoutRepository.create(dto);
+    const res = await workoutRepository.create(dto);
+    if (res.success) publishSessionLive(res.data.id);
+    return res;
   }
 
   /** Update a session header (note) post-completion. */
@@ -418,7 +422,21 @@ export class WorkoutService {
     sessionId: ID,
     plan: SessionPlanStation[],
   ): Promise<RepositoryResult<void>> {
-    return workoutRepository.publishSessionPlan(sessionId, plan);
+    const res = await workoutRepository.publishSessionPlan(sessionId, plan);
+    if (res.success) publishSessionLive(sessionId);
+    return res;
+  }
+
+  /** Q47b: publish the owner's running draft snapshot (live sets and
+   *  rating) on the session row; the linked partner's read picks it up,
+   *  and watchers get a ping. */
+  static async publishLiveDraft(
+    sessionId: ID,
+    liveDraft: LiveDraftSnapshot | null,
+  ): Promise<RepositoryResult<void>> {
+    const res = await workoutRepository.publishLiveDraft(sessionId, liveDraft);
+    if (res.success) publishSessionLive(sessionId);
+    return res;
   }
 
   /**
@@ -433,14 +451,21 @@ export class WorkoutService {
     sessionId: ID,
     opts: { discarded: boolean },
   ): Promise<RepositoryResult<void>> {
-    if (!opts.discarded) return workoutRepository.endSession(sessionId);
+    if (!opts.discarded) {
+      const res = await workoutRepository.endSession(sessionId);
+      if (res.success) publishSessionLive(sessionId);
+      return res;
+    }
     const detail = await workoutRepository.findByIdWithDetails(sessionId);
     if (!detail.success) return detail;
     const typedInto =
       (detail.data?.exercises.length ?? 0) > 0 ||
       (detail.data?.cardio.length ?? 0) > 0;
-    if (typedInto) return workoutRepository.endSession(sessionId);
-    return workoutRepository.delete(sessionId);
+    const res = typedInto
+      ? await workoutRepository.endSession(sessionId)
+      : await workoutRepository.delete(sessionId);
+    if (res.success) publishSessionLive(sessionId);
+    return res;
   }
 
   /** The latest running session of a lifter (the partner's, through
@@ -473,8 +498,11 @@ export class WorkoutService {
   static async updateLiftFields(
     loggedExerciseId: ID,
     fields: LoggedExerciseFields,
+    sessionId?: ID | null,
   ): Promise<RepositoryResult<void>> {
-    return workoutRepository.updateLiftFields(loggedExerciseId, fields);
+    const res = await workoutRepository.updateLiftFields(loggedExerciseId, fields);
+    if (res.success && sessionId) publishSessionLive(sessionId);
+    return res;
   }
 
   /**
@@ -525,6 +553,7 @@ export class WorkoutService {
         const rated = await workoutRepository.updateLiftFields(found.data.id, { rating });
         if (!rated.success) return failed(rated);
       }
+      publishSessionLive(sessionId);
       return ok({ loggedExerciseId: found.data.id, queued: false });
     }
 
@@ -545,6 +574,7 @@ export class WorkoutService {
       true,
     );
     if (!created.success) return failed(created);
+    publishSessionLive(sessionId);
     return ok({ loggedExerciseId: created.data[0]?.id ?? null, queued: false });
   }
 
@@ -587,6 +617,7 @@ export class WorkoutService {
       true,
     );
     if (!created.success) return err(created.error.message, created.error.code);
+    publishSessionLive(partnerSessionId);
     return ok(created.data[0]?.id ?? null);
   }
 
