@@ -66,6 +66,16 @@ export interface PendingSessionEnd {
   queuedAt: string;
 }
 
+/** Q47c: the owner discarded a session while offline - delete the row
+ *  when the network returns (never end it into history). */
+export interface PendingSessionDiscard {
+  kind: 'discard';
+  /** `discard:<session id>` - one entry per session. */
+  id: string;
+  sessionId: string;
+  queuedAt: string;
+}
+
 /** TRAIN TOGETHER (P1): a set the partner typed, to log in order. */
 export interface PendingPartnerSet {
   kind: 'partner-set';
@@ -78,10 +88,12 @@ export type PendingSessionItem =
   | PendingSessionSave
   | PendingSessionStart
   | PendingSessionEnd
+  | PendingSessionDiscard
   | PendingPartnerSet;
 
 const startKey = (sessionId: string): string => `start:${sessionId}`;
 const endKey = (sessionId: string): string => `end:${sessionId}`;
+const discardKey = (sessionId: string): string => `discard:${sessionId}`;
 
 /** A blob saved before the entry kinds existed is a session save. */
 function normalizeItem(item: PendingSessionItem): PendingSessionItem {
@@ -176,6 +188,15 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
     if (this.hasItem(id)) return false;
     this.addToQueue({ kind: 'end', id, sessionId, queuedAt: new Date().toISOString() });
     logger.info(this.logContext, `Queued session end ${sessionId}`);
+    return true;
+  }
+
+  /** Q47c: queue a discarded session's delete (offline discard). */
+  enqueueSessionDiscard(sessionId: string): boolean {
+    const id = discardKey(sessionId);
+    if (this.hasItem(id)) return false;
+    this.addToQueue({ kind: 'discard', id, sessionId, queuedAt: new Date().toISOString() });
+    logger.info(this.logContext, `Queued session discard ${sessionId}`);
     return true;
   }
 
@@ -414,6 +435,8 @@ async function landEntry(
       return WorkoutService.startSession(item.input);
     case 'end':
       return WorkoutService.endSession(item.sessionId);
+    case 'discard':
+      return WorkoutService.discardSession(item.sessionId);
     case 'partner-set': {
       const a = item.args;
       return WorkoutService.logSetForPartner(

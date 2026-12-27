@@ -212,13 +212,6 @@ export interface DraftSession {
 /** True when the draft holds no logged work (no set, no cardio
  *  sitting): the reset of such a draft is a DISCARD, never a finish
  *  (the save refuses an empty session). */
-function draftIsEmpty(draft: DraftSession): boolean {
-  return (
-    !draft.exercises.some((e) => e.sets.length > 0) &&
-    !draft.cardio.some((c) => c.rows.length > 0)
-  );
-}
-
 /** One committed cardio sitting (armed expression → row at LOG). */
 export interface DraftCardioRow {
   localId: string;
@@ -442,6 +435,9 @@ interface WorkoutState {
     deload?: boolean;
   }) => LogSessionDTO | null;
   resetSession: () => void;
+  /** Q47c: the owner tapped Discard - the server row goes too (never
+   *  lands in history). Queued start dropped; offline discard queued. */
+  discardSession: () => void;
   /**
    * TRAIN TOGETHER (P1): write the running draft's session row on the
    * server - for a lifter with a linked partner only. Resolves the
@@ -455,11 +451,10 @@ interface WorkoutState {
   /**
    * TRAIN TOGETHER (P1): the phone is done with a session that has a
    * server row. A finished session is ended (after the save landed, or
-   * queued behind it); a discarded empty one is removed when nothing
-   * was typed into it, else ended - the server never keeps a running
-   * session the phone has dropped. A failure offline is queued.
+   * queued behind it); an explicit discard deletes it (Q47c). A
+   * failure offline is queued.
    */
-  closeServerSession: (draft: DraftSession) => Promise<void>;
+  closeServerSession: (draft: DraftSession, opts?: { discard?: boolean }) => Promise<void>;
   /**
    * TRAIN TOGETHER (P2): attach the partner's running session to the
    * draft - the Floor shows the switch while it is set and the
@@ -1407,11 +1402,32 @@ export const useWorkoutStore = create<WorkoutState>()(
       },
 
       resetSession: () => {
-        // TRAIN TOGETHER (P1): the reset is the one place the phone
-        // lets a session go - after the save landed, after it was
-        // queued, or on a discard - so the server row is closed here.
+        // TRAIN TOGETHER (P1): the reset after a save (or a leave) ends
+        // the server row - the saved rows stay in history. Discard has
+        // its own action below (the row goes).
         const draft = get().draft;
         if (draft?.serverSessionId) void get().closeServerSession(draft);
+        set({
+          draft: null,
+          sessionStartedAt: null,
+          isSessionActive: false,
+          selectedExerciseLocalId: null,
+          sessionError: null,
+          isSaving: false,
+          pendingPartnerSessionId: null,
+          pendingTrainTogether: false,
+          pendingAdoptPartnerDay: false,
+        });
+      },
+
+      discardSession: () => {
+        // Q47c (owner, 2026-12-26): a discarded session was still in
+        // history, deleted a second time by hand. Discard deletes the
+        // server row (and its lifts) - it never ends into history.
+        const draft = get().draft;
+        if (draft?.serverSessionId) {
+          void get().closeServerSession(draft, { discard: true });
+        }
         set({
           draft: null,
           sessionStartedAt: null,
@@ -1472,18 +1488,25 @@ export const useWorkoutStore = create<WorkoutState>()(
         sessionSaveQueue.enqueueSessionStart(input);
       },
 
-      closeServerSession: async (draft) => {
+      closeServerSession: async (draft, opts) => {
         const sessionId = draft.serverSessionId;
         if (!sessionId) return;
         const online = useNetworkStore.getState().isOnline;
-        const discarded = draftIsEmpty(draft);
-        if (discarded && sessionSaveQueue.hasSessionStart(sessionId)) {
-          // Discarded before the start reached the server: nothing
-          // was written, so the queued start simply goes.
-          sessionSaveQueue.removeSessionStart(sessionId);
+        if (opts?.discard) {
+          if (sessionSaveQueue.hasSessionStart(sessionId)) {
+            // Discarded before the start reached the server: nothing
+            // was written, so the queued start simply goes.
+            sessionSaveQueue.removeSessionStart(sessionId);
+            return;
+          }
+          const gone = await WorkoutService.discardSession(sessionId);
+          if (gone.success) return;
+          const goneOnline = useNetworkStore.getState().isOnline;
+          if (goneOnline && gone.error.code !== RepositoryErrorCode.NETWORK_ERROR) return;
+          sessionSaveQueue.enqueueSessionDiscard(sessionId);
           return;
         }
-        const res = await WorkoutService.closeSession(sessionId, { discarded });
+        const res = await WorkoutService.closeSession(sessionId, { discarded: false });
         if (res.success) return;
         if (online && res.error.code !== RepositoryErrorCode.NETWORK_ERROR) return;
         // Offline: the end waits behind the queued save, in order.

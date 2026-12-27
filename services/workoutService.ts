@@ -415,6 +415,19 @@ export class WorkoutService {
     return res;
   }
 
+  /** Q47c: the owner discarded the session - delete the server row
+   *  (cascade clears its lifts; a discarded session never reaches
+   *  history). The partner's read stops seeing it, and both live
+   *  channels are pinged. */
+  static async discardSession(sessionId: ID): Promise<RepositoryResult<void>> {
+    const res = await workoutRepository.delete(sessionId);
+    if (res.success) {
+      publishSessionLive(sessionId);
+      void publishMyUserLive();
+    }
+    return res;
+  }
+
   /** End the signed-in lifter's session (writes `ended_at`, once). */
   static async endSession(sessionId: ID): Promise<RepositoryResult<void>> {
     const res = await workoutRepository.endSession(sessionId);

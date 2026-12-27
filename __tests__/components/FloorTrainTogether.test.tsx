@@ -476,7 +476,7 @@ describe('Floor - train together (P2): the switch', () => {
       vi.advanceTimersByTime(100);
     });
     expect(useWorkoutStore.getState().draft).toBeNull();
-    expect(closeSpy).toHaveBeenCalledWith('my-session', { discarded: true });
+    expect(closeSpy).toHaveBeenCalledWith('my-session', { discarded: false });
   });
 
   it('4e. Q47b: my own draft publishes its live snapshot on my session when a partner is linked, so his phone reads my own sets live', async () => {

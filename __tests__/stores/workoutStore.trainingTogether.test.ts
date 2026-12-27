@@ -153,7 +153,7 @@ describe('workoutStore - train together (P1)', () => {
     start();
     await flushMicrotasks();
     expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['start']);
-    useWorkoutStore.getState().resetSession();
+    useWorkoutStore.getState().discardSession();
     await flushMicrotasks();
     expect(sessionSaveQueue.getAll()).toEqual([]);
 
@@ -162,8 +162,54 @@ describe('workoutStore - train together (P1)', () => {
     start('2027-05-03T12:00:00.000Z');
     await flushMicrotasks();
     expect(db_().sessions).toHaveLength(1);
-    useWorkoutStore.getState().resetSession();
+    useWorkoutStore.getState().discardSession();
     await flushMicrotasks();
+    expect(db_().sessions).toEqual([]);
+    expect(db_().writes).toContain('sessions.delete');
+  });
+
+  it('Q47c: discarding a session with my draft sets and the partner\'s rows DELETES the server row - never ends it into history', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    await WorkoutService.resolveTrainingPartner({ online: true, userId: 'user-1' });
+    useNetworkStore.getState().setOnline();
+    start('2027-05-03T14:00:00.000Z');
+    await flushMicrotasks();
+    const sessionId = useWorkoutStore.getState().draft?.serverSessionId;
+    expect(sessionId).toBeTruthy();
+
+    // My own sets sit in the draft; the partner typed a set into my session.
+    const exId = useWorkoutStore.getState().addExerciseToDraft({ exerciseName: 'Lat Pulldown' });
+    useWorkoutStore.getState().addSetToDraft(exId, { reps: 10, weight: 40 });
+    const partnerWrote = await WorkoutService.logSetForPartner(
+      sessionId!,
+      { exerciseName: 'Lat Pulldown' },
+      { setupLabel: null, loadBasis: 'total', loadUnit: 'kg', eachSide: null },
+      { weight: 50, reps: 10 },
+    );
+    expect(partnerWrote.success).toBe(true);
+    expect(db_().sessions).toHaveLength(1);
+
+    useWorkoutStore.getState().discardSession();
+    await flushMicrotasks();
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    expect(db_().sessions).toEqual([]);
+    expect(db_().writes).toContain('sessions.delete');
+  });
+
+  it('Q47c: an offline discard queues a delete (not an end) and removes the row when back online', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    await WorkoutService.resolveTrainingPartner({ online: true, userId: 'user-1' });
+    useNetworkStore.getState().setOnline();
+    start('2027-05-03T15:00:00.000Z');
+    await flushMicrotasks();
+    expect(db_().sessions).toHaveLength(1);
+    useNetworkStore.getState().setOffline();
+    useWorkoutStore.getState().discardSession();
+    await flushMicrotasks();
+    expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['discard']);
+    useNetworkStore.getState().setOnline();
+    const result = await sessionSaveQueue.flush();
+    expect(result.stoppedOnError).toBe(false);
     expect(db_().sessions).toEqual([]);
     expect(db_().writes).toContain('sessions.delete');
   });
