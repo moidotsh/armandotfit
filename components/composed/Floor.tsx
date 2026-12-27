@@ -363,6 +363,7 @@ export function Floor() {
   const setSessionError = useWorkoutStore((s) => s.setSessionError);
   const setDraftNotes = useWorkoutStore((s) => s.setDraftNotes);
   const resetSession = useWorkoutStore((s) => s.resetSession);
+  const discardSession = useWorkoutStore((s) => s.discardSession);
   const toLogSessionDTO = useWorkoutStore((s) => s.toLogSessionDTO);
   const addSetToDraft = useWorkoutStore((s) => s.addSetToDraft);
   const removeSetFromDraft = useWorkoutStore((s) => s.removeSetFromDraft);
@@ -3559,9 +3560,10 @@ export function Floor() {
                 return;
               }
               setFinishOpen(false);
-              // The reset alone exits — the dispatcher's redirect is
-              // the one navigation.
-              resetSession();
+              // Q47c: discard deletes the server row too; the reset
+              // alone exits — the dispatcher's redirect is the one
+              // navigation.
+              discardSession();
             }}
             accessibilityRole="button"
             accessibilityLabel={confirmDiscard ? 'Tap again to discard session' : 'Discard session'}
