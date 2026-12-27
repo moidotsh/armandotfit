@@ -34,7 +34,7 @@ import {
   type UserFacts,
 } from '../utils/supabase/repositories';
 import { SYSTEM_EXERCISES } from '../shared/exercises/data';
-import { publishSessionLive } from '../utils/supabase';
+import { publishMyUserLive, publishSessionLive, publishUserLive } from '../utils/supabase';
 import { isLoadBasisLocked } from './loadBasis';
 import { rowLoadBasis, rowSetupLabel } from './setupPlan';
 import { sessionSaveQueue } from './sessionSaveQueue';
@@ -408,12 +408,18 @@ export class WorkoutService {
   static async startSession(
     input: SessionStartInput,
   ): Promise<RepositoryResult<TrainingSession>> {
-    return workoutRepository.startSession(input);
+    const res = await workoutRepository.startSession(input);
+    // Q47c: the partner's Home sees the running session without waiting
+    // for the 20s read.
+    if (res.success) publishUserLive(res.data.userId);
+    return res;
   }
 
   /** End the signed-in lifter's session (writes `ended_at`, once). */
   static async endSession(sessionId: ID): Promise<RepositoryResult<void>> {
-    return workoutRepository.endSession(sessionId);
+    const res = await workoutRepository.endSession(sessionId);
+    if (res.success) void publishMyUserLive();
+    return res;
   }
 
   /** Q15: publish the draft's stations on the lifter's own running
@@ -453,7 +459,10 @@ export class WorkoutService {
   ): Promise<RepositoryResult<void>> {
     if (!opts.discarded) {
       const res = await workoutRepository.endSession(sessionId);
-      if (res.success) publishSessionLive(sessionId);
+      if (res.success) {
+        publishSessionLive(sessionId);
+        void publishMyUserLive();
+      }
       return res;
     }
     const detail = await workoutRepository.findByIdWithDetails(sessionId);
@@ -464,7 +473,10 @@ export class WorkoutService {
     const res = typedInto
       ? await workoutRepository.endSession(sessionId)
       : await workoutRepository.delete(sessionId);
-    if (res.success) publishSessionLive(sessionId);
+    if (res.success) {
+      publishSessionLive(sessionId);
+      void publishMyUserLive();
+    }
     return res;
   }
 

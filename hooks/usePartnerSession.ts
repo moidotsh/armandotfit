@@ -28,7 +28,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { WorkoutService } from '../services';
-import { subscribeSessionLive } from '../utils/supabase';
+import { subscribeSessionLive, subscribeUserLive } from '../utils/supabase';
 import { HISTORY_LIMIT } from './queries';
 import { useAuthStore, useIsOnline, useWorkoutStore } from '../stores';
 import { queryKeys } from '../lib/react-query';
@@ -241,6 +241,16 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
       lastReadAt: new Date().toISOString(),
     }));
   }, [partnerId]);
+
+  // Q47c: the partner's user channel pings when they start or end a
+  // session - Home's Train together row notices at once, even before
+  // any session id is known here.
+  useEffect(() => {
+    if (!partnerId) return;
+    return subscribeUserLive(partnerId, () => {
+      void pollRunning();
+    });
+  }, [partnerId, pollRunning]);
 
   // Q47b: the partner's running session pings us (their own set, swap,
   // live draft, finish) - re-read it at once; the 20s poll stays the
