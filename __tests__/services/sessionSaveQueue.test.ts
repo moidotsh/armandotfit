@@ -241,4 +241,21 @@ describe('sessionSaveQueue — d22 load basis', () => {
     expect(sessionSaveQueue.rebaseQueuedSetupsLoadBasis('Bulgarian Split Squat', 'other setup', 'halve-numbers')).toEqual([]);
     expect(sessionSaveQueue.restoreQueuedSetupsLoadBasis([])).toEqual([]);
   });
+
+  it('removePartnerSet drops one queued partner set by its entry id and leaves the others (2026-12-27)', () => {
+    const args = {
+      sessionId: 'sess-tina',
+      exercise: { exerciseName: 'Lat Pulldown' },
+      setup: { setupLabel: null, loadBasis: 'total' as const, loadUnit: 'kg' as const, eachSide: false },
+      set: { weight: 61.5, reps: 10 },
+    };
+    sessionSaveQueue.enqueuePartnerSet(args);
+    sessionSaveQueue.enqueuePartnerSet({ ...args, set: { weight: 61.5, reps: 8 } });
+    const [first, second] = sessionSaveQueue.getAll();
+    expect(first.kind).toBe('partner-set');
+    expect(sessionSaveQueue.removePartnerSet(first.id)).toBe(true);
+    expect(sessionSaveQueue.getAll().map((i) => i.id)).toEqual([second.id]);
+    expect(sessionSaveQueue.removePartnerSet('no-such-entry')).toBe(false);
+    expect(sessionSaveQueue.getAll().map((i) => i.id)).toEqual([second.id]);
+  });
 });

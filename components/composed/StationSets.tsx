@@ -36,6 +36,10 @@ export interface StationSetItem {
   reps: number;
   /** True when this set beats the all-time top load for the setup. */
   isRecord?: boolean;
+  /** False when the signed-in lifter may not take this set back (the
+   *  partner's own live draft, a row someone else typed): no X is drawn,
+   *  so a control that cannot act is never shown. Absent = removable. */
+  removable?: boolean;
 }
 
 export interface StationSetsProps {
@@ -113,18 +117,20 @@ export function StationSets({
           primaryTestID={`${testIDPrefix}-figure-${s.position}`}
           style={styles.cellFill}
         />
-        <Pressable
-          onPress={() => onRemove(s.localId)}
-          accessibilityRole="button"
-          accessibilityLabel={`Remove set ${s.position}`}
-          style={({ pressed }) => [
-            styles.removeButton,
-            pressed ? { opacity: PRESS_DIP } : null,
-          ]}
-          testID={`${testIDPrefix}-remove-${s.position}`}
-        >
-          <X size={24} color={colors.textMuted} strokeWidth={2} />
-        </Pressable>
+        {s.removable === false ? null : (
+          <Pressable
+            onPress={() => onRemove(s.localId)}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove set ${s.position}`}
+            style={({ pressed }) => [
+              styles.removeButton,
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
+            testID={`${testIDPrefix}-remove-${s.position}`}
+          >
+            <X size={24} color={colors.textMuted} strokeWidth={2} />
+          </Pressable>
+        )}
       </View>
     );
   };

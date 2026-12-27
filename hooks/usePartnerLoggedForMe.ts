@@ -20,10 +20,18 @@ import type { ID, LoggedExerciseWithSets } from '../shared/types';
  *  and the app is active. */
 export const PARTNER_SET_POLL_MS = 10_000;
 
+export interface PartnerLoggedForMe {
+  /** The rows my partner typed into my running session. */
+  lifts: LoggedExerciseWithSets[];
+  /** Re-read at once (after my own delete: a phone's own ping is not
+   *  delivered back to it, so the writer reloads by hand). */
+  reload: () => Promise<void>;
+}
+
 export function usePartnerLoggedForMe(
   serverSessionId: ID | null,
   enabled: boolean,
-): LoggedExerciseWithSets[] {
+): PartnerLoggedForMe {
   const [lifts, setLifts] = useState<LoggedExerciseWithSets[]>([]);
 
   const load = useCallback(async () => {
@@ -71,5 +79,5 @@ export function usePartnerLoggedForMe(
     return () => clearInterval(timer);
   }, [enabled, serverSessionId, load]);
 
-  return lifts;
+  return { lifts, reload: load };
 }

@@ -213,6 +213,13 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
     logger.info(this.logContext, `Queued a partner set for session ${args.sessionId}`);
   }
 
+  /** Drop one queued partner set (the partner's own X on a cell that is
+   *  still waiting for the network: nothing reached the server, so
+   *  nothing needs undoing). Returns true when an entry was removed. */
+  removePartnerSet(entryId: string): boolean {
+    return this.removeFromQueue(entryId);
+  }
+
   /** Pending save count (reactive readers subscribe via onChange). */
   count(): number {
     return this.getAll().length;

@@ -195,6 +195,24 @@ export class WorkoutService {
     return workoutRepository.deleteSet(setId);
   }
 
+  /**
+   * Remove a set from a RUNNING session the signed-in lifter watches -
+   * their own session or the attached partner's (TRAIN TOGETHER, owner
+   * report 2026-12-27: a set typed for the other lifter could not be
+   * taken back). Deletes the row, renumbers its siblings, drops the
+   * lift row when that set was its only one, and pings the session's
+   * watchers so both phones re-read at once (the writer's own ping is
+   * not delivered back to it, so the writer reloads its own read).
+   */
+  static async deleteSessionSet(
+    setId: ID,
+    sessionId: ID | null,
+  ): Promise<RepositoryResult<void>> {
+    const res = await workoutRepository.deleteSet(setId, { pruneEmptyLift: true });
+    if (res.success) publishSessionLive(sessionId);
+    return res;
+  }
+
   /** Add a set to an existing logged exercise (the missed set). */
   static async addSet(
     loggedExerciseId: ID,

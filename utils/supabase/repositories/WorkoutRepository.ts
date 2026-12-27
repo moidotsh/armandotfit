@@ -36,6 +36,7 @@ import type {
 } from '../../../shared/types';
 import type { CardioStationKey } from '../../../shared/exercises/cardio';
 import { normalizeSetupLabel } from '../../../shared/utils';
+import { logger } from '../../logger';
 
 export { normalizeSetupLabel };
 
@@ -1169,8 +1170,14 @@ export class WorkoutRepository
   }
 
   /** Delete a logged set + renumber the siblings (position stays
-   * contiguous — deleting set 1 of 3 promotes 2,3 to 1,2). */
-  async deleteSet(setId: string): Promise<RepositoryResult<void>> {
+   * contiguous — deleting set 1 of 3 promotes 2,3 to 1,2). With
+   * `pruneEmptyLift` a lift left with no sets is removed too: a lift
+   * row created by the partner's one set must not stand empty in the
+   * session once that set is taken back (TRAIN TOGETHER, 2026-12-27). */
+  async deleteSet(
+    setId: string,
+    opts: { pruneEmptyLift?: boolean } = {},
+  ): Promise<RepositoryResult<void>> {
     try {
       // Find the set's exercise and position before deleting.
       const { data: target, error: findErr } = await supabase
@@ -1200,6 +1207,15 @@ export class WorkoutRepository
                 .from(WorkoutRepository.LOGGED_SETS)
                 .update({ position: i + 1 })
                 .eq('id', remaining[i].id);
+            }
+          }
+          if (opts.pruneEmptyLift && remaining.length === 0) {
+            const { error: liftErr } = await supabase
+              .from(WorkoutRepository.LOGGED_EXERCISES)
+              .delete()
+              .eq('id', target.logged_exercise_id);
+            if (liftErr) {
+              logger.warn('repository', `prune empty lift ${target.logged_exercise_id}: ${liftErr.message}`);
             }
           }
         }

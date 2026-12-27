@@ -120,6 +120,7 @@ import {
   type PlanResult,
   type PartnerSetLogArgs,
   type PartnerSwapRead,
+  type PendingPartnerSet,
   type StationCopy,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
@@ -206,7 +207,18 @@ type PendingStationRemove =
       count: number;
     };
 
+/**
+ * Which set the remove dialog is confirming:
+ *  - draft:   a set in my own local draft (removed from the draft);
+ *  - mine:    a server row the partner typed into MY running session
+ *             (deleted from my session);
+ *  - partner: a server row in the partner's running session that I
+ *             typed (deleted from her session);
+ *  - queue:   a partner set still waiting in the offline queue (dropped
+ *             from the queue, never written).
+ */
 interface PendingSetRemove {
+  kind: 'draft' | 'mine' | 'partner' | 'queue';
   exerciseLocalId: string;
   setLocalId: string;
   position: number;
@@ -1105,7 +1117,7 @@ export function Floor() {
             .filter((item) => item.kind === 'partner-set' && item.args.sessionId === partnerAttachedId).length,
     () => 0,
   );
-  const partnerPendingSets = useMemo<PartnerSetLogArgs[]>(() => {
+  const partnerPendingItems = useMemo<PendingPartnerSet[]>(() => {
     if (partnerAttachedId == null || !exercise || !partnerStation) return [];
     return sessionSaveQueue
       .getAll()
@@ -1115,10 +1127,13 @@ export function Floor() {
           item.args.sessionId === partnerAttachedId &&
           item.args.exercise.exerciseName === exercise.exerciseName &&
           (item.args.setup.setupLabel ?? null) === partnerStation.setupLabel,
-      )
-      .map((item) => item.args);
+      );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partnerPendingCount, partnerAttachedId, partnerStation, movementName]);
+  const partnerPendingSets = useMemo<PartnerSetLogArgs[]>(
+    () => partnerPendingItems.map((item) => item.args),
+    [partnerPendingItems],
+  );
   const partnerServerSets = partnerStation?.lift?.sets ?? [];
   const partnerLoggedSets = [
     ...partnerServerSets,
@@ -1145,10 +1160,12 @@ export function Floor() {
   // phone writes sets into my running session (logged_by = him); they
   // read back here and stand as done sets on my station, so I see what
   // he logged for me while I stand at the bench.
-  const ownPartnerLifts = usePartnerLoggedForMe(
+  const ownPartnerLiftsFull = usePartnerLoggedForMe(
     draftSession?.serverSessionId ?? null,
     true,
   );
+  const ownPartnerLifts = ownPartnerLiftsFull.lifts;
+  const reloadOwnPartnerLifts = ownPartnerLiftsFull.reload;
   const myPartnerLoggedLifts = useMemo(
     () =>
       exercise
@@ -1294,24 +1311,39 @@ export function Floor() {
     carryPartnerSwap();
   }, [partnerSwapPending, exercise, carryPartnerSwap]);
   const partnerSetDue = sharedStation && targetSets > 0 && partnerSetCount < targetSets;
+  // Who typed her station's server lift: only the writer may take a set
+  // back from her session through the partner policy (her own live draft
+  // is hers alone, so those cells carry no X here).
+  const partnerLiftMine =
+    partnerStation?.lift?.loggedBy != null && partnerStation.lift.loggedBy === authUserId;
   const partnerSetItems = useMemo(() => {
-    const logged = partnerLoggedSets.map((set) => ({
+    const server = partnerServerSets.map((set) => ({
       localId: set.id,
       position: set.position,
       displayWeight: formatPartnerWeight(set.weight) ?? '0',
       reps: set.reps,
       isRecord: false,
+      removable: partnerLiftMine,
     }));
-    const pending = partnerPendingSets.map((args, i) => ({
-      localId: `pending-${i}-${args.set.reps}`,
-      position: logged.length + i + 1,
-      displayWeight: formatPartnerWeight(args.set.weight ?? 0) ?? '0',
-      reps: args.set.reps,
+    const live = (partnerLiveStation?.sets ?? []).map((set, i) => ({
+      localId: `live-${i}`,
+      position: server.length + i + 1,
+      displayWeight: formatPartnerWeight(set.weight) ?? '0',
+      reps: set.reps,
       isRecord: false,
+      removable: false,
     }));
-    return [...logged, ...pending];
+    const pending = partnerPendingItems.map((item, i) => ({
+      localId: item.id,
+      position: server.length + live.length + i + 1,
+      displayWeight: formatPartnerWeight(item.args.set.weight ?? 0) ?? '0',
+      reps: item.args.set.reps,
+      isRecord: false,
+      removable: true,
+    }));
+    return [...server, ...live, ...pending];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partnerLoggedSets, partnerPendingSets, partnerUnit]);
+  }, [partnerServerSets, partnerLiveStation, partnerPendingItems, partnerUnit, partnerLiftMine]);
 
   // Projected next-session prescription once the station has a rating and
   // at least one filled set, derived through the one plan ladder.
@@ -1914,11 +1946,22 @@ export function Floor() {
   const activeSetRemove = useMemo(() => {
     if (!draft || !exercise || !pendingSetRemove) return null;
     if (exercise.localId !== pendingSetRemove.exerciseLocalId) return null;
-    const stillPresent = exercise.sets.some(
-      (s) => s.localId === pendingSetRemove.setLocalId,
-    );
-    return stillPresent ? pendingSetRemove : null;
-  }, [draft, exercise, pendingSetRemove]);
+    const target = pendingSetRemove;
+    let stillPresent = false;
+    if (target.kind === 'draft') {
+      stillPresent = exercise.sets.some((s) => s.localId === target.setLocalId);
+    } else if (target.kind === 'mine') {
+      stillPresent = myPartnerLoggedSets.some((s) => s.id === target.setLocalId);
+    } else if (target.kind === 'partner') {
+      stillPresent = (partnerStation?.lift?.sets ?? []).some((s) => s.id === target.setLocalId);
+    } else {
+      stillPresent = sessionSaveQueue
+        .getAll()
+        .some((item) => item.kind === 'partner-set' && item.id === target.setLocalId);
+    }
+    return stillPresent ? target : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, exercise, pendingSetRemove, myPartnerLoggedSets, partnerStation, partnerPendingCount]);
 
   useEffect(() => {
     if (pendingSetRemove && !activeSetRemove) {
@@ -1974,24 +2017,87 @@ export function Floor() {
 
   const openSetRemoveDialog = (setLocalId: string) => {
     if (!exercise) return;
-    const rawSet = exercise.sets.find((s) => s.localId === setLocalId);
-    const setItem = stationSetItems.find((s) => s.localId === setLocalId);
-    if (!rawSet || !setItem) return;
-    const isBwSet = isBodyweight || rawSet.weight == null || rawSet.weight <= 0;
-    const summary = isBwSet
-      ? `${setItem.reps} reps`
-      : `${setItem.displayWeight} ${weightUnitLabel(stationUnit)} ${COPY_MULTIPLY} ${setItem.reps}`;
+    const draftSet = exercise.sets.find((s) => s.localId === setLocalId);
+    const partnerMineSet = myPartnerLoggedSets.find((s) => s.id === setLocalId);
+    const partnerServerSet = partnerServerSets.find((s) => s.id === setLocalId);
+    const queuedItem = partnerPendingItems.find((item) => item.id === setLocalId);
+    const stationItem = stationSetItems.find((s) => s.localId === setLocalId);
+    const partnerSideItem = partnerSetItems.find((s) => s.localId === setLocalId);
+
+    let target: PendingSetRemove | null = null;
+    if (draftSet && stationItem) {
+      const isBwSet = isBodyweight || draftSet.weight == null || draftSet.weight <= 0;
+      target = {
+        kind: 'draft',
+        exerciseLocalId: exercise.localId,
+        setLocalId: stationItem.localId,
+        position: stationItem.position,
+        summary: isBwSet
+          ? `${stationItem.reps} reps`
+          : `${stationItem.displayWeight} ${weightUnitLabel(stationUnit)} ${COPY_MULTIPLY} ${stationItem.reps}`,
+      };
+    } else if (partnerMineSet && stationItem) {
+      const isBwSet = isBodyweight || partnerMineSet.weight == null || partnerMineSet.weight <= 0;
+      target = {
+        kind: 'mine',
+        exerciseLocalId: exercise.localId,
+        setLocalId: stationItem.localId,
+        position: stationItem.position,
+        summary: isBwSet
+          ? `${stationItem.reps} reps`
+          : `${stationItem.displayWeight} ${weightUnitLabel(stationUnit)} ${COPY_MULTIPLY} ${stationItem.reps}`,
+      };
+    } else if (partnerServerSet && partnerSideItem && partnerLiftMine) {
+      const isBwSet = partnerServerSet.weight == null || partnerServerSet.weight <= 0;
+      target = {
+        kind: 'partner',
+        exerciseLocalId: exercise.localId,
+        setLocalId: partnerSideItem.localId,
+        position: partnerSideItem.position,
+        summary: isBwSet
+          ? `${partnerSideItem.reps} reps`
+          : `${partnerSideItem.displayWeight} ${weightUnitLabel(partnerUnit)} ${COPY_MULTIPLY} ${partnerSideItem.reps}`,
+      };
+    } else if (queuedItem && partnerSideItem) {
+      const queuedWeight = queuedItem.args.set.weight ?? 0;
+      target = {
+        kind: 'queue',
+        exerciseLocalId: exercise.localId,
+        setLocalId: queuedItem.id,
+        position: partnerSideItem.position,
+        summary:
+          queuedWeight <= 0
+            ? `${queuedItem.args.set.reps} reps`
+            : `${partnerSideItem.displayWeight} ${weightUnitLabel(partnerUnit)} ${COPY_MULTIPLY} ${queuedItem.args.set.reps}`,
+      };
+    }
+    if (!target) return;
     setRemoveOpenedAtRef.current = Date.now();
-    setPendingSetRemove({
-      exerciseLocalId: exercise.localId,
-      setLocalId: setItem.localId,
-      position: setItem.position,
-      summary,
-    });
+    setPendingSetRemove(target);
   };
 
   const closeSetRemoveDialog = () => {
     setPendingSetRemove(null);
+  };
+
+  // A set that lives on the server (mine or hers) comes off through the
+  // service; the ping makes the other phone re-read at once and the
+  // writer reloads its own read (a phone's own ping is not sent back).
+  const removeSetFromServerSession = async (target: PendingSetRemove) => {
+    const sessionId =
+      target.kind === 'mine' ? (draftSession?.serverSessionId ?? null) : partnerAttachedId;
+    const res = await WorkoutService.deleteSessionSet(target.setLocalId, sessionId);
+    if (!res.success) {
+      showToast('error', 'Could not remove the set');
+      return;
+    }
+    hapticImpactLight();
+    setAnnouncement('Set removed');
+    if (target.kind === 'mine') {
+      void reloadOwnPartnerLifts();
+    } else {
+      void partner.refresh();
+    }
   };
 
   const confirmSetRemove = () => {
@@ -1999,7 +2105,17 @@ export function Floor() {
     if (Date.now() - setRemoveOpenedAtRef.current < REMOVE_CONFIRM_GUARD_MS) return;
     const target = activeSetRemove;
     setPendingSetRemove(null);
-    removeSetFromDraft(target.exerciseLocalId, target.setLocalId);
+    if (target.kind === 'draft') {
+      removeSetFromDraft(target.exerciseLocalId, target.setLocalId);
+      return;
+    }
+    if (target.kind === 'queue') {
+      if (sessionSaveQueue.removePartnerSet(target.setLocalId)) {
+        setAnnouncement('Set removed');
+      }
+      return;
+    }
+    void removeSetFromServerSession(target);
   };
 
   // THE SESSION BOARD — timetable grid rows and draft counts.

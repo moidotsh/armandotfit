@@ -142,6 +142,25 @@ describe('StationSets', () => {
     expect(container.querySelector('[testid="stage-set-planned-4"]')).toBeNull();
   });
 
+  it('draws no X on a cell marked removable:false (a set the signed-in lifter may not take back)', () => {
+    const onRemove = vi.fn();
+    const { container } = render(
+      <Wrap>
+        <StationSets
+          sets={[
+            { localId: 's1', position: 1, displayWeight: '61.5', reps: 10, removable: false },
+          ]}
+          plannedSets={2}
+          targetRange={`8${R}10`}
+          unit="kg"
+          onRemove={onRemove}
+        />
+      </Wrap>,
+    );
+    expect(container.querySelector('[testid="stage-set-row-1"]')).not.toBeNull();
+    expect(container.querySelector('[testid="stage-set-remove-1"]')).toBeNull();
+  });
+
   it('switches the live cell to the quiet add cell ("Add set" over the range, hairline, muted) once logged sets reach or pass the plan, with nothing scrolling sideways', () => {
     const sets = [1, 2, 3, 4].map((position) => ({
       localId: `s${position}`,
