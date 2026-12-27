@@ -372,9 +372,10 @@ export const FEMALE_TWO_A_DAY_SPLITS: TwoADayDay[] = [
   },
 ];
 
-// One-a-day compression — 7 lifts per day (all 7 regions every day), 28 total.
-// Omissions vs AM+PM: plie-dumbbell-squat (D1), dumbbell-romanian-deadlift (D2),
-// thigh-abductor (D3), dumbbell-romanian-deadlift (D4).
+// One-a-day compression — Day 1 carries 7 lifts, Days 2 to 4 carry 8 (all 7
+// regions every day). Vs the AM+PM union: plie-dumbbell-squat is omitted on D1,
+// dumbbell-romanian-deadlift on D2 and D4 (the Russian Twist rides D2 and D4);
+// Day 3 carries the whole union, Thigh Abductor included (owner, 2026-12-27).
 export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
   {
     day: 1,
@@ -416,6 +417,7 @@ export const FEMALE_ONE_A_DAY_SPLITS: OneADayDay[] = [
       { exercise: 'leg-raise', setupLabel: 'captains chair', sets: [2, 3], reps: [15, 20] },
       { exercise: 'back-extension', setupLabel: 'glute bias', sets: [2, 2], reps: [10, 12] },
       { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
+      { exercise: 'thigh-abductor', sets: [2, 3], reps: [12, 15] },
       { exercise: 'machine-incline-press', sets: [2, 2], reps: [10, 12] },
       { exercise: 'machine-dip', sets: [2, 2], reps: [10, 12] },
       { exercise: 'cable-lateral-raise', setupLabel: 'handle, egyptian', sets: [2, 2], reps: [15, 20] },
