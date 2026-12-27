@@ -1119,22 +1119,39 @@ export function Floor() {
   // he logged for me while I stand at the bench.
   const ownPartnerLifts = usePartnerLoggedForMe(
     draftSession?.serverSessionId ?? null,
-    attached,
+    true,
   );
   const myPartnerLoggedLifts = useMemo(
     () =>
-      attached && exercise
+      exercise
         ? ownPartnerLifts.filter(
             (lift) => lift.exerciseName.trim().toLowerCase() === movementName,
           )
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [attached, ownPartnerLifts, movementName],
+    [exercise, ownPartnerLifts, movementName],
   );
   const myPartnerLoggedSets = useMemo(
     () => myPartnerLoggedLifts.flatMap((lift) => lift.sets),
     [myPartnerLoggedLifts],
   );
+  // The sets the partner logged into MY session, across stations (they
+  // count toward the finish sheet and the finish gate: nothing to insert
+  // for them, the server already holds them).
+  const partnerLoggedNames = useMemo(
+    () =>
+      new Set(
+        ownPartnerLifts
+          .filter((lift) => lift.sets.length > 0)
+          .map((lift) => lift.exerciseName.trim().toLowerCase()),
+      ),
+    [ownPartnerLifts],
+  );
+  const partnerLoggedSetCount = useMemo(
+    () => ownPartnerLifts.reduce((n, lift) => n + lift.sets.length, 0),
+    [ownPartnerLifts],
+  );
+  const finishSets = sessionSets + partnerLoggedSetCount;
 
   // Q46: the one apply path for a mid-workout swap ("both" also writes
   // the tagged row into the partner's running session).
@@ -1172,7 +1189,16 @@ export function Floor() {
   // remembered row (the station now holds the new lift). It leaves with
   // her session.
   const appliedSwapIds = draftSession?.appliedPartnerSwapIds ?? NO_SWAP_IDS;
-  const partnerSwaps = attached && exercise ? partnerSwapsToday(partner.session) : NO_SWAPS;
+  // Q47: a Both of us swap made on the partner's phone lands as a
+  // tagged row in MY session; ownPartnerLifts reads it back (logged_by =
+  // partner), so my station carries the swap too. The partner's session
+  // swaps stay the other side of the same read.
+  const partnerSwaps = exercise
+    ? [
+        ...(attached ? partnerSwapsToday(partner.session) : NO_SWAPS),
+        ...partnerSwapsToday({ exercises: ownPartnerLifts }),
+      ]
+    : NO_SWAPS;
   const partnerSwap = useMemo(
     () =>
       partnerSwaps.find(
@@ -2269,19 +2295,34 @@ export function Floor() {
       setFinishOpen(false);
       return;
     }
+    // Q47: stations whose sets the partner logged into my running session
+    // already live on the server - my save must not insert empty lift rows
+    // beside them (and when every set was his, Finish just closes it).
+    const exercisesToSave = dto.exercises.filter(
+      (e) => e.sets.length > 0 || !partnerLoggedNames.has(e.exerciseName.trim().toLowerCase()),
+    );
     const hasLoggedSets =
-      dto.exercises.some((e) => e.sets.length > 0) || (dto.cardio?.length ?? 0) > 0;
+      exercisesToSave.some((e) => e.sets.length > 0) || (dto.cardio?.length ?? 0) > 0;
     if (!hasLoggedSets) {
+      const partnerLoggedAny = ownPartnerLifts.some((lift) => lift.sets.length > 0);
       setFinishOpen(false);
+      if (partnerLoggedAny && draftSession?.serverSessionId) {
+        showToast('success', 'Session saved');
+        hapticNotificationSuccess();
+        navigateToWorkoutDetail(draftSession.serverSessionId);
+        setTimeout(() => resetSession(), 50);
+        return;
+      }
       showToast('error', 'Log a set or a cardio sitting first.');
       return;
     }
+    const dtoToSave = { ...dto, exercises: exercisesToSave };
     // Dead zone at FINISH: the completed session queues locally and
     // syncs on reconnect (D4). The draft resets here and only here —
     // the queue and the mutation are the two save paths and they are
     // mutually exclusive per session (the stable id dedups anyway).
     if (!isOnline) {
-      sessionSaveQueue.enqueue(dto);
+      sessionSaveQueue.enqueue(dtoToSave);
       setFinishOpen(false);
       showToast('success', 'Session saved — syncs when back online');
       // The reset alone exits — the dispatcher's redirect is the one
@@ -2289,7 +2330,7 @@ export function Floor() {
       resetSession();
       return;
     }
-    logMutation.mutate(dto);
+    logMutation.mutate(dtoToSave);
     setFinishOpen(false);
   };
 
@@ -3350,7 +3391,7 @@ export function Floor() {
           ) : null}
           <View style={styles.finishSummary}>
             {([
-              { label: 'Sets', value: String(sessionSets) },
+              { label: 'Sets', value: String(finishSets) },
               { label: 'Time', value: elapsed },
               {
                 label: 'Moved',
@@ -3404,14 +3445,14 @@ export function Floor() {
           <MobilePrimaryButton
             onPress={handleSave}
             loading={isSaving}
-            disabled={sessionSets === 0 && cardioRowsTotal === 0}
+            disabled={finishSets === 0 && cardioRowsTotal === 0}
             testID="stage-save"
           >
-            {sessionSets > 0 || cardioRowsTotal > 0
+            {finishSets > 0 || cardioRowsTotal > 0
               ? joinFacts([
                   'Save session',
-                  sessionSets > 0
-                    ? `${sessionSets} ${sessionSets === 1 ? 'set' : 'sets'}`
+                  finishSets > 0
+                    ? `${finishSets} ${finishSets === 1 ? 'set' : 'sets'}`
                     : `${Math.round(cardioSecTotal / 60)} min`,
                 ])
               : 'Log a set first'}

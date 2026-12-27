@@ -90,8 +90,8 @@ vi.mock('expo-crypto', () => ({
   },
 }));
 
-vi.mock('expo-haptics', () => ({
-  default: {
+vi.mock('expo-haptics', () => {
+  const api = {
     impactAsync: vi.fn(),
     notificationAsync: vi.fn(),
     selectionAsync: vi.fn(),
@@ -99,9 +99,19 @@ vi.mock('expo-haptics', () => ({
       Light: 'Light',
       Medium: 'Medium',
       Heavy: 'Heavy',
+      Rigid: 'Rigid',
+      Soft: 'Soft',
     },
-  },
-}));
+    NotificationFeedbackType: {
+      Success: 'success',
+      Warning: 'warning',
+      Error: 'error',
+    },
+  };
+  // Both shapes: `import * as Haptics` reads the named exports (utils/
+  // haptics.ts does), default-import consumers read `default`.
+  return { ...api, default: api };
+});
 
 vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(() => Promise.resolve(null)),

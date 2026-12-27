@@ -440,6 +440,45 @@ describe('Floor - train together (P2): the switch', () => {
     useRestStore.setState({ endsAt: null, partnerEndsAt: null });
   });
 
+  it('4d. Q47: when every set was logged for her by the partner, Finish closes the session without inserting empty lift rows', async () => {
+    const herSession: SessionWithDetails = {
+      ...makePartnerSession(0, 'my-session'),
+      exercises: [
+        {
+          ...makePartnerSession(1, 'my-session').exercises[0],
+          loggedBy: 'user-2',
+          sets: [
+            {
+              id: 'set-him-1',
+              loggedExerciseId: 'le-tina-1',
+              position: 1,
+              reps: 10,
+              weight: 61.5,
+              note: null,
+            },
+          ],
+        },
+      ],
+    };
+    spyOnPartner({ mySession: herSession });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState({
+      draft: { ...useWorkoutStore.getState().draft!, serverSessionId: 'my-session' },
+    });
+    const logSpy = vi.spyOn(WorkoutService, 'logSession');
+    const closeSpy = vi.spyOn(WorkoutService, 'closeSession').mockResolvedValue(ok(undefined));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(container.textContent).toContain('1 of 3'));
+    fireEvent.click(container.querySelector('[testid="stage-finish"]')!);
+    fireEvent.click(document.querySelector('[testid="stage-save"]')!);
+    expect(logSpy).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    expect(closeSpy).toHaveBeenCalledWith('my-session', { discarded: true });
+  });
+
   it('4b. sets the partner logged into MY session show live as done sets on my station (Q46)', async () => {
     const partnerLift = {
       id: 'le-mine-partner',
@@ -1225,6 +1264,43 @@ describe('Floor - train together (Q14): a swap carries over', () => {
     expect(useWorkoutStore.getState().draft!.exercises[0].sets).toHaveLength(1);
     expect(note(container)).toBe('Swapped with Tina: Flat Barbell Bench Press');
     expect(container.querySelector('[testid="stage-partner-swap-apply"]')).toBeNull();
+  });
+
+  it('(e) Q47: a Both of us swap made on the partner phone lands in MY session row and applies to my station, and the switch stays', async () => {
+    const mySwapRow = {
+      id: 'le-my-swap',
+      sessionId: 'my-session',
+      exerciseId: 'ex-bench',
+      position: 1,
+      tags: ['swapped:lat pulldown'],
+      setupLabel: null,
+      loadBasis: 'total' as const,
+      loadUnit: 'kg' as const,
+      eachSide: null,
+      note: null,
+      rating: null,
+      loggedBy: 'user-2',
+      exerciseName: 'Flat Barbell Bench Press',
+      sets: [],
+    };
+    const mySession: SessionWithDetails = {
+      ...makePartnerSession(0, 'my-session'),
+      exercises: [mySwapRow],
+    };
+    const running = makePartnerSession(0, PARTNER_SESSION);
+    running.plan = [{ position: 1, exerciseName: 'Flat Barbell Bench Press', setupLabel: null }];
+    spyOnPartner({ running, mySession });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState({
+      draft: { ...useWorkoutStore.getState().draft!, serverSessionId: 'my-session' },
+    });
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() =>
+      expect(useWorkoutStore.getState().draft!.exercises[0].exerciseName).toBe(
+        'Flat Barbell Bench Press',
+      ),
+    );
+    await waitSwitch(container);
   });
 
   it('(c) an unshared station is untouched, and (d) the same swap applies once', async () => {
