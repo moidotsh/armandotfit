@@ -14,7 +14,7 @@ import {
 } from '../../services';
 import { useActivityLog, useSessionHistory } from './useWorkouts';
 import { useProfile } from './useProfile';
-import type { DayActivity, ProgressionSummary } from '../../shared/types';
+import type { DayActivity, DayOffMark, ProgressionSummary } from '../../shared/types';
 
 const EMPTY_REST_DAYS: readonly number[] = [];
 const EMPTY_SICK_DAYS: readonly string[] = [];
@@ -26,17 +26,24 @@ const EMPTY_SUMMARY: ProgressionSummary = {
   lastSessionDate: null,
 };
 
+/** The dates the streak reads through: sick and gym-closed marks only.
+ * An unplanned rest is a skipped training day, so it breaks the streak
+ * (owner, 2026-12-27). */
+export function neutralDayOffDates(daysOff: readonly DayOffMark[]): string[] {
+  return daysOff.filter((m) => m.kind === 'sick' || m.kind === 'closed').map((m) => m.date);
+}
+
 /** Home-dashboard summary (streaks + totals) over the activity log.
- * The profile's declared days off — rest dows and marked sick dates —
- * stay neutral inside the streak: the run measures training days, not
- * calendar mercy. */
+ * The profile's declared days off (rest dows and the sick/closed dates)
+ * stay neutral inside the streak: the run measures training days,
+ * not calendar mercy. */
 export function useDashboardSummary() {
   const activity = useActivityLog();
   const profile = useProfile();
   const restDays = profile.data?.restDays ?? EMPTY_REST_DAYS;
   const daysOff = profile.data?.daysOff;
   const sickDays = useMemo(
-    () => daysOff?.map((m) => m.date) ?? EMPTY_SICK_DAYS,
+    () => (daysOff ? neutralDayOffDates(daysOff) : EMPTY_SICK_DAYS),
     [daysOff],
   );
   const data = useMemo(

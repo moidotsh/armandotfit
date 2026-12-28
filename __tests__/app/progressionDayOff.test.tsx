@@ -1,7 +1,8 @@
 // __tests__/app/progressionDayOff.test.tsx
 // Days off with kinds (owner, 2026-12-26): the Progress screen declares
 // a day off (up to today) with its kind — sick, gym closed, unplanned
-// rest — in profile.daysOff, the same list the streak reads through.
+// rest - in profile.daysOff; the streak reads through sick and closed
+// marks, an unplanned rest breaks it.
 // Picking a marked date loads its kind; same kind removes it, another
 // kind saves the change. The old one-tap today row still marks today as
 // sick.
@@ -193,6 +194,20 @@ describe('Progress screen — days off carry their kind', () => {
     expect(update).toHaveBeenCalledWith('user-1', {
       daysOff: [{ date: yestYmd, kind: 'sick' }],
     });
+  });
+
+  it("the sheet's lead sentence says an unplanned rest breaks the streak", async () => {
+    const qc = makeQueryClient(makeProfile([]));
+    const { container } = renderProgression(qc);
+
+    await waitFor(() => expect(byAttr(container, 'testid', 'day-off-mark')).toBeTruthy());
+    fireEvent.click(byAttr(container, 'testid', 'day-off-mark')!);
+
+    const sheet = byAttr(container, 'testid', 'day-off-sheet');
+    expect(sheet!.textContent!.replace(/\s+/g, ' ')).toContain(
+      'Pick the date and why: sick, the gym closed, or an unplanned rest. ' +
+        'The streak reads through sick and closed days; an unplanned rest breaks it.',
+    );
   });
 
   it('the one-tap today row still marks today as sick', async () => {

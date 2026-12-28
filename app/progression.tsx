@@ -449,7 +449,8 @@ export default function ProgressionScreen() {
               contentContainerStyle={styles.dayOffScrollBody}
             >
               <Text style={[styles.dayOffLead, { color: colors.textSecondary }]}>
-                Pick the date and why: sick, the gym closed, or an unplanned rest.
+                Pick the date and why: sick, the gym closed, or an unplanned rest. The streak
+                reads through sick and closed days; an unplanned rest breaks it.
               </Text>
               <CalendarGrid
                 value={dayOffPick}

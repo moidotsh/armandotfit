@@ -74,9 +74,12 @@ export class UserProfileRepository
       if (dto.restDays !== undefined) snake.rest_days = dto.restDays;
       if (dto.dynamicRestDays !== undefined) snake.dynamic_rest_days = dto.dynamicRestDays;
       if (dto.daysOff !== undefined) {
-        // days_off is the source; sick_days mirrors the dates for old bundles.
+        // days_off is the source; sick_days mirrors the neutral dates (sick,
+        // closed) for old bundles, so an unplanned rest breaks the streak there too.
         snake.days_off = dto.daysOff;
-        snake.sick_days = dto.daysOff.map((m) => m.date);
+        snake.sick_days = dto.daysOff
+          .filter((m) => m.kind === 'sick' || m.kind === 'closed')
+          .map((m) => m.date);
       }
       if (dto.weightUnit !== undefined) snake.weight_unit = dto.weightUnit;
       if (Object.keys(snake).length === 0) {
