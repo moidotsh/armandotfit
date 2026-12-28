@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as RN from 'react-native';
-import { ThemeProvider, ToastProvider } from '../../context';
+import { ThemeProvider, ToastProvider, useToast } from '../../context';
 import { Floor } from '../../components/composed';
 import { loggerDockHeight } from '../../components/composed/TheLogger';
 import { WorkoutService, sessionSaveQueue, COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
@@ -72,12 +72,21 @@ function makeQueryClient(weightUnit: WeightUnit = 'lb') {
   return qc;
 }
 
+/** The toast stack as text: `type message`, one per toast. */
+function ToastProbe() {
+  const { toasts } = useToast();
+  return (
+    <RN.Text testID="toast-probe">{toasts.map((t) => `${t.type} ${t.message}`).join(' | ')}</RN.Text>
+  );
+}
+
 function renderFloor(qc: QueryClient) {
   return render(
     <QueryClientProvider client={qc}>
       <ThemeProvider>
         <ToastProvider>
           <Floor />
+          <ToastProbe />
         </ToastProvider>
       </ThemeProvider>
     </QueryClientProvider>,
@@ -687,6 +696,33 @@ describe('Floor - train together (P2): the switch', () => {
     fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
     await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(2));
     expect(selectedWho(container)).toBe('logger-who-partner');
+  });
+
+  it('6b. a set the phone could not write for Tina is announced as queued: a warning toast, the queued announcement, and her rest and the flip go on', async () => {
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      ok({ loggedExerciseId: null, queued: true }),
+    );
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    // The same path as 6: my set, the verdict flips to her, then her set.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    fireEvent.click(container.querySelector('[testid="stage-rating-right"]')!);
+    expect(selectedWho(container)).toBe('logger-who-partner');
+
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(selectedWho(container)).toBe('logger-who-you'));
+    expect(container.querySelector('[testid="toast-probe"]')?.textContent).toContain(
+      'warning Set for Tina queued, syncing',
+    );
+    expect(container.querySelector('[testid="floor-announcement"]')?.textContent).toBe(
+      'Set for Tina queued, syncing, rest started',
+    );
+    // Her rest started (its band shows on her side only; the dock is on You now).
+    expect(useRestStore.getState().partnerEndsAt).not.toBeNull();
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
   });
 
   it('7. when her session ends: the switch leaves, pending writes are flushed, the attached state clears', async () => {

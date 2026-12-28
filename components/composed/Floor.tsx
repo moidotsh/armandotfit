@@ -2434,7 +2434,11 @@ export function Floor() {
       setSessionError('Save failed');
       return;
     }
-    if (!res.data.queued) setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: null }));
+    // A set the phone could not write is queued, not logged: the lifter
+    // is told so, and her rest and the flip go on as before.
+    const queued = res.data.queued;
+    if (queued) showToast('warning', `Set for ${partnerName} queued, syncing`);
+    else setPartnerRatingPending((prev) => ({ ...prev, [stationKey]: null }));
     setArmedByExercisePartner((prev) => ({
       ...prev,
       [stationKey]: { weight: partnerArmed.weight ?? 0, reps: partnerArmed.reps },
@@ -2442,7 +2446,9 @@ export function Floor() {
     hapticImpactLight();
     partnerRestClock.startRest();
     setAnnouncement(
-      `Set logged for ${partnerName} — ${partnerArmed.weight ?? 0} ${partnerUnit} × ${partnerArmed.reps} · rest started`,
+      queued
+        ? `Set for ${partnerName} queued, syncing, rest started`
+        : `Set logged for ${partnerName} — ${partnerArmed.weight ?? 0} ${partnerUnit} × ${partnerArmed.reps} · rest started`,
     );
     void partner.refresh();
     // After her set, back to You when a set is due there.
