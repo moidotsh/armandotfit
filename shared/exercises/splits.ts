@@ -65,10 +65,11 @@ export type ExerciseKey =
   // 2026-12-26: every Cable Crunch slot becomes a Floor Crunch). The
   // 2026-12-14 core swap put cable-rope-crunch there, replacing
   // machine-ab-crunch, which the Fully Equal starter keeps; both
-  // stay catalog keys. The Floor Crunch carries the crunch slot in
-  // every programme, Lower A and Lower B alike (owner, 2026-12-28).
-  // russian-twist (Russian Twist) sits right after the Floor Crunch on
-  // Days 2 and 4 of FEMALE_ONE_A_DAY_SPLITS only (owner, 2026-12-26:
+  // stay catalog keys. In UPPER_LOWER_STARTER, Lower A carries the
+  // Russian Twist (obliques) and Lower B the Floor Crunch (upper abs),
+  // so the two lower days differ under A/B variety (owner, 2026-12-28).
+  // russian-twist (Russian Twist) also sits right after the Floor Crunch
+  // on Days 2 and 4 of FEMALE_ONE_A_DAY_SPLITS (owner, 2026-12-26:
   // Bicycle Crunch gave way to the obliques-only bilateral rotation).
   // Standing Machine Calf Raise became Seated Calf Raise everywhere it
   // appeared; the paired Legs B / Lower B days that already carried the
@@ -572,7 +573,7 @@ export const UPPER_LOWER_STARTER: StarterDay[] = [
       { exercise: 'machine-leg-curl', setupLabel: 'seated', sets: [3, 3], reps: [8, 10] },
       { exercise: 'seated-calf-raise-machine', sets: [3, 3], reps: [15, 20] },
       { exercise: 'tibia-raise', setupLabel: 'machine', sets: [2, 3], reps: [15, 20] },
-      { exercise: 'floor-crunch', sets: [2, 3], reps: [15, 20] },
+      { exercise: 'russian-twist', sets: [2, 3], reps: [15, 20] },
     ],
   },
   {

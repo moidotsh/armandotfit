@@ -203,6 +203,11 @@ describe('the starters pass their archetype laws', () => {
     expect(rules.filter((r) => !r.ok)).toHaveLength(0);
   });
 
+  it('UPPER_LOWER_STARTER passes A/B variety with no exemption (Lower A the Russian Twist, Lower B the Floor Crunch)', () => {
+    const r = rule(checkThemeLaws(toLawDays(UPPER_LOWER_STARTER), UPPER_LOWER_DAYS), 'ab-variety');
+    expect(r.ok).toBe(true);
+  });
+
   it('BRO_STARTER passes every Bro law', () => {
     const rules = checkThemeLaws(toLawDays(BRO_STARTER), BRO_DAYS);
     expect(rules.filter((r) => !r.ok)).toHaveLength(0);

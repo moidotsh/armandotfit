@@ -623,9 +623,6 @@ export function checkThemeLaws(
   // A/B VARIETY — paired passes through a theme ('Push A' / 'Push B',
   // 'Upper A' / 'Upper B') share NO exercise identity: the second
   // pass changes the angle and the implements, never the station.
-  // One exemption, owner 2026-12-28: the Floor Crunch carries the crunch
-  // slot in every programme, Lower A and Lower B alike.
-  const AB_VARIETY_EXEMPT = new Set(['floor-crunch']);
   const baseOf = (title: string) => title.replace(/\s+[AB]$/, '');
   const passesByTheme = new Map<string, Array<{ title: string; slugs: Set<string> }>>();
 
@@ -683,7 +680,7 @@ export function checkThemeLaws(
         `${theme.title} repeats ${clash.title}'s ${[...seen].filter((s) => clash.slugs.has(s)).join(', ')}`,
       );
     }
-    passes.push({ title: theme.title, slugs: new Set([...seen].filter((s) => !AB_VARIETY_EXEMPT.has(s))) });
+    passes.push({ title: theme.title, slugs: seen });
     passesByTheme.set(base, passes);
   });
 

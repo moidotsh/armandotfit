@@ -240,22 +240,32 @@ describe('the Russian Twist follows the Floor Crunch in FEMALE_ONE_A_DAY_SPLITS'
   });
 });
 
-// Owner, 2026-12-28: "every Cable Crunch slot becomes a Floor Crunch"
-// (2026-12-26) holds in Upper/Lower too - Lower A's variety swap to the
-// Cable Wood Chop (97b18b400) is reverted; Lower A and Lower B alike.
-describe('UPPER_LOWER_STARTER - the Floor Crunch on both lower days', () => {
-  it('Lower A and Lower B each carry floor-crunch (2-3 x 15-20, plain floor) and neither carries cable-wood-chop', () => {
-    for (const title of ['Lower A', 'Lower B']) {
-      const day = UPPER_LOWER_STARTER.find((d) => d.title === title);
-      expect(day, title).toBeDefined();
-      const keys = day!.session.map((s) => s.exercise);
-      expect(keys, title).toContain('floor-crunch');
-      expect(keys, title).not.toContain('cable-wood-chop');
-      const crunch = day!.session.find((s) => s.exercise === 'floor-crunch')!;
-      expect(crunch.setupLabel, title).toBeUndefined();
-      expect(crunch.sets, title).toEqual([2, 3]);
-      expect(crunch.reps, title).toEqual([15, 20]);
-    }
+// Owner, 2026-12-28: "keep the rule whole. but maybe do russian twists
+// instead of wood chops" - Lower A carries the Russian Twist (obliques)
+// and Lower B the Floor Crunch (upper abs), so the lower days differ
+// under A/B variety with no exemption.
+describe('UPPER_LOWER_STARTER - the Russian Twist on Lower A, the Floor Crunch on Lower B', () => {
+  const day = (title: string) => UPPER_LOWER_STARTER.find((d) => d.title === title)!;
+
+  it('Lower A carries russian-twist (2-3 x 15-20, no setup label) and neither floor-crunch nor cable-wood-chop', () => {
+    const keys = day('Lower A').session.map((s) => s.exercise);
+    expect(keys).toContain('russian-twist');
+    expect(keys).not.toContain('floor-crunch');
+    expect(keys).not.toContain('cable-wood-chop');
+    const twist = day('Lower A').session.find((s) => s.exercise === 'russian-twist')!;
+    expect(twist.setupLabel).toBeUndefined();
+    expect(twist.sets).toEqual([2, 3]);
+    expect(twist.reps).toEqual([15, 20]);
+  });
+
+  it('Lower B carries floor-crunch (2-3 x 15-20, no setup label) and no russian-twist', () => {
+    const keys = day('Lower B').session.map((s) => s.exercise);
+    expect(keys).toContain('floor-crunch');
+    expect(keys).not.toContain('russian-twist');
+    const crunch = day('Lower B').session.find((s) => s.exercise === 'floor-crunch')!;
+    expect(crunch.setupLabel).toBeUndefined();
+    expect(crunch.sets).toEqual([2, 3]);
+    expect(crunch.reps).toEqual([15, 20]);
   });
 });
 

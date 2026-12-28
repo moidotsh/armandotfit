@@ -49,6 +49,15 @@ describe('rankAlternatives', () => {
     }
   });
 
+  // Owner, 2026-12-28: both obliques-primary trunk rotations are
+  // alternatives of each other (the Russian Twist rides trunk-rotation).
+  it('the Cable Wood Chop and the Russian Twist are alternatives of each other', () => {
+    const chop = rankAlternatives(SYSTEM_EXERCISES_BY_SLUG['cable-wood-chop'], 6).map((a) => a.exercise.slug);
+    const twist = rankAlternatives(SYSTEM_EXERCISES_BY_SLUG['russian-twist'], 6).map((a) => a.exercise.slug);
+    expect(chop).toContain('russian-twist');
+    expect(twist).toContain('cable-wood-chop');
+  });
+
   it('returns ≤7 focused alternatives, all with positive scores', () => {
     const legPress = SYSTEM_EXERCISES_BY_SLUG['leg-press'];
     const alts = rankAlternatives(legPress);

@@ -30,6 +30,9 @@ export interface ImportedExercise {
   defaultReps: [number, number];
   image?: string;
   imageB?: string;
+  // Hand-set on the rare entry whose swap-bench family the source lacks
+  // (the russian-twist rides trunk-rotation beside the Cable Wood Chop).
+  family?: string;
 }
 
 export const IMPORTED_EXERCISES: ImportedExercise[] = [
@@ -7715,6 +7718,7 @@ export const IMPORTED_EXERCISES: ImportedExercise[] = [
   },
   {
     slug: 'russian-twist',
+    family: 'trunk-rotation',
     modality: 'floor',
     name: 'Russian Twist',
     category: 'Library',
