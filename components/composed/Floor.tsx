@@ -355,20 +355,6 @@ export function Floor() {
   // settle) without a toast mid-set and without announcing every
   // countdown tick.
   const [announcement, setAnnouncement] = useState<string | null>(null);
-  const restPrevRef = useRef({ active: false, settled: false });
-  useEffect(() => {
-    const prev = restPrevRef.current;
-    if (restClock.active && !prev.active) {
-      setAnnouncement(`Rest ${restClock.readout}`);
-    } else if (restClock.settled && !prev.settled) {
-      setAnnouncement('Rest complete');
-      // The settle pulse — the one MEDIUM impact in the grammar (the
-      // atelier pass): rest is over, the next set is yours — grace you
-      // feel with the screen off.
-      hapticImpactMedium();
-    }
-    restPrevRef.current = { active: restClock.active, settled: restClock.settled };
-  }, [restClock.active, restClock.settled, restClock.readout]);
 
   // Store actions — read directly, not drilled.
   const setSaving = useWorkoutStore((s) => s.setSaving);
@@ -936,6 +922,42 @@ export function Floor() {
   const onPartnerSide = attached && who === 'partner';
   const sideRestClock = onPartnerSide ? partnerRestClock : restClock;
   const partnerName = formatPartnerName(partner.name ?? WHO_PARTNER_FALLBACK_TEXT);
+  // Rest complete and its one MEDIUM pulse fire for either clock, the
+  // announcement naming whose (owner, 2026-12-27: hers settled in silence
+  // since it became a second clock). Each log path pre-advances its own
+  // ref so its Set logged announcement stands; hers fires whether or not
+  // her side is on screen (owner confirmed).
+  const restPrevRef = useRef({ active: false, settled: false });
+  const partnerRestPrevRef = useRef({ active: false, settled: false });
+  useEffect(() => {
+    const prev = restPrevRef.current;
+    const partnerPrev = partnerRestPrevRef.current;
+    if (restClock.active && !prev.active) {
+      setAnnouncement(`Rest ${restClock.readout}`);
+    } else if (restClock.settled && !prev.settled) {
+      setAnnouncement('Rest complete');
+      // The settle pulse - the one MEDIUM impact in the grammar (the
+      // atelier pass): rest is over, the next set is yours - grace you
+      // feel with the screen off.
+      hapticImpactMedium();
+    }
+    if (partnerRestClock.settled && !partnerPrev.settled) {
+      setAnnouncement(`${partnerName}'s rest complete`);
+      hapticImpactMedium();
+    }
+    restPrevRef.current = { active: restClock.active, settled: restClock.settled };
+    partnerRestPrevRef.current = {
+      active: partnerRestClock.active,
+      settled: partnerRestClock.settled,
+    };
+  }, [
+    restClock.active,
+    restClock.settled,
+    restClock.readout,
+    partnerRestClock.active,
+    partnerRestClock.settled,
+    partnerName,
+  ]);
   const activeLocalIdForPartner = exercise?.localId ?? '';
   const movementName = exercise?.exerciseName.trim().toLowerCase() ?? '';
 
@@ -2445,6 +2467,9 @@ export function Floor() {
     }));
     hapticImpactLight();
     partnerRestClock.startRest();
+    // Her ref is pre-advanced as the own path does, so the Set logged
+    // announcement below stands over the two-clock effect.
+    partnerRestPrevRef.current = { active: true, settled: false };
     setAnnouncement(
       queued
         ? `Set for ${partnerName} queued, syncing, rest started`

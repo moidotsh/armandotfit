@@ -449,6 +449,43 @@ describe('Floor - train together (P2): the switch', () => {
     useRestStore.setState({ endsAt: null, partnerEndsAt: null });
   });
 
+  it("4c2. her rest settling while the dock shows You announces Tina's rest complete with one MEDIUM haptic; my own rest settling keeps Rest complete and its haptic (owner, 2026-12-27)", async () => {
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+    vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      ok({ loggedExerciseId: 'le-tina-1', queued: false }),
+    );
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    const announcement = () =>
+      container.querySelector('[testid="floor-announcement"]')?.textContent;
+    const buzz = vi.mocked(utils.hapticImpactMedium);
+
+    // Her set: her rest starts under its own Set logged announcement.
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() =>
+      expect(container.querySelector('[testid="armed-set-rest"]')).not.toBeNull(),
+    );
+    expect(announcement()).toContain('Set logged for Tina');
+
+    // On my side her band is away; her clock settling still speaks and buzzes.
+    fireEvent.click(container.querySelector('[testid="logger-who-you"]')!);
+    expect(container.querySelector('[testid="armed-set-rest"]')).toBeNull();
+    useRestStore.setState({ partnerEndsAt: Date.now() - 5000 });
+    await waitFor(() => expect(announcement()).toBe("Tina's rest complete"));
+    expect(buzz).toHaveBeenCalledTimes(1);
+
+    // My own rest: the same settle, in my words, with its pulse.
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() => expect(announcement()).toContain('rest started'));
+    useRestStore.setState({ endsAt: Date.now() - 5000 });
+    await waitFor(() => expect(announcement()).toBe('Rest complete'));
+    expect(buzz).toHaveBeenCalledTimes(2);
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+  });
+
   it('4d. Q47: when every set was logged for her by the partner, Finish closes the session without inserting empty lift rows', async () => {
     const herSession: SessionWithDetails = {
       ...makePartnerSession(0, 'my-session'),
