@@ -149,6 +149,7 @@ export default function SettingsScreen() {
         <SettingsStaticRestDaysRow />
         <SettingsControlRow
           title="Dynamic rest days"
+          caption="Rest days you take as needed; the plan does not move for them."
           testID="settings-row-dynamic-rest-days"
         >
           <SettingsDynamicRestDays />

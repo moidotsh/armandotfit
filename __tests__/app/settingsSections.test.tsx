@@ -261,7 +261,7 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'settings-row-program')?.textContent).toBe('ProgramUpper focusLower focus');
     expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Rest weekdaysSMTWTFS');
     expect(byId(container, 'settings-row-dynamic-rest-days')?.textContent).toBe(
-      'Dynamic rest days−0+',
+      'Dynamic rest daysRest days you take as needed; the plan does not move for them.−0+',
     );
     // The read-only rest-days-a-week readout: the sum of static + dynamic.
     expect(byId(container, 'settings-row-rest-days-week')?.textContent).toBe('Rest days a week0');

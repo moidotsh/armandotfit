@@ -196,19 +196,27 @@ export function SettingsRow({
  */
 export function SettingsControlRow({
   title,
+  caption,
   testID,
   children,
 }: {
   title: string;
+  /** A line under the title that says what the control is (optional). */
+  caption?: string;
   testID: string;
   children: React.ReactNode;
 }) {
   const { colors } = useAppTheme();
   return (
     <View testID={testID} style={[settingsStyles.row, { borderBottomColor: colors.border }]}>
-      <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-        {title}
-      </Text>
+      <View>
+        <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {caption ? (
+          <Text style={[settingsStyles.rowCaption, { color: colors.textMuted }]}>{caption}</Text>
+        ) : null}
+      </View>
       <View style={settingsStyles.rowControl}>{children}</View>
     </View>
   );
@@ -718,6 +726,9 @@ export const settingsStyles = StyleSheet.create({
   rowTitle: {
     ...theme.typography.mobileItemTitle,
     flexShrink: 1,
+  },
+  rowCaption: {
+    ...theme.typography.mobileMeta,
   },
   // The control's slot at a control row's right end: it keeps its
   // natural width and never shrinks.
