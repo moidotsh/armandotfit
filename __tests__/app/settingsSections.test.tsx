@@ -101,6 +101,26 @@ const HISTORY: SessionWithDetails[] = [
   },
 ];
 
+/** A doubled top set (Bench Press close grip: 60, then 125): one
+ *  History Doctor suspect. */
+const DOCTOR_HISTORY: SessionWithDetails[] = [
+  HISTORY[0],
+  {
+    ...HISTORY[0],
+    id: 'sess-2',
+    startedAt: '2026-12-12T18:00:00.000Z',
+    exercises: [
+      {
+        ...loggedRow('row-4', 'Bench Press', 'close grip', 1),
+        sessionId: 'sess-2',
+        sets: [
+          { id: 'set-row-4', loggedExerciseId: 'row-4', position: 1, reps: 10, weight: 125, note: null },
+        ],
+      },
+    ],
+  },
+];
+
 /** The RN mock forwards testID as a `testid` attribute. */
 function byId(container: HTMLElement, id: string): HTMLElement | null {
   return container.querySelector(`[testid="${id}"]`);
@@ -181,6 +201,7 @@ const SCREEN_ROWS = [
   'settings-row-body-weight',
   'settings-row-partner',
   'settings-row-setups',
+  'settings-row-history-doctor',
 ];
 const CONTROL_ROWS = [
   'settings-row-program',
@@ -199,6 +220,7 @@ const ROW_ORDER = [
   'settings-row-body-weight',
   'settings-row-partner',
   'settings-row-setups',
+  'settings-row-history-doctor',
   'settings-row-appearance',
   'settings-row-weight-unit',
 ];
@@ -234,7 +256,7 @@ afterEach(() => {
 });
 
 describe('Settings home, the sections (Q7)', () => {
-  it('Q7-1 - four groups and ten rows in order; the screen rows carry a value and a chevron, the control rows carry their control and no chevron (Q8-1)', async () => {
+  it('Q7-1 - four groups and eleven rows in order; the screen rows carry a value and a chevron, the control rows carry their control and no chevron (Q8-1)', async () => {
     const { container } = renderHome({
       partner: null,
       weights: [],
@@ -268,6 +290,7 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'settings-row-body-weight')?.textContent).toBe('Body weightNot logged yet');
     expect(byId(container, 'settings-row-partner')?.textContent).toBe('Training partnerNot linked');
     expect(byId(container, 'settings-row-setups')?.textContent).toBe('Setups3 setups');
+    expect(byId(container, 'settings-row-history-doctor')?.textContent).toBe('History doctorClean');
     for (const id of SCREEN_ROWS) {
       const row = byId(container, id)!;
       expect(isScreenRow(row), `${id}: a button with a chevron`).toBe(true);
@@ -362,6 +385,7 @@ describe('Settings home, the sections (Q7)', () => {
       ['settings-row-body-weight', '/settings/body-weight'],
       ['settings-row-partner', '/settings/partner'],
       ['settings-row-setups', '/settings/setups'],
+      ['settings-row-history-doctor', '/history-doctor'],
     ];
     for (const [id, route] of routes) {
       vi.mocked(router.push).mockClear();
@@ -400,6 +424,13 @@ describe('Settings home, the sections (Q7)', () => {
       // The title rides the header row on the chevron's line (Q9).
       expect(byId(container, 'desk-header-col')?.textContent).toBe(title);
     }
+  });
+
+  it('Q7-2a - the History doctor row: the suspect count as N to look at, Clean without one', async () => {
+    const suspect = renderHome({ partner: null, history: DOCTOR_HISTORY });
+    await waitFor(() =>
+      expect(byId(suspect.container, 'settings-row-history-doctor-value')?.textContent).toBe('1 to look at'),
+    );
   });
 
   it('Q7-3 - the Account block: the signed-in fact row, Sign out as the red ruled row, the version as the last line', async () => {
@@ -443,12 +474,14 @@ describe('Settings home, the sections (Q7)', () => {
       'settings-row-body-weight',
       'settings-row-partner',
       'settings-row-setups',
+      'settings-row-history-doctor',
     ]) {
       expect(byId(container, `${id}-value`)?.textContent).toBe('');
     }
     expect(container.textContent).not.toContain('Not linked');
     expect(container.textContent).not.toContain('Not logged yet');
     expect(container.textContent).not.toContain('0 setups');
+    expect(container.textContent).not.toContain('Clean');
     // A profile still loading: the rest-day cells sit unchecked and
     // disabled (the write waits for the read), nothing prints a word.
     expect(byId(container, 'rest-day-2')?.getAttribute('accessibilitystate')).toContain('disabled:true');

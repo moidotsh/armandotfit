@@ -14,6 +14,8 @@ export {
   navigateToSettingsBodyWeight,
   navigateToSettingsPartner,
   navigateToSettingsSetups,
+  navigateToHistoryDoctor,
+  navigateToHistoryDoctorExercise,
   navigateToPremiumShowcase,
   navigateToWorkoutDetail,
   navigateToExerciseDatabase,

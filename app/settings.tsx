@@ -44,8 +44,10 @@ import {
   navigateToSettingsBodyWeight,
   navigateToSettingsPartner,
   navigateToSettingsSetups,
+  navigateToHistoryDoctor,
 } from '../navigation';
 import { useSessionHistory, usePwaPrompt, useProfile } from '../hooks';
+import { scanHistory } from '../services';
 import { PRESS_DIP } from '../constants';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
@@ -138,6 +140,16 @@ export default function SettingsScreen() {
   );
   const partnerValue = formatPartnerValue(partnerQuery.data, partnerQuery.isSuccess);
   const setupsValue = historyQuery.isSuccess ? `${setupCount} setups` : '';
+  // The History Doctor's count: the suspect candidates of the same history.
+  const doctorSuspects = useMemo(
+    () => scanHistory(historyQuery.data ?? []).filter((c) => c.suspectCount > 0).length,
+    [historyQuery.data],
+  );
+  const doctorValue = historyQuery.isSuccess
+    ? doctorSuspects > 0
+      ? `${doctorSuspects} to look at`
+      : 'Clean'
+    : '';
 
   return (
     <SettingsBoardShell title="Settings" testID="colophon-scroll">
@@ -185,6 +197,12 @@ export default function SettingsScreen() {
           value={setupsValue}
           onPress={navigateToSettingsSetups}
           testID="settings-row-setups"
+        />
+        <SettingsRow
+          title="History doctor"
+          value={doctorValue}
+          onPress={navigateToHistoryDoctor}
+          testID="settings-row-history-doctor"
         />
       </View>
 

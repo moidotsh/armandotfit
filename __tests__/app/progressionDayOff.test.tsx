@@ -10,6 +10,7 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, ThemeProvider, ToastProvider } from '../../context';
 import { queryKeys } from '../../lib/react-query';
@@ -228,5 +229,19 @@ describe('Progress screen — days off carry their kind', () => {
     expect(update).toHaveBeenCalledWith('user-1', {
       daysOff: [{ date: today, kind: 'sick' }],
     });
+  });
+
+  it('the History doctor link sits under the Analytics row and opens the list', async () => {
+    const qc = makeQueryClient(makeProfile([]));
+    const { container } = renderProgression(qc);
+
+    await waitFor(() => expect(byAttr(container, 'testid', 'progression-analytics-link')).toBeTruthy());
+    const link = byAttr(container, 'testid', 'progression-history-doctor-link')!;
+    expect(link.textContent).toBe('History doctorDoubled or halved sessions');
+    const text = container.textContent ?? '';
+    expect(text.indexOf('Analytics')).toBeLessThan(text.indexOf('History doctor'));
+
+    fireEvent.click(link);
+    expect(router.push).toHaveBeenCalledWith('/history-doctor');
   });
 });

@@ -94,6 +94,10 @@ export enum NavigationPath {
   SETTINGS_BODY_WEIGHT = 'settings/body-weight',
   SETTINGS_PARTNER = 'settings/partner',
   SETTINGS_SETUPS = 'settings/setups',
+  // The History Doctor: its list (reached from Settings and Progress)
+  // and one exercise's screen.
+  HISTORY_DOCTOR = 'history-doctor',
+  HISTORY_DOCTOR_EXERCISE = 'history-doctor/exercise',
 }
 
 /**
@@ -126,6 +130,8 @@ export const navigationHierarchy: Record<string, NavigationPath> = {
   [NavigationPath.SETTINGS_BODY_WEIGHT]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_PARTNER]: NavigationPath.SETTINGS,
   [NavigationPath.SETTINGS_SETUPS]: NavigationPath.SETTINGS,
+  [NavigationPath.HISTORY_DOCTOR]: NavigationPath.SETTINGS,
+  [NavigationPath.HISTORY_DOCTOR_EXERCISE]: NavigationPath.HISTORY_DOCTOR,
 };
 
 // ─── Push helpers (drill in) ────────────────────────────────────────────
@@ -163,6 +169,17 @@ export function navigateToSettingsPartner() {
 
 export function navigateToSettingsSetups() {
   push('/settings/setups');
+}
+
+// The History Doctor - reached from Settings (Your setups) and from Progress.
+
+export function navigateToHistoryDoctor() {
+  push('/history-doctor');
+}
+
+/** Open one exercise's Doctor screen; `setup` is its label, '' for a plain setup. */
+export function navigateToHistoryDoctorExercise(name: string, setup: string) {
+  push({ pathname: '/history-doctor/exercise', params: { name, setup } });
 }
 
 /**

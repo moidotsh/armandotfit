@@ -30,6 +30,8 @@ const ROUTE_AI_METADATA: Record<string, AiRouteMeta> = {
   'settings/body-weight': { title: 'Body weight', contextLabel: 'Settings' },
   'settings/partner': { title: 'Training partner', contextLabel: 'Settings' },
   'settings/setups': { title: 'Setups', contextLabel: 'Settings' },
+  'history-doctor': { title: 'History doctor', contextLabel: 'Settings' },
+  'history-doctor/exercise': { title: 'History doctor', contextLabel: 'History doctor' },
   program: { title: 'My Program', contextLabel: 'The split' },
   couple: { title: "The Couple's Plan", contextLabel: 'Both editions side by side' },
   'split-lab': { title: 'Split Lab', contextLabel: 'Generated alternatives (read-only)' },

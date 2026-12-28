@@ -32,6 +32,7 @@ import { useAppTheme } from '../context';
 import {
   navigateToExerciseDetail,
   navigateToAnalytics,
+  navigateToHistoryDoctor,
   navigateToSplitSelection,
   safeGoBack,
 } from '../navigation';
@@ -594,6 +595,29 @@ export default function ProgressionScreen() {
             </Text>
             <ChevronRight size={20} color={colors.textMuted} />
           </Pressable>
+
+          {/* The History Doctor - the same row under it: doubled or
+              halved sessions found in the history. */}
+          <Pressable
+            onPress={navigateToHistoryDoctor}
+            accessibilityRole="button"
+            accessibilityLabel="History doctor"
+            testID="progression-history-doctor-link"
+            style={({ pressed }) => [
+              styles.analyticsRow,
+              styles.doctorRow,
+              { borderBottomColor: colors.border },
+              pressed ? { opacity: PRESS_DIP } : null,
+            ]}
+          >
+            <Text style={[styles.analyticsLabel, { color: colors.text }]}>
+              History doctor
+            </Text>
+            <Text style={[styles.analyticsMeta, { color: colors.textSecondary }]}>
+              Doubled or halved sessions
+            </Text>
+            <ChevronRight size={20} color={colors.textMuted} />
+          </Pressable>
         </>
       )}
     </BoardShell>
@@ -758,5 +782,11 @@ const styles = StyleSheet.create({
     ...theme.typography.mobileMeta,
     flex: 1,
     textAlign: 'right',
+  },
+  // The Doctor link sits directly under the Analytics row: no gap, no
+  // second top hairline.
+  doctorRow: {
+    marginTop: 0,
+    borderTopWidth: 0,
   },
 });
