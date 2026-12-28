@@ -27,4 +27,5 @@ export {
   subscribeUserLive,
   publishUserLive,
   publishMyUserLive,
+  ensureRealtimeAfterForeground,
 } from './sessionLive';

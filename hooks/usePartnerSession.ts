@@ -7,7 +7,8 @@
 // partner's recent sessions (the history the plan needs on the partner's
 // side of the switch), and refreshes them when the app returns to the
 // front and after every partner write (`refresh`). It reports `running`.
-// Without a linked partner it does nothing at all.
+// Without a linked partner it reads nothing but the link - which it reads
+// again on every return to the front (THE FRONT below).
 //
 // THE TICK (Q5, owner report 2026-12-22): two people at the same bench keep
 // the app in the foreground, so the front rule alone never re-reads - she
@@ -28,7 +29,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { WorkoutService } from '../services';
-import { subscribeSessionLive, subscribeUserLive } from '../utils/supabase';
+import { ensureRealtimeAfterForeground, subscribeSessionLive, subscribeUserLive } from '../utils/supabase';
 import { HISTORY_LIMIT } from './queries';
 import { useAuthStore, useIsOnline, useWorkoutStore } from '../stores';
 import { queryKeys } from '../lib/react-query';
@@ -195,17 +196,24 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
     void load();
   }, [partnerId, load]);
 
-  // THE FRONT - returning to the app re-reads (both phones agree, P3):
-  // the partner's running session, the facts and the history, and the
-  // signed-in lifter's own open session's rows (the detail query, the
-  // one the receipt reads) so a set the partner typed into it is on
-  // this phone too. Without a partner nothing refetches (the listener
-  // is never registered).
+  // THE FRONT - returning to the app reads the link again (a code
+  // accepted in the browser - the invite's QR opens the browser, not the
+  // PWA - shows here without a reload) and rebuilds the realtime socket
+  // (ensureRealtimeAfterForeground). With a partner it also re-reads
+  // (both phones agree, P3): the partner's running session, the facts
+  // and the history, and the signed-in lifter's own open session's rows
+  // (the detail query, the one the receipt reads) so a set the partner
+  // typed into it is on this phone too. Without a partner no partner
+  // read refetches.
   useEffect(() => {
-    if (!partnerId) return;
+    ensureRealtimeAfterForeground();
     const onChange = (state: string) => {
       setActive(state === 'active');
       if (state !== 'active') return;
+      // The reads are left alone (no flash on resume); a new partner's
+      // reads follow `partnerId`, as on mount.
+      void WorkoutService.resolveTrainingPartner({ online, userId }).then((id) => setPartnerId(id));
+      if (!partnerId) return;
       void load();
       const openId = useWorkoutStore.getState().draft?.serverSessionId ?? null;
       if (openId) {
@@ -218,7 +226,7 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
     // right below (the paired remove, by the subscription's own handle).
     const subscription = AppState.addEventListener('change', onChange);
     return () => subscription.remove();
-  }, [partnerId, load]);
+  }, [partnerId, load, online, userId]);
 
   // THE TICK - only the running session, and never a `loading` flip: the
   // first read has landed by now, and a poll every 20 seconds must not

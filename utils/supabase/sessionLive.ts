@@ -10,6 +10,7 @@
 // socket is down. Realtime Broadcast is on the free tier (one websocket
 // per phone, a handful of messages per session).
 
+import { AppState } from 'react-native';
 import { supabase } from './client';
 import { logger } from '../logger';
 
@@ -129,4 +130,28 @@ export async function publishMyUserLive(): Promise<void> {
   } catch {
     // the poll still covers a failed ping
   }
+}
+
+/** Rebuild the realtime socket now. A socket that died while the app
+ *  was away waits 25-50 s for the heartbeat to notice, and the pings lag
+ *  behind the poll meanwhile. Nothing to do with no channel open; the
+ *  open channels rejoin the new socket by themselves. */
+export async function reconnectRealtimeNow(): Promise<void> {
+  if (supabase.realtime.channels.length === 0) return;
+  await supabase.realtime.disconnect();
+  supabase.realtime.connect();
+}
+
+let foregroundWatched = false;
+
+/** `reconnectRealtimeNow` every time the app returns to the front: one
+ *  listener for the app's life (a second call registers nothing), and a
+ *  no-op where AppState has no listener (the static export). */
+export function ensureRealtimeAfterForeground(): void {
+  if (foregroundWatched || typeof AppState.addEventListener !== 'function') return;
+  foregroundWatched = true;
+  // r4-exempt: one app-lifetime listener, never removed by design
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') void reconnectRealtimeNow();
+  });
 }

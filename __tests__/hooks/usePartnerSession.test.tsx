@@ -223,9 +223,32 @@ describe('usePartnerSession (train together, P2)', () => {
     useWorkoutStore.setState({ draft: null, isSessionActive: false });
   });
 
-  it('P3: nothing refetches on return to the front for a lifter without a partner', async () => {
+  it('THE QR: on return to the front the link is read again - a partner linked meanwhile lands in the hook without a reload', async () => {
     useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
-    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue(null);
+    let linked: string | null = null;
+    const resolve = vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockImplementation(async () => linked);
+    const running = vi.spyOn(WorkoutService, 'getRunningSession').mockResolvedValue(ok(session('s-run', false)));
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(ok({ displayName: 'Tina', weightUnit: 'kg' }));
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    const { result } = renderPartner();
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1));
+    expect(result.current.partnerId).toBeNull();
+    expect(running).not.toHaveBeenCalled();
+
+    // The code was accepted in the browser (the QR opens the browser, not
+    // the PWA); back in the app the partner is there at once, reads and all.
+    linked = 'user-2';
+    await act(async () => { onAppState?.('active'); });
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.partnerId).toBe('user-2'));
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(running).toHaveBeenCalledWith('user-2');
+    expect(result.current.name).toBe('Tina');
+  });
+
+  it('P3: nothing refetches on return to the front for a lifter without a partner - only the link is read again', async () => {
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    const resolve = vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue(null);
     const running = vi.spyOn(WorkoutService, 'getRunningSession');
     useWorkoutStore.setState({
       draft: { ...(useWorkoutStore.getState().draft ?? openDraft()), serverSessionId: 's-mine' },
@@ -233,9 +256,12 @@ describe('usePartnerSession (train together, P2)', () => {
     const { result } = renderPartner();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     await waitFor(() => expect(result.current.partnerId).toBeNull());
-    expect(onAppState).toBeNull();
+    expect(resolve).toHaveBeenCalledTimes(1);
+    await act(async () => { onAppState?.('active'); });
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
     expect(running).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ partnerId: null, running: false, known: false });
     useWorkoutStore.setState({ draft: null, isSessionActive: false });
   });
 });
@@ -501,7 +527,9 @@ describe('usePartnerSession (Q5, the live row: the running-session tick)', () =>
     const { result } = renderPartner();
     await settle(() => resolve.mock.calls.length === 1);
     await settle(() => result.current.partnerId === null && !result.current.loading);
-    expect(onAppState).toBeNull();
+    // Back to the front: the link alone is read again; no timer starts.
+    await act(async () => { onAppState?.('active'); });
+    await settle(() => resolve.mock.calls.length === 2);
     expect(vi.getTimerCount()).toBe(0);
     await tick(60_000);
     expect(running).not.toHaveBeenCalled();
