@@ -1,9 +1,10 @@
 // app/settings/partner.tsx
 // SETTINGS SECTIONS (Q7): the Training partner row's screen. The couples
-// link. Nobody types a code (Q2): the invite is a link with the code
-// inside it, shown as a QR code over two text buttons (share, email) and
-// sendable as a link; the typed code stays only as the fallback under
-// it. Linked: the partner's line and a text button, and the invite block
+// link. The invite is a link with the code inside it, shown as a QR
+// code over two text buttons (share, email) and sendable as a link. The
+// code sits under the QR with Copy code (owner, 2026-12-28): on iOS the
+// camera opens Safari, never the PWA, so the typed code is how a PWA
+// user connects. Linked: the partner's line and a text button, and the invite block
 // says the link is for a relink (the QR still shows). A failed connect
 // prints under the field (red on paper), never a toast - the message
 // belongs to the line that caused it. Today's content, moved unrestyled.
@@ -23,7 +24,7 @@ import {
   settingsStyles,
 } from '../../components/composed';
 import { useAppTheme } from '../../context';
-import { PRESS_DIP } from '../../constants';
+import { PRESS_DIP, theme } from '../../constants';
 import { usePartnerSession } from '../../hooks';
 import { useAuthStore, useWorkoutStore } from '../../stores';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -140,6 +141,15 @@ export default function PartnerSettingsScreen() {
     () => (myCodeQuery.data ? buildPartnerInviteUrl(myCodeQuery.data, getPartnerInviteOrigin()) : ''),
     [myCodeQuery.data],
   );
+  /** The one clipboard path: navigator.clipboard, else expo-clipboard. */
+  const copyToClipboard = async (text: string) => {
+    const nav = navigator as Navigator & { clipboard?: { writeText(t: string): Promise<void> } };
+    if (nav.clipboard?.writeText) {
+      await nav.clipboard.writeText(text);
+    } else {
+      await setStringAsync(text);
+    }
+  };
   const handleShareInvite = async () => {
     if (!inviteUrl) return;
     setInviteNote(null);
@@ -155,12 +165,13 @@ export default function PartnerSettingsScreen() {
       return;
     }
     // No share sheet: the clipboard, then the words.
-    if (nav.clipboard?.writeText) {
-      await nav.clipboard.writeText(inviteUrl);
-    } else {
-      await setStringAsync(inviteUrl);
-    }
+    await copyToClipboard(inviteUrl);
     setInviteNote('Link copied');
+  };
+  const handleCopyCode = async () => {
+    if (!myCodeQuery.data) return;
+    await copyToClipboard(myCodeQuery.data);
+    setInviteNote('Code copied');
   };
   const handleEmailInvite = () => {
     if (!inviteUrl) return;
@@ -217,6 +228,30 @@ export default function PartnerSettingsScreen() {
           <View style={settingsStyles.inviteBlock} testID="settings-partner-invite">
             <Text style={[settingsStyles.subLabel, { color: colors.textMuted }]}>Your invite</Text>
             <PartnerInviteQr url={inviteUrl} testID="settings-partner-qr" />
+            <View style={[settingsStyles.inviteRow, { justifyContent: 'space-between' }]}>
+              <Text
+                selectable
+                style={[theme.typography.mobileSubtitle, { color: colors.text }]}
+                testID="settings-partner-code"
+              >
+                {myCodeQuery.data}
+              </Text>
+              <Pressable
+                onPress={handleCopyCode}
+                accessibilityRole="button"
+                accessibilityLabel="Copy code"
+                style={({ pressed }) => [
+                  settingsStyles.textButton,
+                  pressed ? { opacity: PRESS_DIP } : null,
+                ]}
+                testID="settings-partner-copy-code"
+              >
+                <Text style={[settingsStyles.textButtonWord, { color: colors.text }]}>Copy code</Text>
+              </Pressable>
+            </View>
+            <Text style={[settingsStyles.note, { color: colors.textSecondary }]} testID="settings-partner-code-lead">
+              Your code. Read it to them, or they type it on their phone.
+            </Text>
             <View style={settingsStyles.inviteRow}>
               <Pressable
                 onPress={handleShareInvite}
@@ -255,7 +290,7 @@ export default function PartnerSettingsScreen() {
             <Text style={[settingsStyles.note, { color: colors.textSecondary }]}>
               {partnerQuery.data
                 ? 'You are linked. Share the link only to relink.'
-                : 'They scan it, or you send the link. No code to type.'}
+                : 'They scan it on their phone, you send the link, or you tell them the code.'}
             </Text>
           </View>
         ) : null}
@@ -303,17 +338,11 @@ export default function PartnerSettingsScreen() {
                 {partnerMessage}
               </Text>
             ) : null}
+            <Text style={[settingsStyles.note, { color: colors.textSecondary }]} testID="settings-partner-code-hint">
+              The code is under their invite on their phone.
+            </Text>
           </View>
         )}
-        {myCodeQuery.data ? (
-          <Text
-            style={[settingsStyles.note, settingsStyles.noteSpaced, { color: colors.textSecondary }]}
-            selectable
-            testID="settings-partner-code"
-          >
-            Your code: {myCodeQuery.data}
-          </Text>
-        ) : null}
       </View>
     </SettingsBoardShell>
   );

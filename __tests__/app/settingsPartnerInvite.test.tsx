@@ -1,7 +1,8 @@
 // __tests__/app/settingsPartnerInvite.test.tsx
 // Settings, Training partner screen (Q2; Q7 moved it to its own screen): the invite block - `Your invite`
-// over the QR, two text buttons, the meta line - with no partner, and
-// the linked words with one; the fallback field and `Your code:` stay.
+// over the QR, the code with Copy code under it, two text buttons, the
+// note - with no partner, and the linked words with one; the fallback
+// field stays with its hint.
 // Share the link uses navigator.share when the browser has it, else
 // copies and says `Link copied`; Send by email opens a mailto whose
 // body holds the link.
@@ -102,18 +103,22 @@ afterEach(() => {
 const inviteUrl = () => buildPartnerInviteUrl(MY_CODE, window.location.origin);
 
 describe('Settings, the Training partner screen (Q2)', () => {
-  it('with no partner: the invite block, the meta line, the fallback field and Your code', async () => {
+  it('with no partner: the invite block, the code under the QR, the note, the fallback field and its hint', async () => {
     const { container, getByText, queryByText } = renderSettings(null);
 
     await waitFor(() => expect(byId(container, 'settings-partner-qr')).toBeTruthy());
     expect(getByText('Your invite')).toBeTruthy();
     expect(byId(container, 'settings-partner-share')?.textContent).toBe('Share the link');
     expect(byId(container, 'settings-partner-email')?.textContent).toBe('Send by email');
-    expect(getByText('They scan it, or you send the link. No code to type.')).toBeTruthy();
+    expect(getByText('They scan it on their phone, you send the link, or you tell them the code.')).toBeTruthy();
+    expect(byId(container, 'settings-partner-code')?.textContent).toBe(MY_CODE);
+    expect(byId(container, 'settings-partner-copy-code')?.textContent).toBe('Copy code');
+    expect(getByText('Your code. Read it to them, or they type it on their phone.')).toBeTruthy();
     expect(getByText('Or enter a code')).toBeTruthy();
     expect(byId(container, 'partner-code-input')).toBeTruthy();
     expect(byId(container, 'partner-connect')).toBeTruthy();
-    expect(byId(container, 'settings-partner-code')?.textContent).toBe(`Your code: ${MY_CODE}`);
+    expect(byId(container, 'settings-partner-code-hint')?.textContent).toBe('The code is under their invite on their phone.');
+    expect(queryByText(`Your code: ${MY_CODE}`)).toBeNull();
     expect(queryByText('You are linked. Share the link only to relink.')).toBeNull();
   });
 
@@ -125,7 +130,21 @@ describe('Settings, the Training partner screen (Q2)', () => {
     expect(byId(container, 'partner-disconnect')).toBeTruthy();
     expect(getByText('You are linked. Share the link only to relink.')).toBeTruthy();
     expect(byId(container, 'partner-code-input')).toBeNull();
-    expect(byId(container, 'settings-partner-code')?.textContent).toBe(`Your code: ${MY_CODE}`);
+    expect(byId(container, 'settings-partner-code')?.textContent).toBe(MY_CODE);
+    expect(byId(container, 'settings-partner-copy-code')?.textContent).toBe('Copy code');
+    expect(byId(container, 'settings-partner-code-hint')).toBeNull();
+  });
+
+  it('Copy code writes exactly the code to the clipboard and says Code copied', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { container } = renderSettings(null);
+
+    await waitFor(() => expect(byId(container, 'settings-partner-copy-code')).toBeTruthy());
+    fireEvent.click(byId(container, 'settings-partner-copy-code')!);
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(MY_CODE));
+    await waitFor(() => expect(byId(container, 'settings-partner-note')?.textContent).toBe('Code copied'));
   });
 
   it('Share the link uses navigator.share when the browser has it', async () => {
