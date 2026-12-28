@@ -219,3 +219,18 @@ export {
   type QueuedLoadBasisSetPlace,
   type QueuedLoadBasisEntrySnapshot,
 } from './setupContinuity';
+export {
+  buildLoadSeries,
+  detectBreaks,
+  propose,
+  scanHistory,
+  type HistorySession,
+  type LoadPoint,
+  type LoadSeries,
+  type Break,
+  type Reference,
+  type Stretch,
+  type Suspect,
+  type Proposal,
+  type Candidate,
+} from './historyDoctor';
