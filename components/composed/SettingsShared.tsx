@@ -456,7 +456,7 @@ export function SettingsStaticRestDaysRow() {
       style={[settingsStyles.restDaysBlock, { borderBottomColor: colors.border }]}
     >
       <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-        Static rest days
+        Rest weekdays
       </Text>
       <View style={settingsStyles.restDayRow}>
         {DAY_OF_WEEK_LABELS.map((d) => {

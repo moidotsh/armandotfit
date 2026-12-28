@@ -258,7 +258,7 @@ describe('Settings home, the sections (Q7)', () => {
     // text - the control itself sits on the row, its cells are the
     // buttons, the words are D2's.
     expect(byId(container, 'settings-row-program')?.textContent).toBe('ProgramUpper focusLower focus');
-    expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Static rest daysSMTWTFS');
+    expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Rest weekdaysSMTWTFS');
     expect(byId(container, 'settings-row-dynamic-rest-days')?.textContent).toBe(
       'Dynamic rest days−0+',
     );
