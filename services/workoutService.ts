@@ -25,6 +25,7 @@ import {
   type LoadBasisResolver,
   type RelabelLabelResolver,
   type RelabelRowSnapshot,
+  type RepositoryError,
   type RepositoryResult,
   type SessionStartInput,
   type SetupLoadBasisRead,
@@ -146,6 +147,23 @@ interface PartnerLinkCache {
 }
 
 const PARTNER_LINK_KEY = 'armandotfit:training-partner';
+
+/** The History Doctor's writes land four at a time. */
+const HISTORY_WRITE_CONCURRENCY = 4;
+
+/** One set the History Doctor moves: the weight (kg) to land - null
+ *  writes nothing - and the weight it carried, the undo's input. */
+export interface HistorySetChange {
+  setId: ID;
+  weight: number | null;
+  previousWeight: number;
+}
+
+/** The History Doctor's write and undo answer alike: `applied` is on
+ *  both paths, so what landed is never lost (D8). */
+export type HistorySetsWriteResult =
+  | { success: true; data: { applied: HistorySetChange[] } }
+  | { success: false; error: RepositoryError; applied: HistorySetChange[] };
 
 /** A write the network refused is queued; a write the database
  *  refused (RLS, an ended session, an unknown row, a bad value) is
@@ -394,6 +412,53 @@ export class WorkoutService {
     snapshot: LoadBasisSnapshot,
   ): Promise<RepositoryResult<number>> {
     return workoutRepository.restoreSetupLoadBasis(snapshot);
+  }
+
+  // -- HISTORY DOCTOR (owner decision 2026-12-28) ----------------------
+  // One bulk write for the ticked sets, and the undo behind it. The
+  // screen computes the weights and owns the invalidation and toast.
+
+  /**
+   * Rescale chosen logged sets to given weights (kg) in one call and
+   * report what landed, for the UNDO (`restoreHistorySets`). Only
+   * weights change: each set's weight goes through `updateSet`, four
+   * at a time, in the order given; a null weight is skipped, never
+   * written. The first failed write stops the loop: the result is the
+   * error with every set that landed so far, in the given order (the
+   * failed write's batch mates that landed included).
+   */
+  static async rescaleHistorySets(
+    changes: ReadonlyArray<HistorySetChange>,
+  ): Promise<HistorySetsWriteResult> {
+    return WorkoutService.writeHistorySets(changes);
+  }
+
+  /** Write every set back to its previous weight - the UNDO behind
+   *  `rescaleHistorySets`, the same loop and the same result. */
+  static async restoreHistorySets(
+    applied: ReadonlyArray<Pick<HistorySetChange, 'setId' | 'previousWeight'>>,
+  ): Promise<HistorySetsWriteResult> {
+    return WorkoutService.writeHistorySets(
+      applied.map((set) => ({ ...set, weight: set.previousWeight })),
+    );
+  }
+
+  private static async writeHistorySets(
+    changes: ReadonlyArray<HistorySetChange>,
+  ): Promise<HistorySetsWriteResult> {
+    const writes = changes.filter((change) => change.weight != null);
+    const applied: HistorySetChange[] = [];
+    for (let i = 0; i < writes.length; i += HISTORY_WRITE_CONCURRENCY) {
+      const batch = writes.slice(i, i + HISTORY_WRITE_CONCURRENCY);
+      const results = await Promise.all(
+        batch.map((change) => workoutRepository.updateSet(change.setId, { weight: change.weight })),
+      );
+      // The batch is written concurrently; the list keeps the given order.
+      applied.push(...batch.filter((_, j) => results[j].success));
+      const failed = results.find((result) => !result.success);
+      if (failed) return { success: false, error: failed.error, applied };
+    }
+    return { success: true, data: { applied } };
   }
 
   // ── TRAIN TOGETHER (P1, owner decision 2026-12-22) ────────────────

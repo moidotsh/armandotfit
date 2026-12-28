@@ -433,11 +433,11 @@ export interface DraftLoadBasisBlockSnapshot {
 /** Half a stored weight, to 2 decimals — the same arithmetic the
  * repository's halving write makes (`halfWeightKg`), kept local so this
  * module stays free of runtime imports. */
-function halfWeightKg(value: number): number {
+export function halfWeightKg(value: number): number {
   return Math.round(value * 50 + 1e-9) / 100;
 }
 
-function doubleWeightKg(value: number): number {
+export function doubleWeightKg(value: number): number {
   return Math.round(value * 200 + 1e-9) / 100;
 }
 
