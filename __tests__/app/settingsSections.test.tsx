@@ -17,6 +17,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import Constants from 'expo-constants';
+import { theme } from '../../constants';
 import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsScreen from '../../app/settings';
@@ -400,14 +402,39 @@ describe('Settings home, the sections (Q7)', () => {
     }
   });
 
-  it('Q7-3 - the colophon and Sign out stay on the home, the signed-in line reads the session', async () => {
-    const { container, getByText } = renderHome({ partner: null, profile: SIGNED_IN_PROFILE, history: HISTORY });
-    await waitFor(() => expect(getByText('Version')).toBeTruthy());
-    expect(getByText('0.1.0')).toBeTruthy();
+  it('Q7-3 - the Account block: the signed-in fact row, Sign out as the red ruled row, the version as the last line', async () => {
+    // The global expo-constants mock carries no version; app.json says 1.0.0.
+    Object.assign(Constants.expoConfig!, { version: '1.0.0' });
+    const signOut = vi.spyOn(AuthService, 'signOut').mockResolvedValue(undefined);
+    const { container, getByText, queryByText } = renderHome({
+      partner: null,
+      profile: SIGNED_IN_PROFILE,
+      history: HISTORY,
+    });
+    await waitFor(() => expect(getByText('Account')).toBeTruthy());
+    const account = byId(container, 'settings-account')!;
+    expect(account.textContent?.startsWith('Account')).toBe(true);
+    expect(getByText('Signed in as').textContent).toBe('Signed in as');
+    expect(getByText('me@example.com').textContent).toBe('me@example.com');
+
+    const signout = byId(container, 'settings-signout')!;
+    expect(signout.textContent).toBe('Sign out');
+    expect(signout.getAttribute('aria-label')).toBe('Sign out');
+    expect(signout.getAttribute('role')).toBe('button');
+    expect(flattenedStyle(signout).minHeight).toBe(56);
+    expect(flattenedStyle(signout).justifyContent).toBe('center');
+    expect(flattenedStyle(getByText('Sign out')).color).toBe(theme.colors.light.brandText);
+    fireEvent.click(signout);
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+
+    const version = byId(container, 'settings-version-line')!;
+    expect(version.textContent).toBe('armandotfit 1.0.0');
+    expect(flattenedStyle(version).color).toBe(theme.colors.light.textMuted);
+    expect(container.textContent?.endsWith('armandotfit 1.0.0')).toBe(true);
+    expect(queryByText('Version')).toBeNull();
+    expect(queryByText('0.1.0')).toBeNull();
+    expect(container.textContent).not.toContain('0.1.0');
     expect(byId(container, 'settings-colophon')).toBeTruthy();
-    expect(byId(container, 'settings-account')).toBeTruthy();
-    expect(byId(container, 'settings-signout')?.textContent).toBe('Sign out');
-    expect(container.textContent).toContain('Signed in as me@example.com');
   });
 
   it('Q7-4 - a loading value prints nothing, never a placeholder', () => {

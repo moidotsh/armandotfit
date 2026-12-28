@@ -7,8 +7,8 @@
 // (Program, Static rest days, Dynamic rest days, Rest days a week,
 // Deload week, Body weight), PARTNER (Training
 // partner), YOUR SETUPS (Setups), APPEARANCE (Theme, Weight unit), then
-// ACCOUNT (the signed-in line and the one verb, Sign out) and the
-// colophon row. A value is a fact read from the same queries the
+// ACCOUNT (the signed-in line as a fact row and the one verb, Sign
+// out, as a ruled row), the colophon rows, then the version line. A value is a fact read from the same queries the
 // screens read (no new data paths); one still loading prints nothing,
 // never a placeholder word.
 //
@@ -49,6 +49,7 @@ import { useSessionHistory, usePwaPrompt, useProfile } from '../hooks';
 import { PRESS_DIP } from '../constants';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
+import Constants from 'expo-constants';
 import { getPartner, getWeightHistory } from '../utils/supabase/repositories';
 import { deriveSettingsSetupGroups } from './settings/setups';
 
@@ -198,34 +199,28 @@ export default function SettingsScreen() {
         </SettingsControlRow>
       </View>
 
-      {/* ACCOUNT - the signed-in line and the one verb: Sign out as a
-          text button in the red ink. */}
+      {/* ACCOUNT - the signed-in line as a fact row, then the one verb
+          as a ruled row: Sign out in the red ink. */}
       <View style={settingsStyles.block} testID="settings-account">
-        <Text
-          style={[settingsStyles.note, { color: colors.textMuted }]}
-          numberOfLines={1}
-          selectable
-        >
-          {`Signed in as ${session?.email ?? ''}`}
-        </Text>
+        <SettingsSectionLabel>Account</SettingsSectionLabel>
+        <ColophonRow label="Signed in as" value={session?.email ?? ''} />
         <Pressable
           onPress={() => void signOut()}
           accessibilityRole="button"
           accessibilityLabel="Sign out"
           style={({ pressed }) => [
-            settingsStyles.textButton,
+            settingsStyles.ruledRow,
+            { borderBottomColor: colors.border, justifyContent: 'center' },
             pressed ? { opacity: PRESS_DIP } : null,
           ]}
           testID="settings-signout"
         >
-          <Text style={[settingsStyles.textButtonWord, { color: colors.brandText }]}>
-            Sign out
-          </Text>
+          <Text style={[settingsStyles.rowLabel, { color: colors.brandText }]}>Sign out</Text>
         </Pressable>
       </View>
 
-      {/* THE COLOPHON - install, version (and the design system on dev
-          surfaces): ruled rows, label left, value right. */}
+      {/* THE COLOPHON - install (and the design system on dev surfaces):
+          ruled rows, label left, value right; then the version line. */}
       <View style={settingsStyles.block} testID="settings-colophon">
         {pwaPrompt.shouldShow ? (
           <ColophonRow
@@ -249,8 +244,13 @@ export default function SettingsScreen() {
             onPress={navigateToPremiumShowcase}
           />
         ) : null}
-        <ColophonRow label="Version" value="0.1.0" />
       </View>
+      <Text
+        style={[settingsStyles.note, { color: colors.textMuted }]}
+        testID="settings-version-line"
+      >
+        {`armandotfit ${Constants.expoConfig?.version ?? ''}`}
+      </Text>
     </SettingsBoardShell>
   );
 }
