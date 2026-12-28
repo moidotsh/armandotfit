@@ -16,6 +16,10 @@ import {
   FEMALE_ONE_A_DAY_SPLITS,
   getStarterDays,
   checkEditionLaws,
+  PPL_STARTER,
+  UPPER_LOWER_STARTER,
+  BRO_STARTER,
+  FULLY_EQUAL_STARTER,
   type LawDay,
   type OneADayDay,
   type ProgramEdition,
@@ -232,6 +236,68 @@ describe('the Russian Twist follows the Floor Crunch in FEMALE_ONE_A_DAY_SPLITS'
       } else {
         expect(session.some((s) => s.exercise === 'russian-twist'), `day ${day.day}`).toBe(false);
       }
+    }
+  });
+});
+
+// Owner, 2026-12-28: "every Cable Crunch slot becomes a Floor Crunch"
+// (2026-12-26) holds in Upper/Lower too - Lower A's variety swap to the
+// Cable Wood Chop (97b18b400) is reverted; Lower A and Lower B alike.
+describe('UPPER_LOWER_STARTER - the Floor Crunch on both lower days', () => {
+  it('Lower A and Lower B each carry floor-crunch (2-3 x 15-20, plain floor) and neither carries cable-wood-chop', () => {
+    for (const title of ['Lower A', 'Lower B']) {
+      const day = UPPER_LOWER_STARTER.find((d) => d.title === title);
+      expect(day, title).toBeDefined();
+      const keys = day!.session.map((s) => s.exercise);
+      expect(keys, title).toContain('floor-crunch');
+      expect(keys, title).not.toContain('cable-wood-chop');
+      const crunch = day!.session.find((s) => s.exercise === 'floor-crunch')!;
+      expect(crunch.setupLabel, title).toBeUndefined();
+      expect(crunch.sets, title).toEqual([2, 3]);
+      expect(crunch.reps, title).toEqual([15, 20]);
+    }
+  });
+});
+
+// Owner, 2026-12-28, confirming 5d00e99bd: "i asked for swapping seated
+// everywhere, except leg press calf raise" - the leg press calf raise slots
+// were never touched; Single-Leg Calf Raise rides the paired B days only.
+describe('the calf rule - seated everywhere except the leg press calf raise slots', () => {
+  // Every programme as flat slot lists, one per day.
+  const programmes: ReadonlyArray<{ name: string; days: ReadonlyArray<{ label: string; slots: readonly { exercise: string }[] }> }> = [
+    ...[TWO_A_DAY_SPLITS, FEMALE_TWO_A_DAY_SPLITS].map((days) => days.map((d) => ({ label: `day ${d.day}`, slots: [...d.am, ...d.pm] }))),
+    ...[ONE_A_DAY_SPLITS, FEMALE_ONE_A_DAY_SPLITS, PPL_STARTER, UPPER_LOWER_STARTER, BRO_STARTER, FULLY_EQUAL_STARTER].map((days) => days.map((d) => ({ label: d.title, slots: d.session }))),
+  ].map((days, i) => ({ name: ['TWO_A_DAY_SPLITS', 'FEMALE_TWO_A_DAY_SPLITS', 'ONE_A_DAY_SPLITS', 'FEMALE_ONE_A_DAY_SPLITS', 'PPL_STARTER', 'UPPER_LOWER_STARTER', 'BRO_STARTER', 'FULLY_EQUAL_STARTER'][i], days }));
+  const CALF = /^(standing-machine-calf-raise|leg-press-calf-raise|seated-calf-raise-machine|single-leg-calf-raise)$/;
+  const calvesOf = (day: { label: string; slots: readonly { exercise: string }[] }) =>
+    day.slots.map((s) => s.exercise).filter((k) => CALF.test(k));
+  it('no standing-machine-calf-raise anywhere; single-leg-calf-raise only on PPL Legs B and Upper/Lower Lower B; every other calf slot is the seated machine', () => {
+    const seatedCount: Record<string, number> = {};
+    const singleLeg: string[] = [];
+    for (const { name, days } of programmes) {
+      for (const day of days) {
+        for (const key of calvesOf(day)) {
+          const where = `${name} ${day.label}`;
+          expect(key, where).not.toBe('standing-machine-calf-raise');
+          if (key === 'seated-calf-raise-machine') seatedCount[name] = (seatedCount[name] ?? 0) + 1;
+          else if (key === 'single-leg-calf-raise') singleLeg.push(`${name} ${day.label}`);
+          else expect(key, where).toBe('leg-press-calf-raise');
+        }
+      }
+    }
+    expect(singleLeg.sort()).toEqual(['PPL_STARTER Legs B', 'UPPER_LOWER_STARTER Lower B']);
+    expect(Object.keys(seatedCount).sort()).toEqual(programmes.map((p) => p.name).sort());
+  });
+
+  it('leg-press-calf-raise rides Day 1 of the four full-body editions only (one slot per day), exactly where it sat before 5d00e99bd; no other day and no starter carries it', () => {
+    for (const { name, days } of programmes.slice(0, 4)) {
+      expect(
+        days.map((d) => calvesOf(d).filter((k) => k === 'leg-press-calf-raise').length),
+        name,
+      ).toEqual([1, 0, 0, 0]);
+    }
+    for (const { name, days } of programmes.slice(4)) {
+      for (const day of days) expect(calvesOf(day), name).not.toContain('leg-press-calf-raise');
     }
   });
 });
