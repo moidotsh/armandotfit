@@ -108,6 +108,23 @@ function monthDay(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/** The flattened style prop of a rendered RN element. */
+function flattenedStyle(el: Element | null | undefined): Record<string, unknown> {
+  const key = el ? Object.keys(el).find((k) => k.startsWith('__reactProps')) : undefined;
+  const raw = key ? ((el as unknown as Record<string, unknown>)[key] as { style?: unknown }).style : undefined;
+  const out: Record<string, unknown> = {};
+  const visit = (item: unknown) => {
+    if (!item) return;
+    if (Array.isArray(item)) {
+      item.forEach(visit);
+    } else if (typeof item === 'object') {
+      Object.assign(out, item);
+    }
+  };
+  visit(raw);
+  return out;
+}
+
 type Facts = {
   partner?: { partnerDisplayName: string; connectedAt: string } | null;
   weights?: Array<{ id: string; weightKg: number; recordedAt: string; note: string | null }>;
@@ -312,6 +329,30 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'settings-row-rest-days-week-value')?.textContent).toBe('2');
     expect(byId(container, 'deload-tile-on')?.getAttribute('accessibilitystate')).toContain('selected:true');
     expect(byId(container, 'deload-tile-off')?.getAttribute('accessibilitystate')).toContain('selected:false');
+  });
+
+  it('Q7-1c - Rest weekdays is a one-line control row with its seven cells; the Dynamic rest days caption block shrinks so the stepper stays on its row', async () => {
+    const { container } = renderHome({ partner: null, profile: SIGNED_IN_PROFILE, history: HISTORY });
+    await waitFor(() => expect(byId(container, 'settings-row-setups-value')?.textContent).toBe('3 setups'));
+
+    const restRow = byId(container, 'settings-row-rest-days')!;
+    expect(restRow.textContent).toBe('Rest weekdaysSMTWTFS');
+    for (let d = 0; d < 7; d += 1) {
+      const cell = byId(restRow, `rest-day-${d}`)!;
+      expect(cell, `rest-day-${d} inside the row`).toBeTruthy();
+      expect([28, 28]).toEqual([flattenedStyle(cell).width, flattenedStyle(cell).height]);
+    }
+
+    const dynamicRow = byId(container, 'settings-row-dynamic-rest-days')!;
+    expect(dynamicRow.textContent).toBe(
+      'Dynamic rest daysRest days you take as needed; the plan does not move for them.\u22120+',
+    );
+    const titleBlock = dynamicRow.firstElementChild as HTMLElement;
+    expect(titleBlock.textContent?.startsWith('Dynamic rest days')).toBe(true);
+    expect(flattenedStyle(titleBlock).flexShrink).toBe(1);
+    expect(byId(dynamicRow, 'dynamic-rest-day-dec')).toBeTruthy();
+    expect(byId(dynamicRow, 'dynamic-rest-day-value')?.textContent).toBe('0');
+    expect(byId(dynamicRow, 'dynamic-rest-day-inc')).toBeTruthy();
   });
 
   it('Q7-2 - each screen row navigates to its screen; a control row pushes no route', async () => {

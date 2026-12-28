@@ -209,7 +209,7 @@ export function SettingsControlRow({
   const { colors } = useAppTheme();
   return (
     <View testID={testID} style={[settingsStyles.row, { borderBottomColor: colors.border }]}>
-      <View>
+      <View style={settingsStyles.rowTitleBlock}>
         <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
           {title}
         </Text>
@@ -413,8 +413,7 @@ export function SettingsUnitSegment() {
 const REST_DAYS_PER_WEEK = 7;
 
 /** Static rest days — the weekly cadence (a weekday off every week):
- *  the title over the seven 32-square weekday cells, a two-line block
- *  because the title and the seven cells cannot share a 375 row.
+ *  a control row, the seven weekday cells beside the title.
  *  Reads from the profile cache; mutates via the patch-profile mutation,
  *  which optimistically updates the cache so the toggle feels instant.
  *  Adding a static day clamps a dynamic count that no longer fits. */
@@ -459,13 +458,7 @@ export function SettingsStaticRestDaysRow() {
   const restDayIds = restDays.map(String);
 
   return (
-    <View
-      testID="settings-row-rest-days"
-      style={[settingsStyles.restDaysBlock, { borderBottomColor: colors.border }]}
-    >
-      <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-        Rest weekdays
-      </Text>
+    <SettingsControlRow title="Rest weekdays" testID="settings-row-rest-days">
       <View style={settingsStyles.restDayRow}>
         {DAY_OF_WEEK_LABELS.map((d) => {
         const isRest = restDayIds.includes(String(d.id));
@@ -499,12 +492,12 @@ export function SettingsStaticRestDaysRow() {
           );
         })}
       </View>
-    </View>
+    </SettingsControlRow>
   );
 }
 
-/** Dynamic rest days on their row: a 32-square minus / value / plus
- *  stepper in the same cells as the weekdays. The count moves week to
+/** Dynamic rest days on their row: a minus / value / plus stepper in
+ *  the same cells as the weekdays. The count moves week to
  *  week (0..7 minus the static days); mutates optimistically. */
 export function SettingsDynamicRestDays() {
   const { colors } = useAppTheme();
@@ -666,15 +659,9 @@ export const settingsStyles = StyleSheet.create({
     ...theme.typography.mobileLedger,
     fontWeight: '600',
   },
-  // THE STATIC REST-DAYS BLOCK - the title over the seven framed
-  // initials (32 square; the 6 hit slop above and below keeps the hit
-  // box 44 tall); a rest day is an ink field. Two lines: the title and
-  // the seven cells cannot share a 375 row.
-  restDaysBlock: {
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    gap: 4,
-  },
+  // THE WEEKDAY CELLS - the seven framed initials (28 square, so seven
+  // fit beside their title on a 390 phone; the 6 hit slop above and
+  // below keeps the hit box 44 tall); a rest day is an ink field.
   restDayRow: {
     flexDirection: 'row',
     gap: 2,
@@ -691,8 +678,8 @@ export const settingsStyles = StyleSheet.create({
     textAlign: 'center',
   },
   restDayCell: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -721,6 +708,12 @@ export const settingsStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  // The title (and its caption) take what the control leaves; without
+  // this the block keeps its caption's full width and pushes the
+  // control off the row.
+  rowTitleBlock: {
+    flexShrink: 1,
   },
   // The title takes what the control leaves and ellipsizes (one line).
   rowTitle: {
