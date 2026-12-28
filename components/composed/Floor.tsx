@@ -2491,7 +2491,17 @@ export function Floor() {
   };
 
   const handleSave = () => {
-    const dto = toLogSessionDTO({ lifterUnit: unit, sessions: history, deload });
+    // The range a lift remembers is the range its station printed: the
+    // same slot `repsCap` the band memo resolves, keyed by exercise slug.
+    const slotCaps = Object.fromEntries(
+      (draftSession?.day == null
+        ? []
+        : programWindows(draftSession.program).flatMap((w) =>
+            resolveLiveSlots(draftSession.program, draftSession.day!, w, programOverrides, programEdition),
+          )
+      ).flatMap((slot) => (slot.repsCap ? [[slot.exercise, slot.repsCap] as const] : [])),
+    );
+    const dto = toLogSessionDTO({ lifterUnit: unit, sessions: history, deload, slotCaps });
     if (!dto) {
       setFinishOpen(false);
       return;

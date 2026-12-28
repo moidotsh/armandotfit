@@ -6,7 +6,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { getSlotsForDay } from '../../shared/exercises/splits';
-import type { PlanSession } from '../../services';
+import { rangeLabel, type PlanSession } from '../../services';
 
 describe('workoutStore', () => {
   beforeEach(() => {
@@ -108,6 +108,36 @@ describe('workoutStore', () => {
     // A deload week prints the origin range.
     const deloaded = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg', sessions, deload: true })!;
     expect(deloaded.exercises[0].targetRange).toBe('8–10');
+  });
+
+  it('the save DTO reads the slot repsCap, so the remembered range is the printed range', () => {
+    useWorkoutStore.getState().startSession({ program: { kind: 'edition', split: 'oneADay' }, day: 1 });
+    const localId = useWorkoutStore.getState().addExerciseToDraft({
+      exerciseName: 'Lat Pulldown',
+      exerciseSlug: 'lat-pulldown',
+    });
+    useWorkoutStore.getState().addSetToDraft(localId, { reps: 12, weight: 60 });
+    // Three too-light sessions at one weight: 8, 10 and 12 reps.
+    const sessions: PlanSession[] = [8, 10, 12].map((reps, i) => ({
+      startedAt: `2026-12-${18 + i}T10:00:00Z`,
+      exercises: [
+        {
+          exerciseName: 'Lat Pulldown', setupLabel: null, loadBasis: 'total', tags: [], rating: 'light',
+          sets: [{ weight: 60, reps }],
+        },
+      ],
+    }));
+    // Control (today): no slot cap, so the catalog band cap stops the climb
+    // after two rungs and the third too-light verdict steps the weight.
+    const control = useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg', sessions })!;
+    expect(control.exercises[0].targetRange).toBe(rangeLabel([8, 10]));
+    // With the slot's cap the replay lands where the station printed.
+    const capped = useWorkoutStore.getState().toLogSessionDTO({
+      lifterUnit: 'kg',
+      sessions,
+      slotCaps: { 'lat-pulldown': [15, 20] },
+    })!;
+    expect(capped.exercises[0].targetRange).toBe(rangeLabel([15, 20]));
   });
 
   it('toLogSessionDTO drops half-filled sets and sends setupLabel and loadBasis with no tags', () => {

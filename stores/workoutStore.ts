@@ -433,6 +433,9 @@ interface WorkoutState {
     sessions?: ReadonlyArray<PlanSession>;
     /** Q33: a deload week prints the origin range's low end. */
     deload?: boolean;
+    /** The slot's `repsCap` pair per exercise slug: the remembered range
+     *  is the range the station printed, which resolves the slot's cap. */
+    slotCaps?: Readonly<Record<string, readonly [number, number]>>;
   }) => LogSessionDTO | null;
   resetSession: () => void;
   /** Q47c: the owner tapped Discard - the server row goes too (never
@@ -1312,7 +1315,7 @@ export const useWorkoutStore = create<WorkoutState>()(
         });
       },
 
-      toLogSessionDTO: ({ lifterUnit, sessions, deload = false }) => {
+      toLogSessionDTO: ({ lifterUnit, sessions, deload = false, slotCaps }) => {
         const draft = get().draft;
         if (!draft) return null;
         // Only sets with both reps + weight filled are logged — a row IS a
@@ -1352,6 +1355,7 @@ export const useWorkoutStore = create<WorkoutState>()(
                 loadBasis: e.loadBasis,
                 originRange,
                 stepKg: fromDisplayWeight(weightStep(unit), unit),
+                repsCap: e.exerciseSlug ? slotCaps?.[e.exerciseSlug] : undefined,
                 deload,
               }),
               originRange,
