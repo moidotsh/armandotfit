@@ -494,7 +494,8 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     expect(files[loggedAt + 2]).toBe('20270503000010_dynamic_rest_days.sql');
     expect(files[loggedAt + 3]).toBe('20270503000011_day_off_kinds.sql');
     expect(files[loggedAt + 4]).toBe('20270503000012_live_draft.sql');
-    expect(files[files.length - 1]).toBe('20270503000012_live_draft.sql');
+    expect(files[loggedAt + 5]).toBe('20270503000013_program_preference.sql');
+    expect(files[files.length - 1]).toBe('20270503000013_program_preference.sql');
     const liveSql = read('supabase/migrations/20270503000012_live_draft.sql');
     expect(liveSql).toContain('add column if not exists live_draft jsonb');
 
@@ -542,5 +543,41 @@ describe('schema truth: client queries ⊆ canonical schema', () => {
     );
     expect(statements[1]).toMatch(/^comment on column public\.users\.program_tuning is '[^']*'$/);
     expect(statements.join(' ')).not.toMatch(/\bgrant\s|create policy|create table|insert |update |delete |check\s*\(/i);
+  });
+
+  it('program_preference (20270503000013) sorts after live_draft as the last file: one nullable add-column jsonb + one column comment, the owner\'s words as the sanction', () => {
+    const files = readdirSync(resolve(process.cwd(), 'supabase/migrations'))
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files.indexOf('20270503000013_program_preference.sql')).toBe(
+      files.indexOf('20270503000012_live_draft.sql') + 1,
+    );
+    expect(files[files.length - 1]).toBe('20270503000013_program_preference.sql');
+    const sql = read('supabase/migrations/20270503000013_program_preference.sql');
+    const flat = sql.replace(/^--\s?/gm, '').replace(/\s+/g, ' ');
+    expect(flat).toContain('2026-12-27');
+    expect(flat).toContain('"fix this"');
+    expect(flat).toContain('Nullable, no backfill');
+    expect(flat).toContain('no policy change');
+    expect(flat).toContain('no grants change');
+    expect(flat).toContain('Reversing');
+    expect(sql).toContain('alter table public.users add column if not exists program_preference jsonb');
+    expect(sql).toContain('comment on column public.users.program_preference is');
+    const statements = sql
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((x) => x.trim().replace(/\s+/g, ' '))
+      .filter((x) => x.length > 0);
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toBe(
+      'alter table public.users add column if not exists program_preference jsonb',
+    );
+    expect(statements[1]).toMatch(/^comment on column public\.users\.program_preference is '[^']*'$/);
+    expect(statements.join(' ')).not.toMatch(/\bgrant\s|create policy|create table|insert |update |delete |check\s*\(|not null/i);
+    // Plain ASCII, and the comment is one literal, never a concatenation.
+    expect(sql).not.toMatch(/[^\x00-\x7F]/);
+    expect(sql).not.toContain('||');
   });
 });

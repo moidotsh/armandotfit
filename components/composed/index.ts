@@ -132,3 +132,4 @@ export {
 export { RootGestureProvider } from './RootGestureProvider';
 export { ScreenScaffold } from './ScreenScaffold';
 export { SessionSyncWatcher } from './SessionSyncWatcher';
+export { ProgramPreferenceSync } from './ProgramPreferenceSync';

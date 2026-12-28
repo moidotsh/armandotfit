@@ -857,6 +857,7 @@ function makeProfile(weightUnit: WeightUnit = 'lb'): Profile {
     dynamicRestDays: 0,
     daysOff: [],
     weightUnit,
+    programPreference: null,
     createdAt: '2026-01-01T00:00:00.000Z',
   };
 }

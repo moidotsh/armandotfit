@@ -24,7 +24,7 @@ export {
 export { useExerciseStore } from './exerciseStore';
 
 // Remembered split defaults (persisted) — the launcher/picker open with these.
-export { useSplitPreferenceStore } from './splitPreferenceStore';
+export { useSplitPreferenceStore, isFreshDevice } from './splitPreferenceStore';
 
 // Standing per-slot program substitutions (persisted).
 export {

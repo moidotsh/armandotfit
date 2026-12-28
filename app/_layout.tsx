@@ -38,7 +38,7 @@ import { AuthProvider, ToastProvider, ThemeProvider, useAppTheme } from '../cont
 import { AuthGuard, ToastContainer, AppErrorBoundary } from '../components/primitives';
 import { QueryProvider } from '../lib/react-query';
 import { RouteCurtain, OfflineBanner } from '../components/MobilePremium';
-import { SessionSyncWatcher } from '../components/composed';
+import { SessionSyncWatcher, ProgramPreferenceSync } from '../components/composed';
 import { Z_INDEX } from '../constants';
 import { useIsOnline, useWorkoutStore } from '../stores';
 import { usePendingSessionSaves } from '../hooks';
@@ -232,6 +232,10 @@ function RootShell() {
                 {/* The offline queue's flush half — reconnect/boot sync
                     of queued session saves, with cache invalidation. */}
                 <SessionSyncWatcher />
+                {/* The live programme choice travels with the account:
+                    a fresh device is seeded from the profile, a stored
+                    device teaches it once, then every change writes up. */}
+                <ProgramPreferenceSync />
                 {!isOnline ? (
                   <OfflineBanner
                     variant="offline"

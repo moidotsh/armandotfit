@@ -47,8 +47,11 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandStorage } from './storage';
+import { hasLocalStorage, isNative } from '../utils/platform';
 import type { LiveProgram, PreferredSplit } from '../shared/types';
 import type { SessionMode } from '../constants';
+
+const NAME = 'armandotfit:split-preference';
 
 interface SplitPreferenceState {
   // SECTION: Loading
@@ -116,8 +119,26 @@ export const useSplitPreferenceStore = create<SplitPreferenceState>()(
         })),
     }),
     {
-      name: 'armandotfit:split-preference',
+      name: NAME,
       storage: createJSONStorage(() => zustandStorage),
     },
   ),
 );
+
+// =============================================================================
+// FRESH DEVICE
+// True when nothing was stored under NAME through the store's own storage
+// adapter as this module loaded (a new phone, a cleared browser); read at
+// sign-in by components/composed/ProgramPreferenceSync.tsx, which then
+// seeds the three travelling keys from the account. Settled in the first
+// microtask, ahead of persist's own hydration. False where the storage
+// itself does not exist (the static export render): the adapter answers
+// null there too, and that is not a fresh device.
+// =============================================================================
+
+let freshDevice = false;
+void zustandStorage.getItem(NAME).then((stored) => {
+  freshDevice = stored === null && (isNative || hasLocalStorage());
+});
+
+export const isFreshDevice = (): boolean => freshDevice;

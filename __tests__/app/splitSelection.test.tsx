@@ -96,6 +96,7 @@ describe('SplitSelectionScreen (THE TIMETABLE picker)', () => {
       dynamicRestDays: 0,
       daysOff: [],
       weightUnit: 'lb',
+      programPreference: null,
       createdAt: '2026-01-01T00:00:00.000Z',
     });
 
@@ -143,6 +144,7 @@ describe('SplitSelectionScreen (THE TIMETABLE picker)', () => {
       dynamicRestDays: 0,
       daysOff: [],
       weightUnit: 'lb',
+      programPreference: null,
       createdAt: '2026-01-01T00:00:00.000Z',
     });
 

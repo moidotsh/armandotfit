@@ -3,6 +3,7 @@
 // created by the handle_new_user trigger). Owned by UserProfileRepository.
 
 import type { ID } from './api';
+import type { LiveProgram } from './program';
 
 /**
  * Split preference — client-side picker state, NOT persisted. The user
@@ -12,6 +13,16 @@ export type PreferredSplit = 'oneADay' | 'twoADay';
 
 /** The weight DISPLAY unit (users.weight_unit). Storage stays kg. */
 export type WeightUnit = 'kg' | 'lb';
+
+/** THE LIVE PROGRAMME CHOICE as the account carries it (users.
+ * program_preference): the three keys of stores/splitPreferenceStore
+ * that name the programme the lifter runs. sessionMode and swapScope
+ * are per device and never travel. Null: the device keeps its own. */
+export interface ProgramPreference {
+  liveProgram: LiveProgram;
+  splitType: PreferredSplit;
+  edition: 'upper' | 'lower';
+}
 
 /** The kind of a declared day off (users.days_off entries). The
  * vocabulary lives in TS (greenslate): 'closed' is the gym shut (a
@@ -56,6 +67,10 @@ export interface Profile {
   daysOff: DayOffMark[];
   /** Display-only preference — every stored weight is kg. */
   weightUnit: WeightUnit;
+  /** The live programme choice (users.program_preference), or null when
+   * the account carries none (a row before the migration, or a value this
+   * bundle does not recognize). */
+  programPreference: ProgramPreference | null;
   createdAt: string;
 }
 
@@ -66,4 +81,5 @@ export interface ProfileUpdateDTO {
   dynamicRestDays?: number;
   daysOff?: DayOffMark[];
   weightUnit?: WeightUnit;
+  programPreference?: ProgramPreference;
 }

@@ -50,6 +50,9 @@ export function useUpdateProfile() {
             : null),
           ...(dto.daysOff !== undefined ? { daysOff: dto.daysOff } : null),
           ...(dto.weightUnit !== undefined ? { weightUnit: dto.weightUnit } : null),
+          ...(dto.programPreference !== undefined
+            ? { programPreference: dto.programPreference }
+            : null),
         };
         queryClient.setQueryData<Profile | null>(profileKey, optimistic);
       }

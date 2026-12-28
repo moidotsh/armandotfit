@@ -14,8 +14,9 @@ import {
   RepositoryErrorCode,
   ok,
 } from './types';
-import type { DayOffKind, DayOffMark, Profile, ProfileUpdateDTO, WeightUnit } from '../../../shared/types';
+import type { DayOffKind, DayOffMark, LiveProgram, PreferredSplit, Profile, ProfileUpdateDTO, ProgramPreference, WeightUnit } from '../../../shared/types';
 import { DAY_OFF_KINDS } from '../../../shared/types';
+import type { ProgramType, StarterProgram } from '../../../shared/exercises';
 import { isWeightUnit } from '../../../utils/weight';
 
 interface UserRow {
@@ -26,6 +27,8 @@ interface UserRow {
   dynamic_rest_days: number | null;
   sick_days: string[] | null;
   days_off: unknown;
+  /** Absent on a project without 20270503000013: reads as null. */
+  program_preference?: unknown;
   created_at: string;
 }
 
@@ -82,6 +85,7 @@ export class UserProfileRepository
           .map((m) => m.date);
       }
       if (dto.weightUnit !== undefined) snake.weight_unit = dto.weightUnit;
+      if (dto.programPreference !== undefined) snake.program_preference = dto.programPreference;
       if (Object.keys(snake).length === 0) {
         const existing = await this.findByUserId(id);
         if (!existing.success) return existing;
@@ -173,6 +177,32 @@ function toDaysOff(row: UserRow): DayOffMark[] {
   return (row.sick_days ?? []).map((date) => ({ date, kind: 'sick' as const }));
 }
 
+const isSplit = (v: unknown): v is PreferredSplit => v === 'oneADay' || v === 'twoADay';
+const isEdition = (v: unknown): v is 'upper' | 'lower' => v === 'upper' || v === 'lower';
+
+/** program_preference jsonb -> the typed three-key pick. Loose: an
+ * unknown kind, split, program shape or edition reads as null, so the
+ * device keeps its own. Absent (a project without the migration) is null. */
+function toProgramPreference(v: unknown): ProgramPreference | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Record<string, unknown>;
+  const liveProgram = toLiveProgram(p.liveProgram);
+  if (!liveProgram || !isSplit(p.splitType) || !isEdition(p.edition)) return null;
+  return { liveProgram, splitType: p.splitType, edition: p.edition };
+}
+
+function toLiveProgram(v: unknown): LiveProgram | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Record<string, unknown>;
+  const program = typeof p.program === 'string' && p.program ? p.program : null;
+  if (p.kind === 'edition' && isSplit(p.split)) return { kind: 'edition', split: p.split };
+  if (p.kind === 'starter' && program) return { kind: 'starter', program: program as StarterProgram };
+  if (p.kind === 'generated' && program && typeof p.seed === 'number' && isEdition(p.edition)) {
+    return { kind: 'generated', program: program as ProgramType, seed: p.seed, edition: p.edition };
+  }
+  return null;
+}
+
 function toProfile(row: UserRow): Profile {
   return {
     id: row.id,
@@ -181,6 +211,7 @@ function toProfile(row: UserRow): Profile {
     dynamicRestDays: toDynamicRestDays(row.dynamic_rest_days),
     daysOff: toDaysOff(row),
     weightUnit: toWeightUnit(row.weight_unit),
+    programPreference: toProgramPreference(row.program_preference),
     createdAt: row.created_at,
   };
 }

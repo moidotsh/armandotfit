@@ -40,6 +40,7 @@ const SIGNED_IN_PROFILE: Profile = {
   dynamicRestDays: 0,
   daysOff: [],
   weightUnit: 'lb',
+  programPreference: null,
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
