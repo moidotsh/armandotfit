@@ -196,27 +196,19 @@ export function SettingsRow({
  */
 export function SettingsControlRow({
   title,
-  caption,
   testID,
   children,
 }: {
   title: string;
-  /** A line under the title that says what the control is (optional). */
-  caption?: string;
   testID: string;
   children: React.ReactNode;
 }) {
   const { colors } = useAppTheme();
   return (
     <View testID={testID} style={[settingsStyles.row, { borderBottomColor: colors.border }]}>
-      <View style={settingsStyles.rowTitleBlock}>
-        <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-          {title}
-        </Text>
-        {caption ? (
-          <Text style={[settingsStyles.rowCaption, { color: colors.textMuted }]}>{caption}</Text>
-        ) : null}
-      </View>
+      <Text style={[settingsStyles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+        {title}
+      </Text>
       <View style={settingsStyles.rowControl}>{children}</View>
     </View>
   );
@@ -709,19 +701,10 @@ export const settingsStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  // The title (and its caption) take what the control leaves; without
-  // this the block keeps its caption's full width and pushes the
-  // control off the row.
-  rowTitleBlock: {
-    flexShrink: 1,
-  },
   // The title takes what the control leaves and ellipsizes (one line).
   rowTitle: {
     ...theme.typography.mobileItemTitle,
     flexShrink: 1,
-  },
-  rowCaption: {
-    ...theme.typography.mobileMeta,
   },
   // The control's slot at a control row's right end: it keeps its
   // natural width and never shrinks.

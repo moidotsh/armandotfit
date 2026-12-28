@@ -278,7 +278,7 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'settings-row-program')?.textContent).toBe('ProgramUpper focusLower focus');
     expect(byId(container, 'settings-row-rest-days')?.textContent).toBe('Rest weekdaysSMTWTFS');
     expect(byId(container, 'settings-row-dynamic-rest-days')?.textContent).toBe(
-      'Dynamic rest daysRest days you take as needed; the plan does not move for them.−0+',
+      'Dynamic rest days\u22120+',
     );
     // The read-only rest-days-a-week readout: the sum of static + dynamic.
     expect(byId(container, 'settings-row-rest-days-week')?.textContent).toBe('Rest days a week0');
@@ -331,7 +331,7 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'deload-tile-off')?.getAttribute('accessibilitystate')).toContain('selected:false');
   });
 
-  it('Q7-1c - Rest weekdays is a one-line control row with its seven cells; the Dynamic rest days caption block shrinks so the stepper stays on its row', async () => {
+  it('Q7-1c - Rest weekdays is a one-line control row with its seven cells; the Dynamic rest days row is its title and stepper', async () => {
     const { container } = renderHome({ partner: null, profile: SIGNED_IN_PROFILE, history: HISTORY });
     await waitFor(() => expect(byId(container, 'settings-row-setups-value')?.textContent).toBe('3 setups'));
 
@@ -345,11 +345,8 @@ describe('Settings home, the sections (Q7)', () => {
 
     const dynamicRow = byId(container, 'settings-row-dynamic-rest-days')!;
     expect(dynamicRow.textContent).toBe(
-      'Dynamic rest daysRest days you take as needed; the plan does not move for them.\u22120+',
+      'Dynamic rest days\u22120+',
     );
-    const titleBlock = dynamicRow.firstElementChild as HTMLElement;
-    expect(titleBlock.textContent?.startsWith('Dynamic rest days')).toBe(true);
-    expect(flattenedStyle(titleBlock).flexShrink).toBe(1);
     expect(byId(dynamicRow, 'dynamic-rest-day-dec')).toBeTruthy();
     expect(byId(dynamicRow, 'dynamic-rest-day-value')?.textContent).toBe('0');
     expect(byId(dynamicRow, 'dynamic-rest-day-inc')).toBeTruthy();
