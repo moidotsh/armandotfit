@@ -525,6 +525,33 @@ describe('Floor - train together (P2): the switch', () => {
     expect(closeSpy).toHaveBeenCalledWith('my-session', { discarded: false });
   });
 
+  it('4d2. the all-hers finish rotates the picker default like every save: a two-a-day AM draft leaves the next default PM (owner, 2026-12-27)', async () => {
+    const herSession: SessionWithDetails = {
+      ...makePartnerSession(0, 'my-session'),
+      exercises: [{ ...makePartnerSession(1, 'my-session').exercises[0], loggedBy: 'user-2' }],
+    };
+    spyOnPartner({ mySession: herSession });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState({
+      draft: {
+        ...useWorkoutStore.getState().draft!,
+        program: { kind: 'edition', split: 'twoADay' },
+        serverSessionId: 'my-session',
+      },
+    });
+    useSplitPreferenceStore.setState({ sessionMode: 'am' });
+    vi.spyOn(WorkoutService, 'closeSession').mockResolvedValue(ok(undefined));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(container.textContent).toContain('1 of 3'));
+    fireEvent.click(container.querySelector('[testid="stage-finish"]')!);
+    fireEvent.click(document.querySelector('[testid="stage-save"]')!);
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    expect(useSplitPreferenceStore.getState().sessionMode).toBe('pm');
+  });
+
   it('4e. Q47b: my own draft publishes its live snapshot on my session when a partner is linked, so his phone reads my own sets live', async () => {
     const pub = vi.spyOn(WorkoutService, 'publishLiveDraft').mockResolvedValue(ok(undefined));
     spyOnPartner({});

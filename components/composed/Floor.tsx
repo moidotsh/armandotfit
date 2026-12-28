@@ -2543,6 +2543,14 @@ export function Floor() {
       const partnerLoggedAny = ownPartnerLifts.some((lift) => lift.sets.length > 0);
       setFinishOpen(false);
       if (partnerLoggedAny && draftSession?.serverSessionId) {
+        // The same rotation every save makes (the success effect above),
+        // read from the draft BEFORE the reset tears it down.
+        setSplitPreference({
+          sessionMode: nextDefaultSessionMode(
+            programWindows(draftSession.program).length === 2,
+            draftSession.sessionMode,
+          ),
+        });
         showToast('success', 'Session saved');
         hapticNotificationSuccess();
         navigateToWorkoutDetail(draftSession.serverSessionId);
