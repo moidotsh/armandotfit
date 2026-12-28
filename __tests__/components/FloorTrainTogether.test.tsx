@@ -581,7 +581,30 @@ describe('Floor - train together (P2): the switch', () => {
     expect(container.querySelector('[testid="stage-set-figure-1"]')?.textContent).toBe('22');
     expect(container.querySelector('[testid="stage-set-row-2"]')?.textContent).toContain('22');
     expect(container.querySelector('[testid="stage-count"]')?.textContent).toContain('2 of 3');
+    // Two of three: the All sets done tag stays off (4b2 is the half that shows it).
+    expect(container.querySelector('[testid="stage-count-done-tag"]')).toBeNull();
     // The draft is untouched: his rows are read, never copied.
+    expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(0);
+  });
+
+  it('4b2. three sets the partner logged into MY session and none of mine: 3 of 3 and the All sets done tag (owner, 2026-12-27)', async () => {
+    // The partner's rows in MY session: the helper's lift with his byline.
+    const base = makePartnerSession(3, 's-mine');
+    const mySession: SessionWithDetails = {
+      ...base,
+      exercises: base.exercises.map((lift) => ({ ...lift, loggedBy: 'user-2' })),
+    };
+    spyOnPartner({ mySession });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, serverSessionId: 's-mine' } }));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    await waitFor(() =>
+      expect(container.querySelector('[testid="stage-count-done-tag"]')).not.toBeNull(),
+    );
+    expect(container.querySelector('[testid="stage-count"]')?.textContent).toContain('3 of 3');
+    // The draft is untouched: the tag counts his rows, never copies them.
     expect(useWorkoutStore.getState().draft?.exercises[0].sets).toHaveLength(0);
   });
 

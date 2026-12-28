@@ -2557,8 +2557,12 @@ export function Floor() {
     exercise != null &&
     exercise.rating == null &&
     myPartnerRating == null;
+  // The partner's sets into my session count here too, as loggedSets
+  // counts them (owner, 2026-12-27); her side keeps her own count.
   const stationComplete =
-    targetSets > 0 && (exercise?.sets.length ?? 0) >= targetSets;
+    targetSets > 0 &&
+    (exercise?.sets.length ?? 0) + (onPartnerSide ? 0 : myPartnerLoggedSets.length) >=
+      targetSets;
 
   // d25 — THE QUESTION ON SCREEN: when the active station becomes
   // complete (every planned set logged) and carries no verdict, the
