@@ -988,35 +988,43 @@ export function Floor() {
     const todayLifts = partnerLiftsToday;
     const latestToday = todayLifts[todayLifts.length - 1] ?? null;
     const recentSummary = partnerSetups[0] ?? null;
+    // Her live draft's station for this movement (Q47b, republished on
+    // every change) is her side's truth ahead of her history; a lift
+    // logged today still wins over both (owner, 2026-12-28).
+    const liveStation =
+      partner.session?.liveDraft?.stations.find(
+        (st) => st.exerciseName.trim().toLowerCase() === movementName,
+      ) ?? null;
     const setupLabel =
       choice?.setupLabel !== undefined
         ? choice.setupLabel
         : latestToday
           ? rowSetupLabel(latestToday)
-          : (recentSummary?.label ?? exercise.setupLabel);
+          : (liveStation?.setupLabel ?? recentSummary?.label ?? exercise.setupLabel);
     const forLabel = partnerSetups.find((item) => item.key === setupKey(exercise.exerciseName, setupLabel)) ?? null;
     const todayForLabel = todayLifts.find((lift) => rowSetupLabel(lift) === setupLabel) ?? null;
     const loadBasis: LoadBasis =
       choice?.loadBasis ??
       (todayForLabel
         ? rowLoadBasis(todayForLabel)
-        : (forLabel?.basis ??
+        : (liveStation?.loadBasis ??
+          forLabel?.basis ??
           defaultLoadBasis({
             slug: plateEntry?.slug ?? exercise.exerciseSlug,
             name: exercise.exerciseName,
             modality: plateEntry?.modality ?? '',
           })));
     const unit = resolveStationUnit(
-      todayForLabel?.loadUnit ?? forLabel?.unit ?? null,
+      todayForLabel?.loadUnit ?? liveStation?.loadUnit ?? forLabel?.unit ?? null,
       partner.unit,
     );
     const eachSide = resolveEachSide(
-      choice?.eachSide ?? todayForLabel?.eachSide ?? forLabel?.eachSide ?? null,
+      choice?.eachSide ?? todayForLabel?.eachSide ?? liveStation?.eachSide ?? forLabel?.eachSide ?? null,
       plateEntry,
     );
     return { setupLabel, loadBasis, unit, eachSide, lift: todayForLabel };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partnerAttached, partnerSetupChoice, partnerLiftsToday, partnerSetups, partner.unit, activeLocalIdForPartner, plateEntry]);
+  }, [partnerAttached, partnerSetupChoice, partnerLiftsToday, partnerSetups, partner.unit, activeLocalIdForPartner, plateEntry, partner.session?.liveDraft]);
 
   // Q47b: the partner's own live draft snapshot for this station (her
   // own sets and rating, before she taps Finish).
@@ -1170,12 +1178,17 @@ export function Floor() {
   ];
   const partnerSetCount = partnerLoggedSets.length + partnerPendingSets.length;
   // Shared stations only: the switch, her due set and her writes exist
-  // only where her session holds this station's lift - on her plan (Q15,
-  // from the moment she starts) or, on an older session with no plan, as a
-  // logged lift.
+  // only where her session holds this station's lift - on her live draft
+  // (Q47b, republished on every change: the truth about her stations, so
+  // a missing plan never reads not today - owner, 2026-12-28), on her
+  // plan (Q15, from the moment she starts) or, with no plan at all, as a
+  // logged lift (an older session).
   const partnerHasStation = (name: string) =>
+    (partner.session?.liveDraft?.stations ?? []).some(
+      (st) => st.exerciseName.trim().toLowerCase() === name,
+    ) ||
     (partner.plan ?? []).some((s) => s.exerciseName.trim().toLowerCase() === name) ||
-    (partner.plan === null && partnerLiftsToday.length > 0);
+    ((partner.plan ?? []).length === 0 && partnerLiftsToday.length > 0);
   const sharedStation = attached && partnerHasStation(movementName);
 
   // THE PARTNER'S SETS IN MY OWN SESSION, LIVE (owner, 2026-12-26): his

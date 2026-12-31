@@ -1527,7 +1527,8 @@ describe('Floor - train together (Q17): shared by plan', () => {
     useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
     useDeloadStore.setState({ active: false });
     useProgramOverrideStore.setState({ overrides: {} });
-    useRestStore.setState({ endsAt: null });
+    // (a) logs on her side, which starts her rest: clear it for the next test.
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
     sessionSaveQueue.reset();
     vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
     vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
@@ -1576,5 +1577,60 @@ describe('Floor - train together (Q17): shared by plan', () => {
     seedDraft([makeExercise()], PARTNER_SESSION);
     const { container } = renderFloor(makeQueryClient('lb'));
     await waitSwitch(container);
+  });
+
+  // Owner, 2026-12-28: the published plan is one fire-and-forget write;
+  // the live draft (republished on every change) is the truth about her
+  // stations. A missing or empty plan never reads not today.
+  it('(d) her plan null and her live draft carrying the lift: shared, and her side reads the live draft station\'s facts ahead of her history', async () => {
+    const logSpy = vi.spyOn(WorkoutService, 'logSetForPartner').mockResolvedValue(
+      ok({ loggedExerciseId: 'le-tina-new', queued: false }),
+    );
+    const running: SessionWithDetails = { ...makePartnerSession(0), exercises: [] };
+    running.liveDraft = {
+      stations: [
+        {
+          exerciseName: ' Lat Pulldown ',
+          setupLabel: null,
+          loadBasis: 'per-side',
+          loadUnit: 'lb',
+          eachSide: false,
+          rating: null,
+          sets: [],
+        },
+      ],
+    };
+    spyOnPartner({ running });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    fireEvent.click(container.querySelector('[testid="logger-who-partner"]')!);
+    // Her live draft says lb per hand, ahead of her kg-total history and
+    // her kg profile.
+    expect(container.querySelector('[testid="armed-set-step-hint"]')?.textContent).toBe('Step 5 lb per hand');
+    fireEvent.click(container.querySelector('[testid="armed-set-log"]')!);
+    await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+    expect(logSpy.mock.calls[0][2]).toEqual({ setupLabel: null, loadBasis: 'per-side', loadUnit: 'lb', eachSide: false });
+  });
+
+  it('(e) her plan an empty array and a lift logged today: shared (an empty plan no longer means nothing is shared)', async () => {
+    spyOnPartner({ running: { ...makePartnerSession(1), plan: [] } });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+  });
+
+  it('(f) her plan an empty array, no lift logged today and no live draft station: not shared, not today', async () => {
+    spyOnPartner({ running: { ...makePartnerSession(0), plan: [], exercises: [] }, history: [] });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(
+      () =>
+        expect(container.querySelector('[testid="stage-station-lines-last-partner"]')?.textContent).toBe(
+          'Tina not today',
+        ),
+      { timeout: 3000 },
+    );
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
   });
 });
