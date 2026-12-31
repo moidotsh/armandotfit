@@ -1311,10 +1311,28 @@ export function Floor() {
   // that died (offline, refused, a swap while the socket was down)
   // heals without a tap, so the partner's same-day check never reads a
   // stale plan. Fire and forget, as the publish is.
+  // Owner, 2026-12-28: the live draft rides along, and once on mount -
+  // a publish that died (a reload, a refused write) heals with no draft
+  // change, so her stations never sit stale until the next set. Reads
+  // the store fresh, as the plan republish does; the partner link it
+  // guards on too, from this ref (the listener registers once).
+  const partnerIdRef = useRef(partner.partnerId);
+  partnerIdRef.current = partner.partnerId;
   useEffect(() => {
+    const republishLiveDraft = () => {
+      const draft = useWorkoutStore.getState().draft;
+      if (!partnerIdRef.current || !draft?.serverSessionId) return;
+      void WorkoutService.publishLiveDraft(draft.serverSessionId, {
+        ...buildLiveDraftSnapshot(draft.exercises),
+        build: appBuildId(),
+      });
+    };
+    republishLiveDraft();
     // r4-exempt: the subscription is removed in the cleanup right below (the paired remove, by the subscription's own handle).
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') useWorkoutStore.getState().republishSessionPlan();
+      if (state !== 'active') return;
+      useWorkoutStore.getState().republishSessionPlan();
+      republishLiveDraft();
     });
     return () => subscription.remove();
   }, []);

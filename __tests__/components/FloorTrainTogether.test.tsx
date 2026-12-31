@@ -30,6 +30,7 @@ import { loggerDockHeight } from '../../components/composed/TheLogger';
 import { WorkoutService, sessionSaveQueue, COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
 
 import { ok, err, RepositoryErrorCode } from '../../utils/supabase/repositories';
+import { supabase } from '../../utils/supabase/client';
 import * as utils from '../../utils';
 import { FACT_JOIN } from '../../utils';
 import { queryKeys } from '../../lib/react-query';
@@ -648,6 +649,64 @@ describe('Floor - train together (P2): the switch', () => {
     } finally {
       unmount();
       script.remove();
+    }
+  });
+
+  it('4e3. the live draft republishes on mount and on every return to the front with no draft change, so her stations never sit stale (owner, 2026-12-28)', async () => {
+    const pub = vi.spyOn(WorkoutService, 'publishLiveDraft').mockResolvedValue(ok(undefined));
+    vi.spyOn(WorkoutService, 'publishSessionPlan').mockResolvedValue(ok(undefined));
+    spyOnPartner({});
+    seedDraft(
+      [
+        makeExercise({
+          sets: [{ localId: 's1', position: 1, reps: 10, weight: 40, note: null }],
+        }),
+      ],
+      PARTNER_SESSION,
+    );
+    useWorkoutStore.setState({
+      draft: { ...useWorkoutStore.getState().draft!, serverSessionId: 'my-session' },
+    });
+    // Every front-return listener (the app's realtime rebuild, the
+    // hook's and the Floor's), as the app fires them. The mocked client
+    // has no realtime piece: with no channel open there is nothing to
+    // rebuild.
+    (supabase as unknown as Record<string, unknown>).realtime = {
+      channels: [],
+      disconnect: vi.fn(),
+      connect: vi.fn(),
+    };
+    const onFront: Array<(state: string) => void> = [];
+    vi.spyOn(RN.AppState, 'addEventListener').mockImplementation((_type, handler) => {
+      onFront.push(handler as (state: string) => void);
+      return { remove: () => {} };
+    });
+    const { unmount } = renderFloor(makeQueryClient('lb'));
+    try {
+      await waitFor(() => expect(pub).toHaveBeenCalled(), { timeout: 3000 });
+      // The debounced mount publish lands too, then the count stands.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
+      const afterMount = pub.mock.calls.length;
+      expect(afterMount).toBeGreaterThan(0);
+      const draftBefore = JSON.stringify(useWorkoutStore.getState().draft);
+
+      await act(async () => {
+        for (const listener of onFront) listener('active');
+        await Promise.resolve();
+      });
+
+      // Nothing in the draft moved: the return to the front alone republished.
+      expect(JSON.stringify(useWorkoutStore.getState().draft)).toBe(draftBefore);
+      expect(pub.mock.calls.length).toBe(afterMount + 1);
+      expect(pub.mock.calls[afterMount][0]).toBe('my-session');
+      expect(pub.mock.calls[afterMount][1]?.stations[0]).toMatchObject({
+        exerciseName: 'Lat Pulldown',
+        sets: [{ reps: 10, weight: 40, note: null }],
+      });
+    } finally {
+      unmount();
     }
   });
 

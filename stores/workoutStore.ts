@@ -1575,7 +1575,6 @@ export const useWorkoutStore = create<WorkoutState>()(
       closeServerSession: async (draft, opts) => {
         const sessionId = draft.serverSessionId;
         if (!sessionId) return;
-        const online = useNetworkStore.getState().isOnline;
         if (opts?.discard) {
           if (sessionSaveQueue.hasSessionStart(sessionId)) {
             // Discarded before the start reached the server: nothing
@@ -1592,8 +1591,10 @@ export const useWorkoutStore = create<WorkoutState>()(
         }
         const res = await WorkoutService.closeSession(sessionId, { discarded: false });
         if (res.success) return;
-        if (online && res.error.code !== RepositoryErrorCode.NETWORK_ERROR) return;
-        // Offline: the end waits behind the queued save, in order.
+        // Offline, or online and refused for another reason (owner,
+        // 2026-12-28: the row never stays running on the partner's
+        // phone until tomorrow): the end waits behind the queued save,
+        // in order, and the flush retries it.
         sessionSaveQueue.enqueueSessionEnd(sessionId);
       },
 

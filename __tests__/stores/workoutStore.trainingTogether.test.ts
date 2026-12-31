@@ -18,6 +18,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useNetworkStore } from '../../stores/networkStore';
 import { WorkoutService } from '../../services/workoutService';
 import { sessionSaveQueue } from '../../services/sessionSaveQueue';
+import { RepositoryErrorCode } from '../../utils/supabase/repositories';
 import {
   db_,
   failNextWrite,
@@ -442,6 +443,58 @@ describe('workoutStore - train together (P1)', () => {
     useWorkoutStore.getState().resetSession();
     await flushMicrotasks();
     expect(db_().writes).toEqual(['sessions.upsert']);
+  });
+
+  // Owner, 2026-12-28: Finish saved, but the end of the row was refused
+  // online (a policy, not the network). The end is queued as an offline
+  // one is - the next flush retries it - and the reset stands.
+  it('an end the server refuses while online (not the network) is queued for the retry with its session id, and the reset stands', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    start();
+    await flushMicrotasks();
+    const sessionId = useWorkoutStore.getState().draft?.serverSessionId;
+    expect(sessionId).toBeTruthy();
+    expect(db_().sessions).toHaveLength(1);
+    const enqueueEnd = vi.spyOn(sessionSaveQueue, 'enqueueSessionEnd');
+    const refused = {
+      success: false,
+      error: { code: RepositoryErrorCode.UNAUTHORIZED, message: 'refused by policy' },
+    } as never;
+    vi.spyOn(WorkoutService, 'closeSession').mockResolvedValue(refused);
+
+    useWorkoutStore.getState().resetSession();
+    await flushMicrotasks();
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    expect(enqueueEnd).toHaveBeenCalledTimes(1);
+    expect(enqueueEnd).toHaveBeenCalledWith(sessionId);
+    expect(sessionSaveQueue.getAll()).toEqual([
+      { kind: 'end', id: `end:${sessionId}`, sessionId, queuedAt: expect.any(String) },
+    ]);
+    expect(db_().sessions[0].ended_at).toBeFalsy();
+
+    // The next flush lands it: the row is closed on the partner's phone.
+    const result = await sessionSaveQueue.flush();
+    expect(result.stoppedOnError).toBe(false);
+    expect(sessionSaveQueue.getAll()).toEqual([]);
+    expect(typeof db_().sessions[0].ended_at).toBe('string');
+  });
+
+  it('an offline end is queued exactly once, as before', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    start();
+    await flushMicrotasks();
+    const sessionId = useWorkoutStore.getState().draft?.serverSessionId;
+    expect(sessionId).toBeTruthy();
+    const enqueueEnd = vi.spyOn(sessionSaveQueue, 'enqueueSessionEnd');
+
+    useNetworkStore.getState().setOffline();
+    useWorkoutStore.getState().resetSession();
+    await flushMicrotasks();
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    expect(enqueueEnd).toHaveBeenCalledTimes(1);
+    expect(sessionSaveQueue.getAll()).toEqual([
+      { kind: 'end', id: `end:${sessionId}`, sessionId, queuedAt: expect.any(String) },
+    ]);
   });
 
   it('Q15: a swap republishes the plan on the open server session - the new lift at its position, setup included; nothing is written without a server session', async () => {
