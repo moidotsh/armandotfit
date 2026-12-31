@@ -3,8 +3,8 @@
 // the open draft, else pending until the next startSession /
 // continueSession takes it. adoptPartnerDay replaces the unlogged
 // stations with her plan in order (her setup label, else the lift's
-// default; my basis default) and keeps a station I logged a set on; the
-// intent clears once applied.
+// default; my basis default) and clears the intent once applied; a
+// draft with a logged set is never rebuilt (workoutStore.trainingTogether).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkoutStore, type DraftExercise } from '../../stores/workoutStore';
@@ -94,36 +94,6 @@ describe('workoutStore - do my partner\'s day (Q16)', () => {
     expect(next.adoptPartnerDayWanted).toBe(false);
     expect(next.adoptedPartnerDay).toBe(true);
     expect(useWorkoutStore.getState().pendingAdoptPartnerDay).toBe(false);
-  });
-
-  it('Q16-3. a station I already logged a set on stays, at her position; one of mine she lacks goes last', () => {
-    useWorkoutStore.getState().startSession({ program: PROGRAM, day: 1 });
-    const draft = useWorkoutStore.getState().draft!;
-    const logged = station({
-      localId: 'logged',
-      exerciseName: 'Bench Press',
-      setupLabel: 'close grip',
-      sets: [{ localId: 's1', position: 1, weight: 60, reps: 8, note: null }],
-    });
-    const mine = station({
-      localId: 'mine',
-      exerciseName: 'Squat',
-      sets: [{ localId: 's2', position: 1, weight: 100, reps: 5, note: null }],
-    });
-    useWorkoutStore.setState({
-      draft: { ...draft, exercises: [mine, logged, station({ localId: 'c' })], adoptPartnerDayWanted: true },
-    });
-    useWorkoutStore.getState().adoptPartnerDay(PLAN);
-    const next = useWorkoutStore.getState().draft!;
-    expect(next.exercises.map((e) => [e.localId, e.exerciseName, e.position])).toEqual([
-      ['logged', 'Bench Press', 1],
-      [expect.any(String), 'Romanian Deadlift', 2],
-      ['mine', 'Squat', 3],
-    ]);
-    // Kept, not rebuilt: my label and my sets are intact.
-    expect(next.exercises[0].setupLabel).toBe('close grip');
-    expect(next.exercises[0].sets).toHaveLength(1);
-    expect(next.exercises[2].sets).toHaveLength(1);
   });
 
   it('Q16-4. detach clears the pending intent', () => {

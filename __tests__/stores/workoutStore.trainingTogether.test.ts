@@ -136,12 +136,12 @@ describe('workoutStore - train together (P1)', () => {
 
   it('a draft that lost its server id rejoins MY running row instead of opening a second one: the plan and the live draft are republished on it, nothing is inserted, the save goes into it', async () => {
     useAuthStore.setState({ userId: 'user-1' });
-    // The row the phone wrote earlier today; the sets the partner typed
-    // into it sit there. The draft below has no server id.
+    // The row the phone wrote earlier on the draft's day; the sets the
+    // partner typed into it sit there. The draft below has no server id.
     db_().sessions.push({
       id: 's-run',
       user_id: 'user-1',
-      started_at: new Date().toISOString(),
+      started_at: '2027-05-03T10:00:00.000Z',
       note: null,
       split_day: 2,
       ended_at: null,
@@ -174,6 +174,38 @@ describe('workoutStore - train together (P1)', () => {
     });
     // The save upserts into THAT row - the partner's sets stay with it.
     expect(useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' })?.id).toBe('s-run');
+  });
+
+  it('a running row from an earlier day is never taken over: it is ended (best effort), then the start inserts a new row with the plan and the live draft', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    // Yesterday's session: its save landed, its end did not.
+    db_().sessions.push({
+      id: 's-stale',
+      user_id: 'user-1',
+      started_at: '2027-05-02T10:00:00.000Z',
+      note: null,
+      split_day: 1,
+      ended_at: null,
+      plan: [{ position: 1, exerciseName: 'Old Lift', setupLabel: null }],
+    });
+    const endSpy = vi.spyOn(WorkoutService, 'endSession');
+    start();
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    await flushMicrotasks();
+
+    // Ended first, then the insert: today's session never saves into
+    // yesterday's row.
+    expect(endSpy).toHaveBeenCalledTimes(1);
+    expect(endSpy).toHaveBeenCalledWith('s-stale');
+    expect(db_().writes.indexOf('sessions.update')).toBeLessThan(db_().writes.indexOf('sessions.upsert'));
+    expect(typeof db_().sessions.find((s) => s.id === 's-stale')!.ended_at).toBe('string');
+    const draft = useWorkoutStore.getState().draft!;
+    expect(draft.serverSessionId).not.toBe('s-stale');
+    const row = db_().sessions.find((s) => s.id === draft.serverSessionId)!;
+    expect(row).toMatchObject({ started_at: '2027-05-03T10:00:00.000Z', split_day: 2 });
+    expect(row.plan).toEqual(draftPlan(draft));
+    expect(row.live_draft).toEqual(buildLiveDraftSnapshot(draft.exercises));
+    expect(useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' })?.id).toBe(draft.serverSessionId);
   });
 
   it('a running row that is not mine is never rejoined: the start inserts its own row', async () => {
@@ -508,5 +540,44 @@ describe('workoutStore - train together (P1)', () => {
     useWorkoutStore.getState().resetSession();
     useWorkoutStore.getState().forceShareStation('Row');
     expect(useWorkoutStore.getState().draft).toBeNull();
+  });
+
+  // Owner, 2026-12-28: the adopt-your-day step (Q16) never fires
+  // mid-session. The first logged set spends the intent; a plan that
+  // lands after it finds a draft that is not rebuilt.
+  it('a logged set clears adoptPartnerDayWanted; the step on a draft with a set leaves it untouched and clears the intent', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    useWorkoutStore.getState().requestAdoptPartnerDay();
+    start();
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    const exId = useWorkoutStore.getState().addExerciseToDraft({ exerciseName: 'Lat Pulldown' });
+    expect(useWorkoutStore.getState().draft?.adoptPartnerDayWanted).toBe(true);
+    useWorkoutStore.getState().addSetToDraft(exId, { reps: 10, weight: 50 });
+    expect(useWorkoutStore.getState().draft?.adoptPartnerDayWanted).toBe(false);
+
+    // The step still arrives late: nothing is rebuilt, and it never
+    // tries again this session.
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, adoptPartnerDayWanted: true } }));
+    const before = useWorkoutStore.getState().draft!;
+    useWorkoutStore.getState().adoptPartnerDay([{ position: 1, exerciseName: 'Bench Press', setupLabel: null }]);
+    const after = useWorkoutStore.getState().draft!;
+    expect(after.exercises).toBe(before.exercises);
+    expect(after.adoptPartnerDayWanted).toBe(false);
+    expect(after.adoptedPartnerDay).toBeUndefined();
+    await flushMicrotasks();
+  });
+
+  it('adoptPartnerDay with a plan of no stations does nothing and clears the intent', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    useWorkoutStore.getState().requestAdoptPartnerDay();
+    start();
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    const before = useWorkoutStore.getState().draft!;
+    useWorkoutStore.getState().adoptPartnerDay([]);
+    const after = useWorkoutStore.getState().draft!;
+    expect(after.exercises).toBe(before.exercises);
+    expect(after.adoptPartnerDayWanted).toBe(false);
+    expect(after.adoptedPartnerDay).toBeUndefined();
+    await flushMicrotasks();
   });
 });

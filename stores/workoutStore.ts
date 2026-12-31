@@ -36,7 +36,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandStorage } from '../utils/storage';
-import { fromDisplayWeight, weightStep } from '../utils';
+import { fromDisplayWeight, getDaysBetween, weightStep } from '../utils';
 import type { SessionMode } from '../constants';
 import type {
   EffortRating,
@@ -981,6 +981,9 @@ export const useWorkoutStore = create<WorkoutState>()(
             exercises: draft.exercises.map((e) =>
               e.localId === exerciseLocalId ? { ...e, sets: [...e.sets, nextSet] } : e
             ),
+            // The first logged set ends the wait for her day (Q16): the
+            // step never rebuilds a draft someone is training on.
+            ...(draft.adoptPartnerDayWanted ? { adoptPartnerDayWanted: false } : {}),
           },
         });
         return localId;
@@ -1522,12 +1525,17 @@ export const useWorkoutStore = create<WorkoutState>()(
         live = get().draft;
         if (!live || live.date !== draft.date || live.serverSessionId) return;
         const mine = running.success && running.data?.userId === userId ? running.data : null;
-        if (mine) {
+        // Owner, 2026-12-28: only a row started on the draft's day (the
+        // lifter's calendar) is this session. An open row from an earlier
+        // day (a save that landed, an end that did not; an abandoned
+        // session) is ended - best effort - and never taken over.
+        if (mine && getDaysBetween(mine.startedAt, live.date) === 0) {
           set({ draft: { ...live, serverSessionId: mine.id } });
           publishPlan(get().draft);
           void WorkoutService.publishLiveDraft(mine.id, buildLiveDraftSnapshot(live.exercises));
           return;
         }
+        if (mine) void WorkoutService.endSession(mine.id);
         // The plan rides IN the row (one write - never a second one
         // that may die on the wire); the service puts the live draft on
         // the new row in the same start.
@@ -1651,6 +1659,14 @@ export const useWorkoutStore = create<WorkoutState>()(
       adoptPartnerDay: (plan) => {
         const draft = get().draft;
         if (!draft) return;
+        // Owner, 2026-12-28: the step waits for her plan, which can land
+        // after a set was logged. A draft someone is training on is never
+        // rebuilt, and a plan with no stations is no day to adopt: either
+        // way the intent is spent - it never tries again this session.
+        if (plan.length === 0 || draft.exercises.some((ex) => ex.sets.length > 0)) {
+          set({ draft: { ...draft, adoptPartnerDayWanted: false } });
+          return;
+        }
         const name = (n: string) => n.trim().toLowerCase();
         // A station I already logged a set on stays, at its plan position.
         const mine = draft.exercises.filter((ex) => ex.sets.length > 0);
