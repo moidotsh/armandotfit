@@ -148,6 +148,7 @@ import {
   type CardioStationKey,
 } from '../../shared/exercises/cardio';
 import { RegisterLine } from './RegisterLine';
+import { appBuildId } from './UpdateBanner';
 import { StationLines, formatPartnerName } from './StationLines';
 import { StationSets } from './StationSets';
 import {
@@ -1247,9 +1248,10 @@ export function Floor() {
   // session read (one small write per draft change, debounced). Only
   // with a linked partner and a server session; the finish path is
   // untouched and endSession clears it. The snapshot is the store's
-  // builder - the same shape the server open puts on the new row.
+  // builder - the same shape the server open puts on the new row - plus
+  // the build that publishes it, so her phone can compare builds.
   const liveDraftSnapshot = useMemo(
-    () => buildLiveDraftSnapshot(draftSession?.exercises),
+    () => ({ ...buildLiveDraftSnapshot(draftSession?.exercises), build: appBuildId() }),
     [draftSession?.exercises],
   );
   const liveDraftKey = JSON.stringify(liveDraftSnapshot);

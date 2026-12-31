@@ -16,7 +16,9 @@
 // failed: nothing renders. One fetch per return to the front, none more
 // often than every UPDATE_CHECK_MIN_INTERVAL_MS. Native renders nothing.
 //
-// Rendered from app/index.tsx only.
+// Rendered from app/index.tsx only. `appBuildId` (the loaded build) is
+// read by the Floor's live draft snapshot, the partner context and the
+// Settings footer.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -46,6 +48,15 @@ export function loadedEntryScriptName(doc: Document): string | null {
   const script = doc.querySelector('script[src*="entry-"]');
   if (!script) return null;
   return readEntryScriptName(script.getAttribute('src') ?? '');
+}
+
+/** The build the page loaded: the hash inside `entry-<hash>.js`, or null
+ *  off the web (nothing to read). The live draft snapshot carries it, so
+ *  the partner's phone can compare builds (Settings, Training partner). */
+export function appBuildId(): string | null {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return null;
+  const name = loadedEntryScriptName(document);
+  return name ? name.replace(/^entry-|\.js$/g, '') : null;
 }
 
 /** The entry script the server serves now: `/` read past the cache. */

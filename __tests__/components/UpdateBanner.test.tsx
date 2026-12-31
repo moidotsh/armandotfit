@@ -16,6 +16,7 @@ import {
   UpdateBanner,
   readEntryScriptName,
   loadedEntryScriptName,
+  appBuildId,
   UPDATE_CHECK_MIN_INTERVAL_MS,
 } from '../../components/composed/UpdateBanner';
 
@@ -105,6 +106,22 @@ describe('UpdateBanner (Q6): an old build says so', () => {
     expect(loadedEntryScriptName(document)).toBe(LOADED);
     const bare = document.implementation.createHTMLDocument('bare');
     expect(loadedEntryScriptName(bare)).toBeNull();
+  });
+
+  it('appBuildId: the hash of the entry script the page loaded; null without one, and null off the web', () => {
+    expect(appBuildId()).toBe('abc123');
+    script.remove();
+    expect(appBuildId()).toBeNull();
+    // An entry script is loaded, but this is not the web.
+    script = loadPage(LOADED);
+    const platform = RN.Platform as { OS: string };
+    const original = platform.OS;
+    platform.OS = 'ios';
+    try {
+      expect(appBuildId()).toBeNull();
+    } finally {
+      platform.OS = original;
+    }
   });
 
   it('Q6-7a. a different entry name renders the row with Reload; the tap reloads the page', async () => {

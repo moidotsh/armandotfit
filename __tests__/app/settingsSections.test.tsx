@@ -468,6 +468,22 @@ describe('Settings home, the sections (Q7)', () => {
     expect(byId(container, 'settings-colophon')).toBeTruthy();
   });
 
+  it('Q7-3b - the version line ends with the build hash this phone loaded, when the page names one', async () => {
+    Object.assign(Constants.expoConfig!, { version: '1.0.0' });
+    const script = document.createElement('script');
+    script.src = '/_expo/static/js/web/entry-abc123.js';
+    document.head.appendChild(script);
+    try {
+      const { container } = renderHome({ partner: null, profile: SIGNED_IN_PROFILE, history: HISTORY });
+      await waitFor(() =>
+        expect(byId(container, 'settings-version-line')?.textContent).toBe('armandotfit 1.0.0 abc123'),
+      );
+      expect(container.textContent?.endsWith('armandotfit 1.0.0 abc123')).toBe(true);
+    } finally {
+      script.remove();
+    }
+  });
+
   it('Q7-4 - a loading value prints nothing, never a placeholder', () => {
     const { container } = renderHome();
     for (const id of [

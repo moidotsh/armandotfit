@@ -55,6 +55,11 @@ export interface LiveDraftStation {
 /** Q47b: the running draft on the session row. */
 export interface LiveDraftSnapshot {
   stations: LiveDraftStation[];
+  /** The build that published it (`appBuildId`: the hash of the entry
+   *  script the phone loaded), so the partner's phone can compare
+   *  builds. Optional: the store's builder publishes without it and
+   *  rows written before it carry none - null when unknown. */
+  build?: string | null;
 }
 
 /** One planned station of a running session (Q15, sessions.plan). */

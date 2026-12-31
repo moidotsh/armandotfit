@@ -574,7 +574,30 @@ describe('Floor - train together (P2): the switch', () => {
     expect(pub.mock.calls[0][1]?.stations[0].sets).toEqual([
       { reps: 10, weight: 40, note: null },
     ]);
+    // No entry script loaded here: the snapshot carries no build.
+    expect(pub.mock.calls[0][1]?.build).toBeNull();
     unmount();
+  });
+
+  it('4e2. the live snapshot carries the build that publishes it: the loaded entry hash on web', async () => {
+    const script = document.createElement('script');
+    script.src = '/_expo/static/js/web/entry-abc123.js';
+    document.head.appendChild(script);
+    const pub = vi.spyOn(WorkoutService, 'publishLiveDraft').mockResolvedValue(ok(undefined));
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState({
+      draft: { ...useWorkoutStore.getState().draft!, serverSessionId: 'my-session' },
+    });
+    const { unmount } = renderFloor(makeQueryClient('lb'));
+    try {
+      await waitFor(() => expect(pub).toHaveBeenCalled(), { timeout: 3000 });
+      expect(pub.mock.calls[0][0]).toBe('my-session');
+      expect(pub.mock.calls[0][1]?.build).toBe('abc123');
+    } finally {
+      unmount();
+      script.remove();
+    }
   });
 
   it('4f. Q47b: the partner\'s live draft shows her own sets and rating on her side of my station before she finishes', async () => {

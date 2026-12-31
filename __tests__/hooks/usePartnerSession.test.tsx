@@ -22,6 +22,7 @@ import {
   usePartnerSession,
   EMPTY_PARTNER_SESSION,
   PARTNER_RUNNING_POLL_MS,
+  READS_LOG_SIZE,
   sameStationsAs,
 } from '../../hooks/usePartnerSession';
 import { WorkoutService } from '../../services/workoutService';
@@ -535,5 +536,104 @@ describe('usePartnerSession (Q5, the live row: the running-session tick)', () =>
     expect(running).not.toHaveBeenCalled();
     expect(result.current.running).toBe(false);
     expect(result.current.known).toBe(false);
+  });
+});
+
+describe('usePartnerSession (THE READS LOG: what the phone read)', () => {
+  beforeEach(() => {
+    useNetworkStore.getState().setOnline();
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    vi.spyOn(WorkoutService, 'resolveTrainingPartner').mockResolvedValue('user-2');
+    vi.spyOn(WorkoutService, 'getUserFacts').mockResolvedValue(
+      ok({ displayName: 'Tina', weightUnit: 'kg' }),
+    );
+    vi.spyOn(WorkoutService, 'getRecentWithDetails').mockResolvedValue(ok([]));
+    vi.spyOn(RN.AppState, 'addEventListener').mockReturnValue({ remove: () => {} } as never);
+  });
+  afterEach(() => {
+    useAuthStore.getState().setSession(null);
+    vi.restoreAllMocks();
+  });
+
+  it('every read leaves an entry - a success with her session, plan and lifts, a failure with its error - and the log keeps twenty', async () => {
+    const withDraft: SessionWithDetails = {
+      ...session('sess-abcdef1234', false, [
+        { position: 1, exerciseName: 'Lat Pulldown', setupLabel: null },
+        { position: 2, exerciseName: 'Pull-up', setupLabel: null },
+      ]),
+      liveDraft: {
+        build: 'abc123',
+        stations: [
+          {
+            exerciseName: 'Lat Pulldown',
+            setupLabel: null,
+            loadBasis: 'total',
+            loadUnit: 'kg',
+            eachSide: null,
+            rating: 'right',
+            sets: [{ reps: 10, weight: 40 }],
+          },
+          {
+            exerciseName: 'Pull-up',
+            setupLabel: null,
+            loadBasis: 'total',
+            loadUnit: 'kg',
+            eachSide: null,
+            rating: null,
+            sets: [],
+          },
+        ],
+      },
+    };
+    let current: SessionWithDetails | null = withDraft;
+    let fail = false;
+    vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () =>
+      fail
+        ? { success: false, error: { code: 'NETWORK_ERROR', message: 'offline' } } as never
+        : ok(current),
+    );
+    const { result } = renderPartner();
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(result.current.readsLog).toHaveLength(1);
+    expect(result.current.readsLog[0]).toMatchObject({
+      ok: true,
+      sessionId: 'sess-abcdef1234',
+      planStations: 2,
+      lifts: 1,
+      error: null,
+    });
+    expect(result.current.readsLog[0].at).toMatch(/^\d{4}-\d{2}-\d{2}T\d\d:\d\d:\d\d/);
+    // Both builds: hers is the one her live draft carries; this phone
+    // loaded no entry script here.
+    expect(result.current.partnerBuild).toBe('abc123');
+    expect(result.current.myBuild).toBeNull();
+
+    fail = true;
+    await act(async () => { await result.current.refresh(); });
+    expect(result.current.readsLog).toHaveLength(2);
+    expect(result.current.readsLog[1]).toMatchObject({
+      ok: false,
+      sessionId: null,
+      planStations: null,
+      lifts: null,
+      error: 'offline',
+    });
+
+    // Reads that land no session say so; the log keeps its twenty, the
+    // newest last, and the early entries are gone.
+    fail = false;
+    current = null;
+    for (let i = 0; i < 25; i++) {
+      await act(async () => { await result.current.refresh(); });
+    }
+    expect(READS_LOG_SIZE).toBe(20);
+    expect(result.current.readsLog).toHaveLength(READS_LOG_SIZE);
+    expect(result.current.readsLog.at(-1)).toMatchObject({
+      ok: true,
+      sessionId: null,
+      planStations: null,
+      lifts: null,
+    });
+    expect(result.current.readsLog.some((entry) => !entry.ok)).toBe(false);
   });
 });

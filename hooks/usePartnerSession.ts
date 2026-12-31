@@ -19,17 +19,30 @@
 // stops on unmount and while the app is in the background, and restarts
 // with the front rule on return.
 //
+// THE READS LOG (owner, 2026-12-28): every read of her session leaves
+// one entry - when, and what it returned (her session id, her plan's
+// size, her logged lifts) or its error - and the last twenty stay on
+// the context (`readsLog`), beside both builds (`myBuild`, the entry
+// script this phone loaded; `partnerBuild`, the one that published her
+// live draft), so Settings says what the phone reads.
+//
 // The partner's facts are READ here, never copied (D2): nothing in this
 // hook writes, and nothing of the partner's reaches the signed-in
 // lifter's draft or history but the swaps she made on shared stations
 // (Q14, the Floor applies them) - the Floor resolves the partner's side
 // from these reads alone.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { WorkoutService } from '../services';
-import { ensureRealtimeAfterForeground, subscribeSessionLive, subscribeUserLive } from '../utils/supabase';
+import {
+  ensureRealtimeAfterForeground,
+  subscribeSessionLive,
+  subscribeUserLive,
+  type RepositoryResult,
+} from '../utils/supabase';
+import { appBuildId } from '../components/composed/UpdateBanner';
 import { HISTORY_LIMIT } from './queries';
 import { useAuthStore, useIsOnline, useWorkoutStore } from '../stores';
 import { queryKeys } from '../lib/react-query';
@@ -50,6 +63,32 @@ export function sameStationsAs(
   const b = names(theirs ?? []);
   if (a.size === 0 || b.size === 0) return false;
   return a.size === b.size && [...a].every((n) => b.has(n));
+}
+
+/** How many reads the Reads list keeps (the last twenty). */
+export const READS_LOG_SIZE = 20;
+
+/** One read of her session, as the Reads list prints it. */
+export interface PartnerReadEntry {
+  /** When the read was made (ISO). */
+  at: string;
+  ok: boolean;
+  sessionId: string | null;
+  /** The stations her published plan names; null when no plan is there. */
+  planStations: number | null;
+  /** The stations of her live draft that carry a logged set; null when
+   *  no draft was read. */
+  lifts: number | null;
+  error: string | null;
+}
+
+/** What a read of her session says: its id, its plan's size, her logged lifts. */
+export function readFacts(session: SessionWithDetails | null) {
+  return {
+    sessionId: session?.id ?? null,
+    planStations: session?.plan?.length ?? null,
+    lifts: session?.liveDraft?.stations.filter((s) => s.sets.length > 0).length ?? null,
+  };
 }
 
 /** The partner's side of the station as the switch hands it over. */
@@ -89,6 +128,13 @@ export interface PartnerSessionContext {
   lastError: string | null;
   /** Q26: when the last running-session read answered (ISO), or null. */
   lastReadAt: string | null;
+  /** The last READS_LOG_SIZE reads of her session, newest last - what
+   *  the phone read and what it returned (Settings, the Reads list). */
+  readsLog: PartnerReadEntry[];
+  /** My build (`appBuildId`: the loaded entry script's hash), null off the web. */
+  myBuild: string | null;
+  /** The build that published her live draft; null until one carries it. */
+  partnerBuild: string | null;
   /** Re-read everything: after a partner write, or by hand. */
   refresh: () => Promise<void>;
 }
@@ -107,6 +153,9 @@ export const EMPTY_PARTNER_SESSION: PartnerSessionContext = {
   known: false,
   lastError: null,
   lastReadAt: null,
+  readsLog: [],
+  myBuild: null,
+  partnerBuild: null,
   refresh: async () => {},
 };
 
@@ -116,7 +165,10 @@ export const EMPTY_PARTNER_SESSION: PartnerSessionContext = {
  *  lifters stand at the bench. */
 export const PARTNER_RUNNING_POLL_MS = 20_000;
 
-type Reads = Omit<PartnerSessionContext, 'partnerId' | 'refresh' | 'plan' | 'sameDay'>;
+type Reads = Omit<
+  PartnerSessionContext,
+  'partnerId' | 'refresh' | 'plan' | 'sameDay' | 'readsLog' | 'myBuild' | 'partnerBuild'
+>;
 
 const IDLE_READS: Reads = {
   name: null,
@@ -140,7 +192,21 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
   const queryClient = useQueryClient();
   const [partnerId, setPartnerId] = useState<ID | null>(null);
   const [reads, setReads] = useState<Reads>(IDLE_READS);
+  const [readsLog, setReadsLog] = useState<PartnerReadEntry[]>([]);
   const [active, setActive] = useState(() => AppState.currentState === 'active');
+  const myBuild = useMemo(() => appBuildId(), []);
+
+  // THE READS LOG - every read of her session leaves one entry, success
+  // or failure, with what it returned; the newest READS_LOG_SIZE stay.
+  const logRead = useCallback((running: RepositoryResult<SessionWithDetails | null>) => {
+    const entry: PartnerReadEntry = {
+      at: new Date().toISOString(),
+      ok: running.success,
+      ...readFacts(running.success ? running.data : null),
+      error: running.success ? null : (running.error?.message ?? 'Read failed'),
+    };
+    setReadsLog((prev) => [...prev.slice(1 - READS_LOG_SIZE), entry]);
+  }, []);
 
   // THE LINK - the signed-in lifter's partner, fresh online and kept per
   // lifter for an offline moment (P1's resolveTrainingPartner). Without
@@ -172,6 +238,7 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
       WorkoutService.getUserFacts(partnerId),
       WorkoutService.getRecentWithDetails(partnerId, HISTORY_LIMIT),
     ]);
+    logRead(running);
     const session = running.success ? running.data : null;
     const history = recent.success
       ? recent.data.filter((s) => s.id !== session?.id)
@@ -189,7 +256,7 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
       lastError: running.success ? null : (running.error?.message ?? 'Read failed'),
       lastReadAt: running.success ? new Date().toISOString() : prev.lastReadAt,
     }));
-  }, [partnerId]);
+  }, [partnerId, logRead]);
 
   useEffect(() => {
     if (!partnerId) return;
@@ -235,6 +302,7 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
   const pollRunning = useCallback(async () => {
     if (!partnerId) return;
     const running = await WorkoutService.getRunningSession(partnerId);
+    logRead(running);
     if (!running.success) {
       setReads((prev) => ({ ...prev, lastError: running.error?.message ?? 'Read failed' }));
       return;
@@ -248,7 +316,7 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
       lastError: null,
       lastReadAt: new Date().toISOString(),
     }));
-  }, [partnerId]);
+  }, [partnerId, logRead]);
 
   // Q47c: the partner's user channel pings when they start or end a
   // session - Home's Train together row notices at once, even before
@@ -289,8 +357,9 @@ export function usePartnerSession(todayPlan?: ReadonlyArray<{ exerciseName: stri
   const plan = reads.session?.plan ?? null;
   const myPlan = useWorkoutStore((s) => s.draft?.exercises) ?? todayPlan;
   const sameDay = sameStationsAs(myPlan, plan);
+  const partnerBuild = reads.session?.liveDraft?.build ?? null;
 
-  return { partnerId, ...reads, plan, sameDay, refresh: load };
+  return { partnerId, ...reads, plan, sameDay, readsLog, myBuild, partnerBuild, refresh: load };
 }
 
 export default usePartnerSession;

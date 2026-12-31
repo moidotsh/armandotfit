@@ -52,6 +52,7 @@ import { PRESS_DIP } from '../constants';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../lib/react-query';
 import Constants from 'expo-constants';
+import { appBuildId } from '../components/composed/UpdateBanner';
 import { getPartner, getWeightHistory } from '../utils/supabase/repositories';
 import { deriveSettingsSetupGroups } from './settings/setups';
 
@@ -150,6 +151,8 @@ export default function SettingsScreen() {
       ? `${doctorSuspects} to look at`
       : 'Clean'
     : '';
+  // The build this phone loaded (web), after the version on the last line.
+  const build = appBuildId();
 
   return (
     <SettingsBoardShell title="Settings" testID="colophon-scroll">
@@ -267,7 +270,7 @@ export default function SettingsScreen() {
         style={[settingsStyles.note, { color: colors.textMuted }]}
         testID="settings-version-line"
       >
-        {`armandotfit ${Constants.expoConfig?.version ?? ''}`}
+        {`armandotfit ${Constants.expoConfig?.version ?? ''}${build ? ` ${build}` : ''}`}
       </Text>
     </SettingsBoardShell>
   );

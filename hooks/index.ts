@@ -19,9 +19,9 @@ export { useNowTick } from './useNowTick';
 export { useFloorSession } from './useFloorSession';
 export { useRestClock } from './useRestClock';
 export { useWeightUnit } from './useWeightUnit';
-export { usePartnerSession, EMPTY_PARTNER_SESSION } from './usePartnerSession';
+export { usePartnerSession, EMPTY_PARTNER_SESSION, readFacts, READS_LOG_SIZE } from './usePartnerSession';
 export { usePartnerLoggedForMe, PARTNER_SET_POLL_MS } from './usePartnerLoggedForMe';
-export type { PartnerSessionContext } from './usePartnerSession';
+export type { PartnerSessionContext, PartnerReadEntry } from './usePartnerSession';
 export type { UsePwaPromptResult, PwaPlatform } from './usePwaPrompt';
 export { useAnimatedCounter } from './useAnimatedCounter';
 export {

@@ -12,6 +12,10 @@
 // phone already holds about both sessions - the draft's server session,
 // the auth store, the partner context - so the coordinator gets the facts
 // from the phone. Plain text, no new data paths.
+// THE READS (owner, 2026-12-28): the status block also names her session
+// (its id's last 6), her plan's size, her logged lifts and both phones'
+// builds, and under it the Reads list prints the last twenty reads of
+// her session - when, and what each returned.
 
 import React, { useMemo, useState } from 'react';
 import { Linking, Pressable, Share, Text, View } from 'react-native';
@@ -25,7 +29,7 @@ import {
 } from '../../components/composed';
 import { useAppTheme } from '../../context';
 import { PRESS_DIP, theme } from '../../constants';
-import { usePartnerSession } from '../../hooks';
+import { readFacts, usePartnerSession, type PartnerReadEntry } from '../../hooks';
 import { useAuthStore, useWorkoutStore } from '../../stores';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/react-query';
@@ -43,15 +47,24 @@ import {
   PARTNER_INVITE_SHARE_TITLE,
 } from '../../utils';
 
-/** `09:12` in the phone's local time; '' for a missing or bad date. */
-export function formatClock(iso: string | null | undefined): string {
+/** `09:12` in the phone's local time (`09:12:33` with seconds); '' for a
+ *  missing or bad date. */
+export function formatClock(iso: string | null | undefined, seconds = false): string {
   if (!iso) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return date.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(seconds ? { second: '2-digit' } : {}),
+    hourCycle: 'h23',
+  });
 }
 
-/** Q26: the four status lines, from what the phone holds. */
+/** Q26: the status lines, from what the phone holds. Her session line
+ *  names the id's last 6 characters, her plan (or its absence) and her
+ *  logged lifts; the build line compares both phones' builds - equal
+ *  match, different means one is older, absent is not read yet. */
 export function partnerStatusLines(input: {
   userId: string | null;
   draft: { serverSessionId?: string | null } | null;
@@ -62,9 +75,30 @@ export function partnerStatusLines(input: {
   startedAt: string | null;
   lastError: string | null;
   lastReadAt: string | null;
+  /** Her session as the last read left it (`readFacts`). */
+  sessionId: string | null;
+  planStations: number | null;
+  lifts: number | null;
+  /** My build, and the build that published her live draft. */
+  myBuild: string | null;
+  partnerBuild: string | null;
 }): string[] {
-  const { userId, draft, sessionStartedAt, partnerName, running, startedAt, lastError, lastReadAt } =
-    input;
+  const {
+    userId,
+    draft,
+    sessionStartedAt,
+    partnerName,
+    running,
+    startedAt,
+    lastError,
+    lastReadAt,
+    sessionId,
+    planStations,
+    lifts,
+    myBuild,
+    partnerBuild,
+  } = input;
+  const name = partnerName ?? 'Partner';
   const myClock = formatClock(sessionStartedAt);
   const mine = !draft?.serverSessionId
     ? 'not on the server'
@@ -76,13 +110,33 @@ export function partnerStatusLines(input: {
     : lastError
       ? `read failed: ${lastError}`
       : 'not started';
+  const plan = planStations === null ? 'plan missing' : `plan ${planStations} stations`;
+  const logged = lifts === null ? 'lifts not read yet' : `${lifts} lifts logged`;
+  const build =
+    partnerBuild === null
+      ? 'Build not read yet'
+      : myBuild === null
+        ? `${name}'s build ${partnerBuild}; yours not read yet`
+        : partnerBuild === myBuild
+          ? `Builds match (${myBuild})`
+          : `${name}'s build ${partnerBuild} is older or newer than yours ${myBuild}`;
   const lastRead = formatClock(lastReadAt);
   return [
     `Your session: ${mine}`,
     `Signed in: ${userId ? `yes, ${userId.slice(0, 8)}` : 'not yet'}`,
-    `${partnerName ?? 'Partner'}'s session: ${theirs}`,
+    `${name}'s session: ${theirs}`,
+    ...(sessionId ? [`${name}'s session ${sessionId.slice(-6)}: ${plan}, ${logged}`] : []),
+    build,
     `Link: ${partnerName ? 'linked' : 'not linked'} · Last read: ${lastRead || 'never'}`,
   ];
+}
+
+/** One read as the Reads list prints it: `09:12:33 ok d4e5f6 plan 4 lifts 3`,
+ *  or `09:12:33 failed offline`. */
+export function readLine(entry: PartnerReadEntry): string {
+  const clock = formatClock(entry.at, true);
+  if (!entry.ok) return `${clock} failed ${entry.error ?? 'Read failed'}`;
+  return `${clock} ok ${entry.sessionId ? entry.sessionId.slice(-6) : 'none'} plan ${entry.planStations ?? 'missing'} lifts ${entry.lifts ?? 'not read yet'}`;
 }
 
 export default function PartnerSettingsScreen() {
@@ -218,12 +272,28 @@ export default function PartnerSettingsScreen() {
             startedAt: partner.session?.startedAt ?? null,
             lastError: partner.lastError,
             lastReadAt: partner.lastReadAt,
+            ...readFacts(partner.session),
+            myBuild: partner.myBuild,
+            partnerBuild: partner.partnerBuild,
           }).map((line) => (
             <Text key={line} style={[settingsStyles.note, { color: colors.textSecondary }]}>
               {line}
             </Text>
           ))}
         </View>
+        {partner.readsLog.length > 0 ? (
+          <View testID="settings-partner-reads">
+            <Text style={[settingsStyles.subLabel, { color: colors.textMuted }]}>Reads</Text>
+            {[...partner.readsLog].reverse().map((entry, i) => (
+              <Text
+                key={`${i}:${entry.at}`}
+                style={[settingsStyles.note, { color: colors.textMuted }]}
+              >
+                {readLine(entry)}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         {inviteUrl ? (
           <View style={settingsStyles.inviteBlock} testID="settings-partner-invite">
             <Text style={[settingsStyles.subLabel, { color: colors.textMuted }]}>Your invite</Text>
