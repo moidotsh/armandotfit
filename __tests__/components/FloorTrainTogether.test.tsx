@@ -29,7 +29,7 @@ import { Floor } from '../../components/composed';
 import { loggerDockHeight } from '../../components/composed/TheLogger';
 import { WorkoutService, sessionSaveQueue, COPY_MULTIPLY, COPY_RANGE_DASH } from '../../services';
 
-import { ok } from '../../utils/supabase/repositories';
+import { ok, err, RepositoryErrorCode } from '../../utils/supabase/repositories';
 import * as utils from '../../utils';
 import { FACT_JOIN } from '../../utils';
 import { queryKeys } from '../../lib/react-query';
@@ -523,7 +523,8 @@ describe('Floor - train together (P2): the switch', () => {
     await act(async () => {
       vi.advanceTimersByTime(100);
     });
-    expect(useWorkoutStore.getState().draft).toBeNull();
+    // Finish reads her rows once more before it closes (owner, 2026-12-28).
+    await waitFor(() => expect(useWorkoutStore.getState().draft).toBeNull());
     expect(closeSpy).toHaveBeenCalledWith('my-session', { discarded: false });
   });
 
@@ -550,8 +551,57 @@ describe('Floor - train together (P2): the switch', () => {
     await act(async () => {
       vi.advanceTimersByTime(100);
     });
-    expect(useWorkoutStore.getState().draft).toBeNull();
+    await waitFor(() => expect(useWorkoutStore.getState().draft).toBeNull());
     expect(useSplitPreferenceStore.getState().sessionMode).toBe('pm');
+  });
+
+  it("4d3. Finish reads her rows once more before the save is built: a set she logged after the last poll leaves no empty lift row (owner, 2026-12-28)", async () => {
+    // The last poll of my session: nothing of his in it.
+    spyOnPartner({ mySession: null });
+    seedDraft(
+      [
+        makeExercise(),
+        makeExercise({
+          localId: 'ex-2',
+          exerciseSlug: 'flat-barbell-bench-press',
+          exerciseName: 'Flat Barbell Bench Press',
+          position: 2,
+          sets: [{ localId: 's1', position: 1, reps: 10, weight: 40, note: null }],
+        }),
+      ],
+      PARTNER_SESSION,
+    );
+    useWorkoutStore.setState({
+      draft: { ...useWorkoutStore.getState().draft!, serverSessionId: 'my-session' },
+    });
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    // She logs Lat Pulldown into my session seconds before Finish:
+    // the next read of my session carries it, the last poll did not.
+    const read = vi.mocked(WorkoutService.getSessionDetail);
+    read.mockResolvedValue(
+      ok({
+        ...makePartnerSession(0, 'my-session'),
+        exercises: [{ ...makePartnerSession(1, 'my-session').exercises[0], loggedBy: 'user-2' }],
+      }),
+    );
+    const logSpy = vi
+      .spyOn(WorkoutService, 'logSession')
+      .mockResolvedValue(ok({ ...makePartnerSession(0, 'my-session'), userId: 'u1' }));
+    const readsBefore = read.mock.calls.length;
+
+    fireEvent.click(container.querySelector('[testid="stage-finish"]')!);
+    fireEvent.click(document.querySelector('[testid="stage-save"]')!);
+
+    await waitFor(() => expect(logSpy).toHaveBeenCalledTimes(1));
+    // The read came first, then the save - with no empty Lat Pulldown row.
+    expect(read.mock.calls.length).toBeGreaterThan(readsBefore);
+    expect(read.mock.invocationCallOrder[read.mock.calls.length - 1]).toBeLessThan(
+      logSpy.mock.invocationCallOrder[0],
+    );
+    expect(logSpy.mock.calls[0][0].exercises.map((e) => e.exerciseName)).toEqual([
+      'Flat Barbell Bench Press',
+    ]);
   });
 
   it('4e. Q47b: my own draft publishes its live snapshot on my session when a partner is linked, so his phone reads my own sets live', async () => {
@@ -871,6 +921,42 @@ describe('Floor - train together (P2): the switch', () => {
     expect(flushSpy).toHaveBeenCalled();
     // The dock is the signed-in lifter's own again.
     expect(container.querySelector('[testid="armed-set-step-hint"]')?.textContent).toBe('Step 5 lb');
+    // ... and the leaving is said (owner, 2026-12-28).
+    expect(container.querySelector('[testid="toast-probe"]')?.textContent).toContain(
+      "warning Tina's session is no longer there",
+    );
+  });
+
+  it("7b. when another session of hers runs instead of the attached one: the switch leaves and the toast says Tina's session ended", async () => {
+    let running: SessionWithDetails | null = makePartnerSession(1);
+    spyOnPartner({});
+    vi.spyOn(WorkoutService, 'getRunningSession').mockImplementation(async () => ok(running));
+    vi
+      .spyOn(sessionSaveQueue, 'flush')
+      .mockResolvedValue({ synced: 0, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
+    let onAppState: ((state: string) => void) | null = null;
+    vi.spyOn(RN.AppState, 'addEventListener').mockImplementation((_type, handler) => {
+      onAppState = handler as (state: string) => void;
+      return { remove: () => {} };
+    });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+
+    // She finished that one and started another: the next read says so.
+    running = makePartnerSession(0, 'sess-tina-next');
+    await act(async () => {
+      onAppState?.('active');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[testid="logger-who"]')).toBeNull(),
+    );
+    expect(useWorkoutStore.getState().draft?.partnerSessionId).toBeNull();
+    expect(container.querySelector('[testid="toast-probe"]')?.textContent).toContain(
+      "warning Tina's session ended",
+    );
   });
 });
 
@@ -1276,6 +1362,52 @@ describe('Floor - train together (Q13): the swap carries to her session', () => 
     });
     pick('Lat Pulldown');
     expect(swapSpy).not.toHaveBeenCalled();
+  });
+
+  it("a Both of us swap the wire did not take is queued and said (Swap saved, syncs when back online) while my own swap and its toast stand; a refused one is said as an error and queues nothing (owner, 2026-12-28)", async () => {
+    const swapSpy = vi.spyOn(WorkoutService, 'recordPartnerSwap').mockResolvedValue(
+      err('network gone', RepositoryErrorCode.NETWORK_ERROR) as never,
+    );
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container, unmount } = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(container);
+    const swapBoth = (root: HTMLElement) => {
+      fireEvent.click(root.querySelector('[aria-label="Change Lat Pulldown"]')!);
+      fireEvent.click(document.querySelector('[testid="swap-scope-both"]')!);
+      const search = document.querySelector('[testid="live-swap-picker-search"]')!;
+      return act(async () => {
+        (reactProps(search).onChangeText as (t: string) => void)('flat barbell bench press');
+      });
+    };
+    const probe = (root: HTMLElement) =>
+      root.querySelector('[testid="toast-probe"]')?.textContent ?? '';
+
+    await swapBoth(container);
+    pick('Flat Barbell Bench Press');
+    await waitFor(() => expect(probe(container)).toContain('warning Swap saved, syncs when back online'));
+    expect(swapSpy).toHaveBeenCalledTimes(1);
+    const queued = sessionSaveQueue.getAll();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      kind: 'partner-swap',
+      partnerSessionId: PARTNER_SESSION,
+      swap: { position: 1, fromName: 'Lat Pulldown', toName: 'Flat Barbell Bench Press' },
+    });
+    // My own swap went through, and its toast stands.
+    expect(useWorkoutStore.getState().draft?.exercises[0].exerciseName).toBe('Flat Barbell Bench Press');
+    expect(probe(container)).toContain('success Flat Barbell Bench Press');
+    unmount();
+
+    // A refusal the database will not take back: said, not queued.
+    swapSpy.mockResolvedValue(err('policy refused', RepositoryErrorCode.UNAUTHORIZED) as never);
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const again = renderFloor(makeQueryClient('lb'));
+    await waitSwitch(again.container);
+    await swapBoth(again.container);
+    pick('Flat Barbell Bench Press');
+    await waitFor(() => expect(probe(again.container)).toContain('error policy refused'));
+    expect(sessionSaveQueue.getAll()).toHaveLength(1);
   });
 });
 

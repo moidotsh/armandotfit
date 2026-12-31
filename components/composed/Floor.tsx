@@ -121,10 +121,12 @@ import {
   type LoadBasis,
   type PlanResult,
   type PartnerSetLogArgs,
+  type PartnerSwap,
   type PartnerSwapRead,
   type PendingPartnerSet,
   type StationCopy,
 } from '../../services';
+import { RepositoryErrorCode } from '../../utils/supabase';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
 import type { EffortRating, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
 import { useSyncExternalStore } from 'react';
@@ -1333,8 +1335,9 @@ export function Floor() {
     },
     scope: 'me' | 'both',
   ) => {
-    if (scope === 'both' && args.partnerSessionId) {
-      void WorkoutService.recordPartnerSwap(args.partnerSessionId, {
+    const partnerSessionId = args.partnerSessionId;
+    if (scope === 'both' && partnerSessionId) {
+      const swap: PartnerSwap = {
         position: args.position,
         fromName: args.fromName,
         toName: args.next.exerciseName,
@@ -1342,6 +1345,21 @@ export function Floor() {
         loadBasis: args.loadBasis,
         loadUnit: args.loadUnit,
         eachSide: args.eachSide,
+      };
+      // Her row is written behind the own swap and never silently lost
+      // (owner, 2026-12-28): a write the wire did not take is queued
+      // for the next flush and said; a refusal is said as an error.
+      void WorkoutService.recordPartnerSwap(partnerSessionId, swap).then((res) => {
+        if (res.success) return;
+        if (
+          res.error.code === RepositoryErrorCode.NETWORK_ERROR ||
+          res.error.code === RepositoryErrorCode.UNKNOWN
+        ) {
+          sessionSaveQueue.enqueuePartnerSwap(partnerSessionId, swap);
+          showToast('warning', 'Swap saved, syncs when back online');
+        } else {
+          showToast('error', res.error.message);
+        }
       });
     }
     swapDraftExercise(args.targetLocalId, args.next, history);
@@ -2441,15 +2459,22 @@ export function Floor() {
   const [armedByPartner, setArmedByExercisePartner] = useState<Record<string, Armed>>({});
 
   // The partner's session ended: the switch leaves, what was typed for
-  // her is flushed first (the queue's partner sets), the state clears.
-  // The partner's session is never ended from here.
+  // her is flushed first (the queue's partner sets), the state clears,
+  // and it is said (owner, 2026-12-28) - another session of hers runs,
+  // or none does. The partner's session is never ended from here.
   useEffect(() => {
     if (!partnerAttachedId || !partner.known) return;
     if (partner.session != null && partner.session.id === partnerAttachedId) return;
     void sessionSaveQueue.flush();
     setHeldFlip(null);
     detachPartnerSession();
-  }, [partnerAttachedId, partner.known, partner.session, detachPartnerSession]);
+    showToast(
+      'warning',
+      partner.session != null
+        ? `${partnerName}'s session ended`
+        : `${partnerName}'s session is no longer there`,
+    );
+  }, [partnerAttachedId, partner.known, partner.session, detachPartnerSession, partnerName, showToast]);
 
   // Q6, the switch appears by itself: the intent is set, her session
   // runs, nothing is attached - attach it. One effect, no tap: the
@@ -2669,7 +2694,7 @@ export function Floor() {
     handleSwitchBasisFromDock(nextBasis);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     // The range a lift remembers is the range its station printed: the
     // same slot `repsCap` the band memo resolves, keyed by exercise slug.
     const slotCaps = Object.fromEntries(
@@ -2685,18 +2710,32 @@ export function Floor() {
       setFinishOpen(false);
       return;
     }
+    setFinishOpen(false);
+    // Finish reads her rows once more before the save is built (owner,
+    // 2026-12-28): the hook's own read, so a set she typed seconds ago
+    // is seen. A failed read keeps the last one.
+    let loggedNames = partnerLoggedNames;
+    const serverSessionId = draftSession?.serverSessionId ?? null;
+    if (serverSessionId) {
+      const fresh = await WorkoutService.getSessionDetail(serverSessionId);
+      if (fresh.success && fresh.data) {
+        loggedNames = new Set(
+          fresh.data.exercises
+            .filter((lift) => lift.loggedBy != null && lift.sets.length > 0)
+            .map((lift) => lift.exerciseName.trim().toLowerCase()),
+        );
+      }
+    }
     // Q47: stations whose sets the partner logged into my running session
     // already live on the server - my save must not insert empty lift rows
     // beside them (and when every set was his, Finish just closes it).
     const exercisesToSave = dto.exercises.filter(
-      (e) => e.sets.length > 0 || !partnerLoggedNames.has(e.exerciseName.trim().toLowerCase()),
+      (e) => e.sets.length > 0 || !loggedNames.has(e.exerciseName.trim().toLowerCase()),
     );
     const hasLoggedSets =
       exercisesToSave.some((e) => e.sets.length > 0) || (dto.cardio?.length ?? 0) > 0;
     if (!hasLoggedSets) {
-      const partnerLoggedAny = ownPartnerLifts.some((lift) => lift.sets.length > 0);
-      setFinishOpen(false);
-      if (partnerLoggedAny && draftSession?.serverSessionId) {
+      if (loggedNames.size > 0 && draftSession != null && serverSessionId) {
         // The same rotation every save makes (the success effect above),
         // read from the draft BEFORE the reset tears it down.
         setSplitPreference({
@@ -2707,7 +2746,7 @@ export function Floor() {
         });
         showToast('success', 'Session saved');
         hapticNotificationSuccess();
-        navigateToWorkoutDetail(draftSession.serverSessionId);
+        navigateToWorkoutDetail(serverSessionId);
         setTimeout(() => resetSession(), 50);
         return;
       }
@@ -2721,7 +2760,6 @@ export function Floor() {
     // mutually exclusive per session (the stable id dedups anyway).
     if (!isOnline) {
       sessionSaveQueue.enqueue(dtoToSave);
-      setFinishOpen(false);
       showToast('success', 'Session saved — syncs when back online');
       // The reset alone exits — the dispatcher's redirect is the one
       // navigation (see the save-success effect above).
@@ -2729,7 +2767,6 @@ export function Floor() {
       return;
     }
     logMutation.mutate(dtoToSave);
-    setFinishOpen(false);
   };
 
 
@@ -3428,12 +3465,27 @@ export function Floor() {
                   leaves when she starts or when the intent clears. */}
               {partnerWaiting ? (
                 <View style={styles.continuityNoteWrap} testID="stage-partner-waiting">
-                  <Text
-                    style={[styles.continuityNoteText, { color: colors.textMuted }]}
-                    testID="stage-partner-waiting-text"
-                  >
-                    {`Waiting for ${partnerName}'s session. The switch appears when she starts.`}
-                  </Text>
+                  <View style={styles.continuityNoteRow}>
+                    <Text
+                      style={[styles.continuityNoteText, { color: colors.textMuted }]}
+                      testID="stage-partner-waiting-text"
+                    >
+                      {`Waiting for ${partnerName}'s session. The switch appears when she starts.`}
+                    </Text>
+                    <Pressable
+                      onPress={() => void partner.refresh()}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.continuityUndoButton,
+                        pressed ? { opacity: PRESS_DIP } : null,
+                      ]}
+                      testID="waiting-reread"
+                    >
+                      <Text style={[styles.continuityUndoWord, { color: colors.text }]}>
+                        Re-read
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : null}
 

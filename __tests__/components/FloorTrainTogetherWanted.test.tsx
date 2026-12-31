@@ -13,7 +13,7 @@
 // is driven the way the app drives it (AppState 'active').
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { render, act, waitFor } from '@testing-library/react';
+import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as RN from 'react-native';
 import { ThemeProvider, ToastProvider } from '../../context';
@@ -272,8 +272,8 @@ describe('Floor - train together (Q6): the switch appears by itself', () => {
     });
     const line = container.querySelector('[testid="stage-partner-waiting"]');
     expect(line).not.toBeNull();
-    expect(line?.textContent).toBe(WAITING_TEXT);
     const text = container.querySelector('[testid="stage-partner-waiting-text"]');
+    expect(text?.textContent).toBe(WAITING_TEXT);
     expect(flattenedStyle(text).color).toBe(theme.colors.light.textMuted);
     expect(flattenedStyle(text).fontSize).toBe(theme.typography.mobileMeta.fontSize);
     // Nothing attached yet: no switch, no write.
@@ -300,6 +300,23 @@ describe('Floor - train together (Q6): the switch appears by itself', () => {
     expect(useWorkoutStore.getState().draft?.trainTogetherWanted).toBe(true);
     expect(container.querySelector('[testid="stage-partner-waiting"]')).toBeNull();
     expect(container.textContent).not.toContain('Waiting for');
+  });
+
+  it("Q6-3b. the waiting line carries Re-read: the tap reads her session again (owner, 2026-12-28)", async () => {
+    spyOnPartner(null);
+    seedDraft({ trainTogetherWanted: true, partnerSessionId: null });
+    const { container } = renderFloor(makeQueryClient('lb'));
+    const read = vi.mocked(WorkoutService.getRunningSession);
+    await waitFor(() => expect(container.querySelector('[testid="waiting-reread"]')).not.toBeNull());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const readsBefore = read.mock.calls.length;
+
+    fireEvent.click(container.querySelector('[testid="waiting-reread"]')!);
+
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(readsBefore));
   });
 
   it('Q6-4. the intent set and attached: when her session ends the detach path clears the attach and the intent, the switch leaves, and no line prints', async () => {

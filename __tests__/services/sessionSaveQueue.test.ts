@@ -11,6 +11,13 @@ import {
   type PendingSessionSave,
 } from '../../services/sessionSaveQueue';
 import type { LogSessionDTO, SessionWithDetails } from '../../shared/types';
+import { useNetworkStore } from '../../stores/networkStore';
+import {
+  db_,
+  failNextWrite,
+  installFakeClient,
+  resetDb,
+} from '../supabase/fakeTrainingTogetherClient';
 import {
   ok,
   err,
@@ -257,5 +264,96 @@ describe('sessionSaveQueue — d22 load basis', () => {
     expect(sessionSaveQueue.getAll().map((i) => i.id)).toEqual([second.id]);
     expect(sessionSaveQueue.removePartnerSet('no-such-entry')).toBe(false);
     expect(sessionSaveQueue.getAll().map((i) => i.id)).toEqual([second.id]);
+  });
+});
+
+// Owner, 2026-12-28: a Both of us swap the wire did not take rides the
+// same queue - it lands as one tagged row in her session, her ended
+// session drops it, the wire keeps it, anything else stops on it.
+describe('sessionSaveQueue - a Both of us swap', () => {
+  const SWAP = {
+    position: 1,
+    fromName: 'Lat Pulldown',
+    toName: 'Flat Barbell Bench Press',
+    setupLabel: null,
+    loadBasis: 'total' as const,
+    loadUnit: 'kg' as const,
+    eachSide: null,
+  };
+  const TinaRow = {
+    id: 'sess-tina',
+    user_id: 'user-2',
+    started_at: '2027-05-03T10:00:00.000Z',
+    note: null,
+    split_day: 2,
+    ended_at: null,
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    sessionSaveQueue.reset();
+    resetDb().sessions.push(TinaRow);
+    installFakeClient('user-1');
+    useNetworkStore.getState().setOnline();
+    vi.spyOn(WorkoutService, 'logSession').mockImplementation(async (d: LogSessionDTO) => okResult(d));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionSaveQueue.reset();
+  });
+
+  it('lands through the fake client as one tagged row in her session, silently in the synced count; my save behind it lands', async () => {
+    sessionSaveQueue.enqueuePartnerSwap('sess-tina', SWAP);
+    sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'));
+
+    const result = await sessionSaveQueue.flush();
+
+    expect(result).toEqual({ synced: 1, remaining: 0, stoppedOnError: false, droppedPartnerSets: 0 });
+    expect(db_().lifts).toHaveLength(1);
+    expect(db_().lifts[0]).toMatchObject({
+      session_id: 'sess-tina',
+      position: 1,
+      tags: ['swapped:lat pulldown'],
+      logged_by: 'user-1',
+    });
+    expect(sessionSaveQueue.count()).toBe(0);
+  });
+
+  it('a 42501 (her session ended) drops it without a stop: the save behind it lands', async () => {
+    failNextWrite('logged_exercises', 'insert', '42501');
+    sessionSaveQueue.enqueuePartnerSwap('sess-tina', SWAP);
+    sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'));
+
+    const result = await sessionSaveQueue.flush();
+
+    expect(result).toEqual({ synced: 1, remaining: 0, stoppedOnError: false, droppedPartnerSets: 1 });
+    expect(db_().lifts).toEqual([]);
+    expect(sessionSaveQueue.count()).toBe(0);
+  });
+
+  it('a network error keeps it queued and stops the flush there; any other refusal stops on it too', async () => {
+    const swapSpy = vi
+      .spyOn(WorkoutService, 'recordPartnerSwap')
+      .mockResolvedValue(err('network gone', RepositoryErrorCode.NETWORK_ERROR) as never);
+    sessionSaveQueue.enqueuePartnerSwap('sess-tina', SWAP);
+    sessionSaveQueue.enqueue(dto('2027-01-01T10:00:00Z'));
+
+    expect(await sessionSaveQueue.flush()).toEqual({
+      synced: 0,
+      remaining: 2,
+      stoppedOnError: true,
+      droppedPartnerSets: 0,
+    });
+    expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['partner-swap', 'save']);
+
+    swapSpy.mockResolvedValue(err('refused', RepositoryErrorCode.CONFLICT) as never);
+    expect(await sessionSaveQueue.flush()).toEqual({
+      synced: 0,
+      remaining: 2,
+      stoppedOnError: true,
+      droppedPartnerSets: 0,
+    });
+    expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['partner-swap', 'save']);
   });
 });

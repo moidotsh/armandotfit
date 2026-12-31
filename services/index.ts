@@ -8,6 +8,7 @@ export {
   partnerSwapsToday,
   swapTagName,
   type PartnerSwapRead,
+  type PartnerSwap,
   type PartnerExercise,
   type PartnerSetupFacts,
   type PartnerSetInput,
@@ -122,6 +123,7 @@ export {
   type PendingSessionStart,
   type PendingSessionEnd,
   type PendingPartnerSet,
+  type PendingPartnerSwap,
   type PendingSessionItem,
   type FlushResult,
 } from './sessionSaveQueue';

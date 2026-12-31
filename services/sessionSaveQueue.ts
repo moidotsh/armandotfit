@@ -29,7 +29,7 @@ import {
   type QueuedEntryPlace,
   type QueuedLoadBasisEntrySnapshot,
 } from './setupContinuity';
-import { WorkoutService, type PartnerSetLogArgs } from './workoutService';
+import { WorkoutService, type PartnerSetLogArgs, type PartnerSwap } from './workoutService';
 import { RepositoryErrorCode } from '../utils/supabase/repositories';
 import { logger, type LogContext } from '../utils/logger';
 import type { LogSessionDTO } from '../shared/types';
@@ -84,12 +84,23 @@ export interface PendingPartnerSet {
   queuedAt: string;
 }
 
+/** A Both of us swap the wire did not take: one tagged row waiting
+ *  for her session (owner, 2026-12-28: it never vanishes silently). */
+export interface PendingPartnerSwap {
+  kind: 'partner-swap';
+  id: string;
+  partnerSessionId: string;
+  swap: PartnerSwap;
+  queuedAt: string;
+}
+
 export type PendingSessionItem =
   | PendingSessionSave
   | PendingSessionStart
   | PendingSessionEnd
   | PendingSessionDiscard
-  | PendingPartnerSet;
+  | PendingPartnerSet
+  | PendingPartnerSwap;
 
 const startKey = (sessionId: string): string => `start:${sessionId}`;
 const endKey = (sessionId: string): string => `end:${sessionId}`;
@@ -108,8 +119,8 @@ export interface FlushResult {
   remaining: number;
   /** True when the flush stopped on a failure (network/auth/etc). */
   stoppedOnError: boolean;
-  /** Partner sets the database refused for good (her session ended) -
-   *  dropped so the queue behind them still lands. */
+  /** Partner writes (a set, a swap) the database refused for good (her
+   *  session ended) - dropped so the queue behind them still lands. */
   droppedPartnerSets: number;
 }
 
@@ -211,6 +222,20 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
       queuedAt,
     });
     logger.info(this.logContext, `Queued a partner set for session ${args.sessionId}`);
+  }
+
+  /** Queue a Both of us swap the wire did not take - one tagged row
+   *  in her session, landed when the network returns. */
+  enqueuePartnerSwap(partnerSessionId: string, swap: PartnerSwap): void {
+    const queuedAt = new Date().toISOString();
+    this.addToQueue({
+      kind: 'partner-swap',
+      id: `partner-swap:${queuedAt}:${Math.random().toString(36).slice(2, 10)}`,
+      partnerSessionId,
+      swap,
+      queuedAt,
+    });
+    logger.info(this.logContext, `Queued a partner swap for session ${partnerSessionId}`);
   }
 
   /** Drop one queued partner set (the partner's own X on a cell that is
@@ -390,15 +415,14 @@ class SessionSaveQueueService extends BaseQueueService<PendingSessionItem> {
         const next = this.getAll()[0];
         if (!next) return { synced, remaining: 0, stoppedOnError: false, droppedPartnerSets };
         const res = await landEntry(next);
-        if (!res.success && next.kind === 'partner-set' && !isRetryable(res)) {
-          // A partner write the database refused for good (her session
-          // ended before this landed) never clears - drop it or every
-          // save behind it waits forever.
+        if (!res.success && isDroppable(next, res)) {
+          // A partner write the database refused for good never clears -
+          // drop it or every save behind it waits forever.
           this.removeFromQueue(next.id);
           droppedPartnerSets += 1;
           logger.warn(
             this.logContext,
-            `Dropped partner set ${next.id} (${next.args.exercise.exerciseName}): ${res.error.message}`,
+            `Dropped ${next.kind} ${next.id}: ${res.error.message}`,
           );
           continue;
         }
@@ -433,6 +457,22 @@ const isRetryable = (res: { success: false; error: { code: RepositoryErrorCode }
   res.error.code === RepositoryErrorCode.NETWORK_ERROR ||
   res.error.code === RepositoryErrorCode.UNKNOWN;
 
+type FailedResult = { success: false; error: { code: RepositoryErrorCode; message: string } };
+
+/** A refused partner write with nowhere to go: any partner set the
+ *  database refused for good; a Both of us swap only when her session
+ *  is gone or ended (42501, no row) - the wire and the unknown retry,
+ *  anything else about a swap stops the flush. */
+const isDroppable = (item: PendingSessionItem, res: FailedResult): boolean => {
+  if (isRetryable(res)) return false;
+  if (item.kind === 'partner-set') return true;
+  return (
+    item.kind === 'partner-swap' &&
+    (res.error.code === RepositoryErrorCode.UNAUTHORIZED ||
+      res.error.code === RepositoryErrorCode.NOT_FOUND)
+  );
+};
+
 /** Land one queued entry through the service, in the queue's order. */
 async function landEntry(
   item: PendingSessionItem,
@@ -444,6 +484,8 @@ async function landEntry(
       return WorkoutService.endSession(item.sessionId);
     case 'discard':
       return WorkoutService.discardSession(item.sessionId);
+    case 'partner-swap':
+      return landPartnerSwap(item);
     case 'partner-set': {
       const a = item.args;
       return WorkoutService.logSetForPartner(
@@ -458,6 +500,15 @@ async function landEntry(
     default:
       return WorkoutService.logSession(item.dto);
   }
+}
+
+/** A queued Both of us swap: the same one-row write the Floor makes
+ *  (idempotent - a landed row answers null). Her session gone or ended
+ *  lands it as dropped (isDroppable, in the flush). */
+async function landPartnerSwap(
+  item: PendingPartnerSwap,
+): Promise<RepositoryResult<unknown>> {
+  return WorkoutService.recordPartnerSwap(item.partnerSessionId, item.swap);
 }
 
 export const sessionSaveQueue = new SessionSaveQueueService();
