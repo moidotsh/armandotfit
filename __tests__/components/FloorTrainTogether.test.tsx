@@ -33,6 +33,7 @@ import { ok } from '../../utils/supabase/repositories';
 import * as utils from '../../utils';
 import { FACT_JOIN } from '../../utils';
 import { queryKeys } from '../../lib/react-query';
+import { theme } from '../../constants';
 import {
   useAuthStore,
   useDeloadStore,
@@ -1809,5 +1810,198 @@ describe('Floor - train together: a station out of sync says why, shares anyway,
     expect(document.querySelector('[testid="stage-discard"]')?.getAttribute('aria-label')).toBe(
       'Tap again to discard session',
     );
+  });
+});
+
+// THE BOARD'S LIFTER (owner, 2026-12-28): "click between me and Tina to
+// see her weights at a glance in the board, and mine at a glance". The
+// segment rides the board's fact line only while attached; on Tina the
+// grid is hers - her stations, her planned weight per set in her unit,
+// her done sets in ink - and my stations she lacks by name follow in red.
+describe('Floor - the board\'s You | Tina segment: her planned weights at a glance', () => {
+  /** The color of a text element's style, as React holds it. */
+  function textColor(el: Element | null): unknown {
+    const key = el ? Object.keys(el).find((k) => k.startsWith('__reactProps')) : undefined;
+    const style = key ? (el![key as unknown as keyof typeof el] as { style?: unknown }).style : undefined;
+    const parts = (Array.isArray(style) ? style : [style]).filter((p) => p && typeof p === 'object');
+    return (parts[parts.length - 1] as { color?: unknown } | undefined)?.color;
+  }
+  const checked = (container: HTMLElement, tid: string) =>
+    container.querySelector(`[testid="${tid}"]`)?.getAttribute('aria-checked');
+  const cellTexts = (container: HTMLElement, row: number) =>
+    Array.from(container.querySelectorAll(`[testid="floor-map-partner-row-${row}-line-0"] text`));
+  const rowText = (container: HTMLElement, row: number, part: string) =>
+    container.querySelector(`[testid="floor-map-partner-row-${row}-${part}"]`)?.textContent ?? null;
+
+  /** The board opens collapsed; MAP expands it (the mocked ScrollView has no scrollTo). */
+  async function openBoard(container: HTMLElement) {
+    (container.querySelector('[testid="floor-scroll"]') as unknown as { scrollTo: () => void }).scrollTo = () => {};
+    fireEvent.click(container.querySelector('[testid="stage-map"]')!);
+    await waitFor(() => expect(container.querySelector('[testid="floor-map-summary"]')).not.toBeNull());
+  }
+
+  async function openTinasBoard(container: HTMLElement) {
+    await waitFor(
+      () => expect(container.querySelector('[testid="floor-board-lifter"]')).not.toBeNull(),
+      { timeout: 3000 },
+    );
+    fireEvent.click(container.querySelector('[testid="floor-board-lifter-partner"]')!);
+    await waitFor(() => expect(container.querySelector('[testid="floor-map-partner"]')).not.toBeNull());
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  it('1. the segment shows only while attached: You selected, the board mine', async () => {
+    spyOnPartner({ partnerId: null });
+    seedDraft([makeExercise()], null);
+    const alone = renderFloor(makeQueryClient('lb'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await openBoard(alone.container);
+    expect(alone.container.querySelector('[testid="floor-board-lifter"]')).toBeNull();
+    expect(alone.container.querySelector('[testid="floor-map-row-0"]')).not.toBeNull();
+    alone.unmount();
+
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await openBoard(container);
+    await waitFor(() => expect(container.querySelector('[testid="floor-board-lifter"]')).not.toBeNull(), {
+      timeout: 3000,
+    });
+    expect(checked(container, 'floor-board-lifter-you')).toBe('true');
+    expect(checked(container, 'floor-board-lifter-partner')).toBe('false');
+    expect(container.querySelector('[testid="floor-map-row-0"]')).not.toBeNull();
+    expect(container.querySelector('[testid="floor-map-partner"]')).toBeNull();
+  });
+
+  it('2. Tina lists her stations with her planned weight in her unit, her done sets in ink, and the fact line reads her sets', async () => {
+    // One server set of hers and one on her live draft: two done, three planned (my Rx).
+    const running = makePartnerSession(1);
+    running.liveDraft = {
+      stations: [
+        {
+          exerciseName: 'Lat Pulldown',
+          setupLabel: null,
+          loadBasis: 'total',
+          loadUnit: 'kg',
+          eachSide: null,
+          rating: null,
+          sets: [{ reps: 8, weight: 61.5 }],
+        },
+      ],
+    };
+    spyOnPartner({ running });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await openBoard(container);
+    await openTinasBoard(container);
+
+    expect(container.querySelector('[testid="floor-map-grid"]')).toBeNull();
+    expect(rowText(container, 0, 'name')).toBe('Lat Pulldown');
+    // The Today line: her weight in her unit (kg beside my lb), her range.
+    expect(container.querySelector('[testid="floor-map-partner-row-0"]')?.textContent).toContain(
+      `61.5 kg ${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+    );
+    const texts = cellTexts(container, 0);
+    expect(texts.map((t) => t.textContent)).toEqual([
+      '61.5', `${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+      '61.5', `${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+      '61.5', `${COPY_MULTIPLY} 8${COPY_RANGE_DASH}10`,
+    ]);
+    // Ink is done: her two sets in ink, the third still muted.
+    expect([0, 2, 4].map((i) => textColor(texts[i]))).toEqual([
+      theme.colors.light.text,
+      theme.colors.light.text,
+      theme.colors.light.textMuted,
+    ]);
+    expect(container.querySelector('[testid="floor-map-summary"]')?.textContent).toBe('2 of 3 sets done');
+  });
+
+  it('3. a station of mine she lacks by name appends in red with the reason: not today, or other lift when her station at that position carries another lift', async () => {
+    const bench = makeExercise({
+      localId: 'ex-2',
+      exerciseSlug: 'barbell-bench-press',
+      exerciseName: 'Barbell Bench Press',
+      position: 2,
+    });
+    spyOnPartner({
+      running: { ...makePartnerSession(0), plan: [{ position: 1, exerciseName: 'Lat Pulldown', setupLabel: null }] },
+    });
+    seedDraft([makeExercise(), bench], PARTNER_SESSION);
+    const first = renderFloor(makeQueryClient('lb'));
+    await openBoard(first.container);
+    await openTinasBoard(first.container);
+    // Her one station, then my Bench in red with the reason; its cells are empty.
+    expect(rowText(first.container, 0, 'name')).toBe('Lat Pulldown');
+    expect(rowText(first.container, 1, 'missing')).toBe('Barbell Bench Press');
+    expect(rowText(first.container, 1, 'reason')).toBe('Tina: not today');
+    expect(textColor(first.container.querySelector('[testid="floor-map-partner-row-1-missing"]'))).toBe(
+      theme.colors.light.brandText,
+    );
+    expect(cellTexts(first.container, 1)).toHaveLength(0);
+    first.unmount();
+
+    // Her second station carries another lift: the reason says so.
+    spyOnPartner({
+      running: {
+        ...makePartnerSession(0),
+        plan: [
+          { position: 1, exerciseName: 'Lat Pulldown', setupLabel: null },
+          { position: 2, exerciseName: 'Seated Row', setupLabel: null },
+        ],
+      },
+    });
+    seedDraft([makeExercise(), bench], PARTNER_SESSION);
+    const second = renderFloor(makeQueryClient('lb'));
+    await openBoard(second.container);
+    await openTinasBoard(second.container);
+    expect(rowText(second.container, 1, 'name')).toBe('Seated Row');
+    expect(rowText(second.container, 2, 'missing')).toBe('Barbell Bench Press');
+    expect(rowText(second.container, 2, 'reason')).toBe('Tina: other lift');
+  });
+
+  it('4. back on You the board is mine as before; the detach puts it back on You', async () => {
+    spyOnPartner({});
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await openBoard(container);
+    await openTinasBoard(container);
+    expect(checked(container, 'floor-board-lifter-partner')).toBe('true');
+
+    fireEvent.click(container.querySelector('[testid="floor-board-lifter-you"]')!);
+    expect(container.querySelector('[testid="floor-map-partner"]')).toBeNull();
+    expect(container.querySelector('[testid="floor-map-row-0"]')).not.toBeNull();
+    expect(container.querySelector('[testid="floor-map-summary"]')?.textContent).toBe('0 of 3 sets done');
+
+    // Tina again, then the detach: the segment leaves, and a re-attach opens on You.
+    fireEvent.click(container.querySelector('[testid="floor-board-lifter-partner"]')!);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, partnerSessionId: null } }));
+    await waitFor(() => expect(container.querySelector('[testid="floor-board-lifter"]')).toBeNull());
+    expect(container.querySelector('[testid="floor-map-partner"]')).toBeNull();
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, partnerSessionId: PARTNER_SESSION } }));
+    await waitFor(() => expect(container.querySelector('[testid="floor-board-lifter"]')).not.toBeNull(), {
+      timeout: 3000,
+    });
+    expect(checked(container, 'floor-board-lifter-you')).toBe('true');
+    expect(container.querySelector('[testid="floor-map-row-0"]')).not.toBeNull();
   });
 });

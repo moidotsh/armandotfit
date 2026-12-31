@@ -70,7 +70,7 @@ import {
   usePartnerSession,
   usePartnerLoggedForMe,
 } from '../../hooks';
-import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, joinFacts, logger, type WeightUnit } from '../../utils';
+import { toDisplayWeight, fromDisplayWeight, roundDisplayWeight, weightUnitLabel, formatVolumeWeight, weightStep, hapticImpactLight, hapticImpactMedium, hapticNotificationSuccess, hapticSelection, joinFacts, logger, type WeightUnit } from '../../utils';
 import {
   useAuthStore,
   useWorkoutStore,
@@ -139,7 +139,8 @@ import {
   PRESS_DIP,
   paperToothStyle
 } from '../../constants';
-import { TheLogger, basisSwitchNote, WHO_PARTNER_FALLBACK_TEXT, type RestLine } from './TheLogger';
+import { TheLogger, basisSwitchNote, WHO_PARTNER_FALLBACK_TEXT, WHO_YOU_TEXT, WHO_SWITCH_HEIGHT, type RestLine } from './TheLogger';
+import { SettingsSegment } from './SettingsShared';
 import { TheCardioDock } from './TheCardioDock';
 import {
   CARDIO_STATIONS,
@@ -921,6 +922,14 @@ export function Floor() {
   const partnerRunning =
     partnerAttached && partner.known && partner.session != null && partner.session.id === partnerAttachedId;
   const attached = partnerAttached && partnerRunning;
+  // THE BOARD'S LIFTER (owner, 2026-12-28): the segment on the board's
+  // fact line, You | the partner, only while attached; the detach puts
+  // the board back on You.
+  const [boardLifter, setBoardLifter] = useState<'you' | 'partner'>('you');
+  useEffect(() => {
+    if (!attached) setBoardLifter('you');
+  }, [attached]);
+  const boardOnPartner = attached && boardLifter === 'partner';
   const who: 'you' | 'partner' =
     attached && exercise ? (whoByStation[exercise.localId] ?? 'you') : 'you';
   const onPartnerSide = attached && who === 'partner';
@@ -2277,6 +2286,106 @@ export function Floor() {
     return { rows, maxCols, logged, planned, prs };
   }, [exercises, index, setupRecords, unit, targetRangeText]);
 
+  // THE BOARD ON TINA (owner, 2026-12-28): her stations in her order - the
+  // live draft's (the truth about her stations, Q47b), else her published
+  // plan's - each cell her planned weight for that set in her unit (the
+  // figure her station's Today line prints: derivePlan over her history
+  // for that exercise and setup), in ink once the set is done (her live
+  // draft sets and her logged lifts today); then my stations she does
+  // not carry by name, in red with the reason. Nothing is written.
+  const partnerBoard = useMemo(() => {
+    if (!boardOnPartner) return null;
+    const live = partner.session?.liveDraft?.stations ?? null;
+    const hers: Array<{ exerciseName: string; setupLabel: string | null }> =
+      live && live.length > 0
+        ? live
+        : (partner.plan ?? []).map((s) => ({ exerciseName: s.exerciseName, setupLabel: s.setupLabel }));
+    const unitWord = partner.unit !== unit ? ` ${partner.unit}` : '';
+    let logged = 0;
+    let planned = 0;
+    const rows: SessionTimetableRow[] = hers.map((st, i) => {
+      const key = setupKey(st.exerciseName, st.setupLabel);
+      const todayLift = partner.session?.exercises.find((lift) => setupKey(lift.exerciseName, rowSetupLabel(lift)) === key) ?? null;
+      const liveStation = live?.find((station) => setupKey(station.exerciseName, station.setupLabel) === key) ?? null;
+      const setup = deriveSetupList(partner.history, st.exerciseName).find((item) => item.key === key) ?? null;
+      const herUnit = resolveStationUnit(todayLift?.loadUnit ?? liveStation?.loadUnit ?? setup?.unit ?? null, partner.unit);
+      const plan = derivePlan({
+        sessions: partner.history,
+        exerciseName: st.exerciseName,
+        setupLabel: st.setupLabel,
+        loadBasis: todayLift ? rowLoadBasis(todayLift) : (liveStation?.loadBasis ?? setup?.basis ?? 'total'),
+        stepKg: fromDisplayWeight(weightStep(herUnit), herUnit),
+        deload: false,
+      });
+      // Her set count: the lift's Rx on my side when I carry it, else
+      // her done sets, and never fewer than one cell.
+      const mine = exercises.find((ex) => ex.exerciseName.trim().toLowerCase() === st.exerciseName.trim().toLowerCase()) ?? null;
+      const mySets = parseInt(mine?.targetRx?.split(COPY_MULTIPLY)[0]?.trim() ?? '', 10) || 0;
+      const done = (todayLift?.sets.length ?? 0) + (liveStation?.sets.length ?? 0);
+      const sets = Math.max(done, mySets, 1);
+      logged += done;
+      planned += sets;
+      const weight = plan.today.weightKg;
+      const bodyweight = weight != null && weight <= 0;
+      const figure = weight == null ? '' : bodyweight ? `${COPY_MULTIPLY} ${plan.today.reps}` : String(roundDisplayWeight(toDisplayWeight(weight, herUnit)));
+      const range = rangeLabel(plan.today.range);
+      return {
+        key: `partner-${i}`,
+        index: i + 1,
+        name: st.exerciseName,
+        note: st.setupLabel,
+        noteSecondary: weight == null
+          ? `${sets} ${COPY_MULTIPLY} ${range}`
+          : bodyweight
+            ? `${COPY_MULTIPLY} ${range}`
+            : `${figure}${unitWord} ${COPY_MULTIPLY} ${range}`,
+        cells: Array.from({ length: sets }, (_, n): SessionTimetableCell => ({
+          key: `partner-${i}-${n}`,
+          state: n < done ? 'done' : 'planned',
+          primary: figure,
+          secondary: bodyweight ? 'reps' : `${COPY_MULTIPLY} ${range}`,
+        })),
+      };
+    });
+    const herNames = new Set(hers.map((st) => st.exerciseName.trim().toLowerCase()));
+    const missing: SessionTimetableRow[] = [];
+    exercises.forEach((ex, i) => {
+      const name = ex.exerciseName.trim().toLowerCase();
+      if (herNames.has(name)) return;
+      const at = hers.length + missing.length;
+      const tid = `floor-map-partner-row-${at}`;
+      // Her station at my station's position, when it carries another
+      // lift: she is doing something else there.
+      const otherLift = hers[i] != null && hers[i].exerciseName.trim().toLowerCase() !== name;
+      missing.push({
+        key: `missing-${ex.localId}`,
+        index: at + 1,
+        // The grid prints every name in ink, so the red name and the
+        // reason ride the note lines.
+        name: '',
+        note: (
+          <Text style={[styles.boardPartnerMissing, { color: colors.brandText }]} testID={`${tid}-missing`}>
+            {ex.exerciseName}
+          </Text>
+        ),
+        noteSecondary: (
+          <Text style={[styles.boardPartnerMissing, { color: colors.brandText }]} testID={`${tid}-reason`}>
+            {`${partnerName}: ${otherLift ? 'other lift' : 'not today'}`}
+          </Text>
+        ),
+        cells: [],
+      });
+    });
+    const all = [...rows, ...missing];
+    return {
+      rows: all,
+      maxCols: all.reduce((max, r) => Math.max(max, r.cells.length), 0),
+      logged,
+      planned,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardOnPartner, partner.session, partner.plan, partner.history, partner.unit, partnerName, exercises, unit, colors.brandText]);
+
   // The rest line — the clock's read side; runs the default interval
   // and accepts ±15 s adjustments from the rest band.
   const restLine: RestLine | null = sideRestClock.active
@@ -2890,16 +2999,61 @@ export function Floor() {
           >
             {mapCollapsed ? null : (
               <>
-                <Text
-                  style={[styles.boardFactLine, { color: colors.textSecondary }]}
-                  testID="floor-map-summary"
-                >
-                  {joinFacts([
-                    `${boardSummary.logged} of ${boardSummary.planned} sets done`,
-                    boardSummary.prs > 0 ? `${boardSummary.prs} PR` : null,
-                  ])}
-                </Text>
-                {boardSummary.rows.length > 0 ? (
+                <View style={styles.boardFactRow}>
+                  <Text
+                    style={[styles.boardFactLine, { color: colors.textSecondary }]}
+                    testID="floor-map-summary"
+                  >
+                    {joinFacts([
+                      boardOnPartner && partnerBoard
+                        ? `${partnerBoard.logged} of ${partnerBoard.planned} sets done`
+                        : `${boardSummary.logged} of ${boardSummary.planned} sets done`,
+                      boardOnPartner || boardSummary.prs === 0 ? null : `${boardSummary.prs} PR`,
+                    ])}
+                  </Text>
+                  {/* THE BOARD'S LIFTER - You | the partner, the kit's ruled
+                      segment in ink, only while attached. */}
+                  {attached ? (
+                    <View style={styles.boardLifterHold}>
+                      <SettingsSegment<'you' | 'partner'>
+                        label="Board lifter"
+                        tone="ink"
+                        height={WHO_SWITCH_HEIGHT}
+                        testID="floor-board-lifter"
+                        value={boardOnPartner ? 'partner' : 'you'}
+                        onChange={(next) => {
+                          if (next === boardLifter) return;
+                          hapticSelection();
+                          setBoardLifter(next);
+                        }}
+                        cells={[
+                          {
+                            value: 'you' as const,
+                            label: WHO_YOU_TEXT,
+                            accessibilityLabel: `${WHO_YOU_TEXT}, board`,
+                            testID: 'floor-board-lifter-you',
+                          },
+                          {
+                            value: 'partner' as const,
+                            label: partnerName,
+                            accessibilityLabel: `${partnerName}, board`,
+                            testID: 'floor-board-lifter-partner',
+                          },
+                        ]}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                {boardOnPartner && partnerBoard ? (
+                  partnerBoard.rows.length > 0 ? (
+                    <SessionTimetable
+                      rows={partnerBoard.rows}
+                      setColumns={partnerBoard.maxCols}
+                      showHeader={partnerBoard.maxCols > 0}
+                      testIDPrefix="floor-map-partner"
+                    />
+                  ) : null
+                ) : boardSummary.rows.length > 0 ? (
                   <SessionTimetable
                     rows={boardSummary.rows}
                     setColumns={boardSummary.maxCols}
@@ -4101,10 +4255,25 @@ export function Floor() {
 }
 
 const styles = StyleSheet.create({
+  boardFactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 8,
+  },
   boardFactLine: {
     ...theme.typography.mobileEyebrow,
     textTransform: 'uppercase',
-    marginBottom: 8,
+    flex: 1,
+  },
+  // The board's You | partner segment: two even cells, the dock switch's height.
+  boardLifterHold: {
+    width: 144,
+  },
+  // My station the partner does not carry: the name and the reason, in red.
+  boardPartnerMissing: {
+    ...theme.typography.mobileMeta,
+    fontWeight: '600',
   },
   boardRuledRow: {
     minHeight: 56,
