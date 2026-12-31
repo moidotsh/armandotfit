@@ -80,6 +80,25 @@ describe('WorkoutRepository - train together (P1)', () => {
     expect(db_().sessions[0].split_day).toBe(2);
   });
 
+  it('startSession carries the plan IN the insert when the input has one - one write, the row and its plan together', async () => {
+    const plan = [
+      { position: 1, exerciseName: 'Lat Pulldown', setupLabel: 'underhand, lat bar' },
+      { position: 2, exerciseName: 'Pull-up', setupLabel: null },
+    ];
+    const res = await workoutRepository.startSession({
+      id: 'sess-plan',
+      startedAt: START,
+      splitDay: 2,
+      plan,
+    });
+    expect(res.success).toBe(true);
+    expect(db_().sessions).toEqual([
+      { id: 'sess-plan', user_id: 'user-1', started_at: START, note: null, split_day: 2, plan },
+    ]);
+    // No second update: the plan cannot die on its own write.
+    expect(db_().writes).toEqual(['sessions.upsert']);
+  });
+
   it('startSession refuses a guest (UNAUTHORIZED) and writes nothing', async () => {
     installFakeClient(null);
     const res = await workoutRepository.startSession({

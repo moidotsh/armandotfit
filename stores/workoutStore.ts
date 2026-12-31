@@ -40,6 +40,7 @@ import { fromDisplayWeight, weightStep } from '../utils';
 import type { SessionMode } from '../constants';
 import type {
   EffortRating,
+  LiveDraftSnapshot,
   LiveProgram,
   LoadBasis,
   LoggedExerciseInputDTO,
@@ -448,9 +449,17 @@ interface WorkoutState {
    * lifter), and without one does nothing at all: no row until the
    * save, as today. Offline, the start is queued like a save and
    * retried with it; a refusal from the server clears the id again so
-   * the session saves as today.
+   * the session saves as today. A running row of MINE (a draft that
+   * lost its server id) is rejoined, never doubled: the draft takes
+   * that row's id and nothing is inserted. The plan rides in the
+   * insert; the live draft follows on the new row.
    */
   openSessionOnServer: () => Promise<void>;
+  /** Q15: publish the plan on the draft's server session again - the
+   *  Floor calls it on every return to the front, so a publish that
+   *  died (offline, refused) heals without a tap. Nothing without a
+   *  server session. Fire and forget. */
+  republishSessionPlan: () => void;
   /**
    * TRAIN TOGETHER (P1): the phone is done with a session that has a
    * server row. A finished session is ended (after the save landed, or
@@ -520,6 +529,31 @@ export function draftPlan(draft: DraftSession): SessionPlanStation[] {
 function publishPlan(draft: DraftSession | null): void {
   if (!draft?.serverSessionId) return;
   void WorkoutService.publishSessionPlan(draft.serverSessionId, draftPlan(draft));
+}
+
+/** Q47b: the draft's stations as the live snapshot a session row
+ *  publishes - the completed sets, kg as stored. The Floor's debounce
+ *  and the server open build the one shape. */
+export function buildLiveDraftSnapshot(
+  exercises: ReadonlyArray<DraftExercise> | undefined,
+): LiveDraftSnapshot {
+  return {
+    stations: (exercises ?? []).map((e) => ({
+      exerciseName: e.exerciseName,
+      setupLabel: e.setupLabel,
+      loadBasis: e.loadBasis,
+      loadUnit: e.loadUnit,
+      eachSide: e.eachSide,
+      rating: e.rating,
+      sets: (e.sets ?? [])
+        .filter((set) => set.reps !== null && set.weight !== null)
+        .map((set) => ({
+          reps: set.reps as number,
+          weight: set.weight as number,
+          note: set.note,
+        })),
+    })),
+  };
 }
 
 function catalogBasisFor(exerciseSlug: string, exerciseName: string): LoadBasis {
@@ -1466,14 +1500,39 @@ export const useWorkoutStore = create<WorkoutState>()(
         if (!partnerId) return;
         // The draft may have moved on while the link was read (reset,
         // or another session started): only the same session opens.
-        const live = get().draft;
+        let live = get().draft;
         if (!live || live.date !== draft.date || live.serverSessionId) return;
-        const input = { id: newLocalId(), startedAt: live.date, splitDay: live.day };
+        // A draft that lost its server id (a reload, a start the phone
+        // believed refused) rejoins MY running row instead of opening
+        // a second one beside it: the sets the partner typed into the
+        // first stay on the row this draft saves into. Offline, or on
+        // a failed read, nothing is known: the start takes its own row.
+        const running = await WorkoutService.getRunningSession(userId);
+        live = get().draft;
+        if (!live || live.date !== draft.date || live.serverSessionId) return;
+        const mine = running.success && running.data?.userId === userId ? running.data : null;
+        if (mine) {
+          set({ draft: { ...live, serverSessionId: mine.id } });
+          publishPlan(get().draft);
+          void WorkoutService.publishLiveDraft(mine.id, buildLiveDraftSnapshot(live.exercises));
+          return;
+        }
+        // The plan rides IN the row (one write - never a second one
+        // that may die on the wire); the service puts the live draft on
+        // the new row in the same start.
+        const input = {
+          id: newLocalId(),
+          startedAt: live.date,
+          splitDay: live.day,
+          plan: draftPlan(live),
+          liveDraft: buildLiveDraftSnapshot(live.exercises),
+        };
         set({ draft: { ...live, serverSessionId: input.id } });
         const res = await WorkoutService.startSession(input);
         if (res.success) {
           // Q15: the plan goes on the row at once, for the partner's
-          // same-day check.
+          // same-day check - the fallback for a draft that moved while
+          // the insert was in flight (the insert carried the plan too).
           publishPlan(get().draft);
           return;
         }
@@ -1491,6 +1550,8 @@ export const useWorkoutStore = create<WorkoutState>()(
         }
         sessionSaveQueue.enqueueSessionStart(input);
       },
+
+      republishSessionPlan: () => publishPlan(get().draft),
 
       closeServerSession: async (draft, opts) => {
         const sessionId = draft.serverSessionId;

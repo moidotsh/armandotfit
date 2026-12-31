@@ -130,6 +130,10 @@ export interface SessionStartInput {
   id: string;
   startedAt: string;
   splitDay: number | null;
+  /** Q15: the planned stations, written WITH the row - one insert,
+   *  never a second fire-and-forget update that may die. Absent: the
+   *  row is written exactly as before. */
+  plan?: SessionPlanStation[];
 }
 
 export interface RelabelCandidateRow {
@@ -749,9 +753,10 @@ export class WorkoutRepository
   /**
    * Write the session row at Start Workout for the signed-in lifter
    * (a lifter with a linked partner), with the id the phone generated
-   * so the save upserts into it. Tolerant of a retry after a write
-   * that landed unacknowledged: an existing row is read back, never
-   * duplicated and never rewritten.
+   * so the save upserts into it. The plan rides in the same insert
+   * (`input.plan`). Tolerant of a retry after a write that landed
+   * unacknowledged: an existing row is read back, never duplicated
+   * and never rewritten.
    */
   async startSession(
     input: SessionStartInput,
@@ -768,6 +773,7 @@ export class WorkoutRepository
             started_at: input.startedAt,
             note: null,
             split_day: input.splitDay,
+            ...(input.plan ? { plan: input.plan } : {}),
           },
           { onConflict: 'id', ignoreDuplicates: true },
         )

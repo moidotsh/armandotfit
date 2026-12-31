@@ -487,14 +487,20 @@ export class WorkoutService {
   }
 
   /** Write the session row at Start Workout (the signed-in lifter's
-   *  own row, the id the phone generated). */
+   *  own row, the id the phone generated) - the plan rides IN the
+   *  insert. A live draft on the input goes on the new row in the
+   *  same start, so her stations are there from the first second. */
   static async startSession(
-    input: SessionStartInput,
+    input: SessionStartInput & { liveDraft?: LiveDraftSnapshot | null },
   ): Promise<RepositoryResult<TrainingSession>> {
     const res = await workoutRepository.startSession(input);
+    if (!res.success) return res;
     // Q47c: the partner's Home sees the running session without waiting
     // for the 20s read.
-    if (res.success) publishUserLive(res.data.userId);
+    publishUserLive(res.data.userId);
+    if (input.liveDraft !== undefined) {
+      void WorkoutService.publishLiveDraft(res.data.id, input.liveDraft);
+    }
     return res;
   }
 

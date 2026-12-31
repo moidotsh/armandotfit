@@ -8,7 +8,11 @@
 // defaulted. The client is the in-memory fake (spied - T2).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useWorkoutStore } from '../../stores/workoutStore';
+import {
+  buildLiveDraftSnapshot,
+  draftPlan,
+  useWorkoutStore,
+} from '../../stores/workoutStore';
 import { getSlotsForDay } from '../../shared/exercises/splits';
 import { useAuthStore } from '../../stores/authStore';
 import { useNetworkStore } from '../../stores/networkStore';
@@ -50,6 +54,8 @@ describe('workoutStore - train together (P1)', () => {
     useWorkoutStore.getState().resetSession();
     sessionSaveQueue.reset();
     useAuthStore.setState({ userId: null });
+    // The service spies a test installs never leak into the next one.
+    vi.restoreAllMocks();
   });
 
   it('a partnered lifter\'s start writes the session row at once, the save carries its id, and the finish writes ended_at after the save', async () => {
@@ -61,7 +67,8 @@ describe('workoutStore - train together (P1)', () => {
     await flushMicrotasks();
 
     // The row is on the server at once, with the draft's start and day -
-    // and (Q15) its plan: position, exerciseName and setupLabel, in order.
+    // and (Q15) its plan: position, exerciseName and setupLabel, in
+    // order - plus (Q47b) the live draft the start put on the new row.
     const serverSessionId = useWorkoutStore.getState().draft?.serverSessionId;
     expect(serverSessionId).toBeTruthy();
     expect(db_().sessions).toEqual([
@@ -72,6 +79,7 @@ describe('workoutStore - train together (P1)', () => {
         note: null,
         split_day: 2,
         plan: expect.any(Array),
+        live_draft: expect.anything(),
       },
     ]);
     // The plan is exactly the draft's stations: position, exerciseName,
@@ -103,6 +111,133 @@ describe('workoutStore - train together (P1)', () => {
     expect(db_().writes).toContain('sessions.update');
     expect(typeof db_().sessions[0].ended_at).toBe('string');
     expect(sessionSaveQueue.getAll()).toEqual([]);
+  });
+
+  it('the plan rides IN the insert: with the follow-up publishes refused, the row still lands with the hydrated plan, and the live draft went for the new row', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    const refused = { success: false, error: { code: 'NETWORK_ERROR', message: 'refused' } } as never;
+    const liveDraft = vi.spyOn(WorkoutService, 'publishLiveDraft').mockResolvedValue(refused);
+    vi.spyOn(WorkoutService, 'publishSessionPlan').mockResolvedValue(refused);
+    start();
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    await flushMicrotasks();
+
+    const draft = useWorkoutStore.getState().draft!;
+    expect(db_().sessions).toHaveLength(1);
+    expect(db_().sessions[0].id).toBe(draft.serverSessionId);
+    // Not the second write's doing: it was refused. The insert carried it.
+    expect(db_().sessions[0].plan).toEqual(draftPlan(draft));
+    expect(draftPlan(draft)).toHaveLength(4);
+    expect(liveDraft).toHaveBeenCalledWith(draft.serverSessionId, buildLiveDraftSnapshot(draft.exercises));
+    expect(buildLiveDraftSnapshot(draft.exercises).stations.map((s) => s.exerciseName)).toEqual(
+      draft.exercises.map((e) => e.exerciseName),
+    );
+  });
+
+  it('a draft that lost its server id rejoins MY running row instead of opening a second one: the plan and the live draft are republished on it, nothing is inserted, the save goes into it', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    // The row the phone wrote earlier today; the sets the partner typed
+    // into it sit there. The draft below has no server id.
+    db_().sessions.push({
+      id: 's-run',
+      user_id: 'user-1',
+      started_at: new Date().toISOString(),
+      note: null,
+      split_day: 2,
+      ended_at: null,
+      plan: [{ position: 1, exerciseName: 'Old Lift', setupLabel: null }],
+    });
+    const startSpy = vi.spyOn(WorkoutService, 'startSession');
+    start();
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    const exId = useWorkoutStore.getState().addExerciseToDraft({ exerciseName: 'Lat Pulldown' });
+    useWorkoutStore.getState().addSetToDraft(exId, { reps: 10, weight: 50 });
+    await flushMicrotasks();
+
+    const draft = useWorkoutStore.getState().draft!;
+    expect(draft.serverSessionId).toBe('s-run');
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(db_().sessions).toHaveLength(1);
+    expect(db_().writes).not.toContain('sessions.upsert');
+    expect(db_().writes).not.toContain('sessions.insert');
+    // The plan is the draft's (the stale one on the row is replaced);
+    // the live draft carries the set typed on this phone.
+    expect(db_().sessions[0].plan).toEqual(draftPlan(draft));
+    expect(db_().sessions[0].live_draft).toEqual(buildLiveDraftSnapshot(draft.exercises));
+    expect(db_().sessions[0].live_draft).toMatchObject({
+      stations: expect.arrayContaining([
+        expect.objectContaining({
+          exerciseName: 'Lat Pulldown',
+          sets: [{ reps: 10, weight: 50, note: null }],
+        }),
+      ]),
+    });
+    // The save upserts into THAT row - the partner's sets stay with it.
+    expect(useWorkoutStore.getState().toLogSessionDTO({ lifterUnit: 'kg' })?.id).toBe('s-run');
+  });
+
+  it('a running row that is not mine is never rejoined: the start inserts its own row', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    db_().sessions.push({
+      id: 's-hers',
+      user_id: 'user-2',
+      started_at: new Date().toISOString(),
+      note: null,
+      split_day: 2,
+      ended_at: null,
+    });
+    start();
+    await flushMicrotasks();
+    const serverSessionId = useWorkoutStore.getState().draft?.serverSessionId;
+    expect(serverSessionId).toBeTruthy();
+    expect(serverSessionId).not.toBe('s-hers');
+    expect(db_().sessions.map((s) => s.id).sort()).toEqual(['s-hers', serverSessionId].sort());
+    expect(db_().writes).toContain('sessions.upsert');
+  });
+
+  it('an offline start carries its plan in the queue: the flushed row lands with it', async () => {
+    useAuthStore.setState({ userId: 'user-1' });
+    // The link was read once while online (the phone keeps it).
+    expect(
+      await WorkoutService.resolveTrainingPartner({ online: true, userId: 'user-1' }),
+    ).toBe('user-2');
+
+    useNetworkStore.getState().setOffline();
+    start('2027-05-03T10:00:00.000Z');
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    await flushMicrotasks();
+    const draft = useWorkoutStore.getState().draft!;
+    expect(db_().sessions).toEqual([]);
+    expect(sessionSaveQueue.getAll().map((i) => i.kind)).toEqual(['start']);
+
+    // Back online: the flush lands the row with the plan it left with.
+    useNetworkStore.getState().setOnline();
+    const result = await sessionSaveQueue.flush();
+    expect(result.stoppedOnError).toBe(false);
+    expect(sessionSaveQueue.getAll()).toEqual([]);
+    expect(db_().sessions).toHaveLength(1);
+    expect(db_().sessions[0]).toMatchObject({ id: draft.serverSessionId, split_day: 2 });
+    expect(db_().sessions[0].plan).toEqual(draftPlan(draft));
+  });
+
+  it('republishSessionPlan publishes the draft\'s plan on its server session again, and nothing without one', async () => {
+    const pub = vi
+      .spyOn(WorkoutService, 'publishSessionPlan')
+      .mockResolvedValue({ success: true, data: undefined } as never);
+    start();
+    useWorkoutStore.getState().hydrateFromSplit(getSlotsForDay('twoADay', 2, 'am'));
+    useWorkoutStore.getState().republishSessionPlan();
+    expect(pub).not.toHaveBeenCalled();
+
+    useWorkoutStore.setState((s) => ({
+      draft: s.draft ? { ...s.draft, serverSessionId: 's-mine' } : null,
+    }));
+    useWorkoutStore.getState().republishSessionPlan();
+    const draft = useWorkoutStore.getState().draft!;
+    expect(pub).toHaveBeenCalledTimes(1);
+    expect(pub).toHaveBeenCalledWith('s-mine', draftPlan(draft));
+    expect(draftPlan(draft)).toHaveLength(4);
+    await flushMicrotasks();
   });
 
   it('an offline start is queued and retried with the save, in order', async () => {

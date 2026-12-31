@@ -17,6 +17,7 @@ export { zustandStorage } from './storage';
 export {
   useWorkoutStore,
   rxLabel,
+  buildLiveDraftSnapshot,
   type DraftSession,
   type DraftExercise,
   type DraftSet,

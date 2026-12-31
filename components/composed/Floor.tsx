@@ -33,6 +33,7 @@
 import React, {useEffect, useMemo, useRef, useState, useCallback} from 'react';
 import {
   Animated,
+  AppState,
   Image,
   Platform,
   Pressable,
@@ -77,6 +78,7 @@ import {
   useDeloadStore,
   useSplitPreferenceStore,
   useProgramOverrideStore,
+  buildLiveDraftSnapshot,
   syncHoldersWithRelabel,
   restoreMovedHolders,
   syncHoldersWithLoadBasis,
@@ -124,7 +126,7 @@ import {
   type StationCopy,
 } from '../../services';
 import { SYSTEM_EXERCISES_BY_SLUG, plateUrl } from '../../shared/exercises';
-import type { EffortRating, LiveDraftSnapshot, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
+import type { EffortRating, LoggedExerciseWithSets, SessionWithDetails } from '../../shared/types';
 import { useSyncExternalStore } from 'react';
 import { plateOffsetFor } from '../../shared/exercises/plateOffsets';
 import { IS_WEB, injectPlateKeyframes, plateLoopCss } from '../../shared/exercises/plateLoop';
@@ -1244,25 +1246,10 @@ export function Floor() {
   // linked partner reads my own live sets and rating from the running-
   // session read (one small write per draft change, debounced). Only
   // with a linked partner and a server session; the finish path is
-  // untouched and endSession clears it.
-  const liveDraftSnapshot = useMemo<LiveDraftSnapshot>(
-    () => ({
-      stations: (draftSession?.exercises ?? []).map((e) => ({
-        exerciseName: e.exerciseName,
-        setupLabel: e.setupLabel,
-        loadBasis: e.loadBasis,
-        loadUnit: e.loadUnit,
-        eachSide: e.eachSide,
-        rating: e.rating,
-        sets: e.sets
-          .filter((set) => set.reps !== null && set.weight !== null)
-          .map((set) => ({
-            reps: set.reps as number,
-            weight: set.weight as number,
-            note: set.note,
-          })),
-      })),
-    }),
+  // untouched and endSession clears it. The snapshot is the store's
+  // builder - the same shape the server open puts on the new row.
+  const liveDraftSnapshot = useMemo(
+    () => buildLiveDraftSnapshot(draftSession?.exercises),
     [draftSession?.exercises],
   );
   const liveDraftKey = JSON.stringify(liveDraftSnapshot);
@@ -1275,6 +1262,18 @@ export function Floor() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partner.partnerId, draftSession?.serverSessionId, liveDraftKey]);
+
+  // Q15: the plan republishes on every return to the front - a publish
+  // that died (offline, refused, a swap while the socket was down)
+  // heals without a tap, so the partner's same-day check never reads a
+  // stale plan. Fire and forget, as the publish is.
+  useEffect(() => {
+    // r4-exempt: the subscription is removed in the cleanup right below (the paired remove, by the subscription's own handle).
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') useWorkoutStore.getState().republishSessionPlan();
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Q46: the one apply path for a mid-workout swap ("both" also writes
   // the tagged row into the partner's running session).
