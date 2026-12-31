@@ -1657,3 +1657,157 @@ describe('Floor - train together (Q17): shared by plan', () => {
     expect(container.querySelector('[testid="logger-who"]')).toBeNull();
   });
 });
+
+// Owner, 2026-12-28: "how we can re-connect / get caught up / recover".
+// A station out of sync - attached, yet not shared - keeps `Tina not
+// today`, says why in words and offers the two ways back: Share this
+// station anyway (the station is shared from now on, whatever her
+// session says) and Re-read her plan (the partner read again). Discard
+// tells the truth about the sets the partner typed into my session.
+describe('Floor - train together: a station out of sync says why, shares anyway, re-reads her plan; Discard names his sets', () => {
+  const READ_FAILED = { success: false, error: { code: 'NETWORK_ERROR', message: 'offline' } } as never;
+  const reason = (container: HTMLElement) =>
+    container.querySelector('[testid="station-out-of-sync-reason"]')?.textContent;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    useAuthStore.getState().setSession({ userId: 'u1', email: 'lifter@example.com' });
+    useDeloadStore.setState({ active: false });
+    useProgramOverrideStore.setState({ overrides: {} });
+    useRestStore.setState({ endsAt: null, partnerEndsAt: null });
+    sessionSaveQueue.reset();
+    vi.spyOn(utils, 'hapticImpactLight').mockImplementation(() => {});
+    vi.spyOn(utils, 'hapticImpactMedium').mockImplementation(() => {});
+    vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useWorkoutStore.getState().resetSession();
+  });
+
+  it('her plan missing or empty: the partner line keeps Tina not today, and the reason under it reads Her plan is not on her session yet.', async () => {
+    // No plan on the row, nothing logged, no history: not shared.
+    spyOnPartner({ running: { ...makePartnerSession(0), exercises: [] }, history: [] });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const first = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(reason(first.container)).toBe('Her plan is not on her session yet.'), {
+      timeout: 3000,
+    });
+    expect(first.container.querySelector('[testid="stage-station-lines-plan-partner"]')?.textContent).toBe(
+      'Tina not today',
+    );
+    expect(first.container.querySelector('[testid="logger-who"]')).toBeNull();
+    expect(first.container.querySelector('[testid="station-share-anyway"]')?.textContent).toBe(
+      'Share this station anyway',
+    );
+    expect(first.container.querySelector('[testid="station-reread-plan"]')?.textContent).toBe(
+      'Re-read her plan',
+    );
+    first.unmount();
+
+    // The plan as an empty array reads the same.
+    spyOnPartner({ running: { ...makePartnerSession(0), plan: [], exercises: [] }, history: [] });
+    const second = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(reason(second.container)).toBe('Her plan is not on her session yet.'), {
+      timeout: 3000,
+    });
+  });
+
+  it('her plan without the lift: the reason reads She does not have this lift today.', async () => {
+    spyOnPartner({
+      running: { ...makePartnerSession(0), plan: [{ position: 1, exerciseName: 'Row', setupLabel: null }] },
+      history: [],
+    });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(reason(container)).toBe('She does not have this lift today.'), {
+      timeout: 3000,
+    });
+  });
+
+  it('no read of her session answered: the reason reads Her session is not being read., and Re-read her plan reads again - the switch shows once the read lands', async () => {
+    spyOnPartner({});
+    const readSpy = vi
+      .spyOn(WorkoutService, 'getRunningSession')
+      .mockResolvedValue(READ_FAILED);
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(reason(container)).toBe('Her session is not being read.'), {
+      timeout: 3000,
+    });
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
+
+    // Her session answers from now on; the tap is the read that brings it.
+    const planned: SessionWithDetails = {
+      ...makePartnerSession(0),
+      plan: [{ position: 1, exerciseName: 'Lat Pulldown', setupLabel: null }],
+    };
+    readSpy.mockImplementation(async () => ok(planned));
+    const readsBefore = readSpy.mock.calls.length;
+    fireEvent.click(container.querySelector('[testid="station-reread-plan"]')!);
+    await waitSwitch(container);
+    expect(readSpy.mock.calls.length).toBe(readsBefore + 1);
+    expect(container.querySelector('[testid="station-out-of-sync"]')).toBeNull();
+  });
+
+  it('Share this station anyway makes the station shared (the switch shows) and the name stays in the draft', async () => {
+    spyOnPartner({ running: { ...makePartnerSession(0), plan: [], exercises: [] }, history: [] });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(container.querySelector('[testid="station-share-anyway"]')).not.toBeNull(), {
+      timeout: 3000,
+    });
+    expect(container.querySelector('[testid="logger-who"]')).toBeNull();
+
+    fireEvent.click(container.querySelector('[testid="station-share-anyway"]')!);
+    await waitSwitch(container);
+    // Shared by hand: the reason block is gone, the lift is on the draft.
+    expect(container.querySelector('[testid="station-out-of-sync"]')).toBeNull();
+    expect(useWorkoutStore.getState().draft?.forcedSharedMovements).toEqual(['lat pulldown']);
+  });
+
+  it('Discard names the count and the partner when he logged sets into my session', async () => {
+    const base = makePartnerSession(2, 's-mine');
+    spyOnPartner({ mySession: { ...base, exercises: base.exercises.map((lift) => ({ ...lift, loggedBy: 'user-2' })) } });
+    seedDraft([makeExercise()], PARTNER_SESSION);
+    useWorkoutStore.setState((s) => ({ draft: { ...s.draft!, serverSessionId: 's-mine' } }));
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(container.textContent).toContain('2 of 3'));
+
+    fireEvent.click(container.querySelector('[testid="stage-finish"]')!);
+    await waitFor(() => expect(document.querySelector('[testid="stage-discard"]')?.textContent).toBe('Discard session'));
+    fireEvent.click(document.querySelector('[testid="stage-discard"]')!);
+    await waitFor(() =>
+      expect(document.querySelector('[testid="stage-discard"]')?.textContent).toBe(
+        'Tap again: deletes the 2 sets Tina logged',
+      ),
+    );
+    // The accessibility label follows.
+    expect(document.querySelector('[testid="stage-discard"]')?.getAttribute('aria-label')).toBe(
+      'Tap again: deletes the 2 sets Tina logged',
+    );
+  });
+
+  it('Discard without his sets keeps today\'s words', async () => {
+    spyOnPartner({ partnerId: null });
+    seedDraft(
+      [makeExercise({ sets: [{ localId: 's1', position: 1, reps: 10, weight: 40, note: null }] })],
+      null,
+    );
+    const { container } = renderFloor(makeQueryClient('lb'));
+    await waitFor(() => expect(container.textContent).toContain('1 of 3'));
+
+    fireEvent.click(container.querySelector('[testid="stage-finish"]')!);
+    await waitFor(() => expect(document.querySelector('[testid="stage-discard"]')?.textContent).toBe('Discard session'));
+    fireEvent.click(document.querySelector('[testid="stage-discard"]')!);
+    await waitFor(() =>
+      expect(document.querySelector('[testid="stage-discard"]')?.textContent).toBe('Tap again to discard'),
+    );
+    expect(document.querySelector('[testid="stage-discard"]')?.getAttribute('aria-label')).toBe(
+      'Tap again to discard session',
+    );
+  });
+});

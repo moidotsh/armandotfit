@@ -483,4 +483,30 @@ describe('workoutStore - train together (P1)', () => {
     const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as { version?: number };
     expect(stored.version).toBe(8);
   });
+
+  // Owner, 2026-12-28: "Share this station anyway" on a station out of
+  // sync. The lift is shared by hand for this session - lowercased,
+  // added once, persisted with the draft, and gone with the next session.
+  it('forceShareStation keeps the lift on the draft for this session: lowercased, added once, persisted with the draft, emptied by the reset', () => {
+    start();
+    useWorkoutStore.getState().forceShareStation(' Lat Pulldown ');
+    useWorkoutStore.getState().forceShareStation('lat pulldown');
+    useWorkoutStore.getState().forceShareStation('Row');
+    expect(useWorkoutStore.getState().draft?.forcedSharedMovements).toEqual(['lat pulldown', 'row']);
+    // Persisted with the draft (a reload keeps the station shared).
+    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as {
+      state: { draft: { forcedSharedMovements?: string[] } };
+    };
+    expect(stored.state.draft.forcedSharedMovements).toEqual(['lat pulldown', 'row']);
+
+    // Every reset empties it: the next session starts without it.
+    useWorkoutStore.getState().resetSession();
+    expect(useWorkoutStore.getState().draft).toBeNull();
+    start();
+    expect(useWorkoutStore.getState().draft?.forcedSharedMovements).toEqual([]);
+    // Nothing to share without a draft.
+    useWorkoutStore.getState().resetSession();
+    useWorkoutStore.getState().forceShareStation('Row');
+    expect(useWorkoutStore.getState().draft).toBeNull();
+  });
 });

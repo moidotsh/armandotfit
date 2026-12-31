@@ -208,6 +208,12 @@ export interface DraftSession {
   /** Q16: the partner's day was adopted into this draft - the stations
    *  are hers; a new session starts without it. */
   adoptedPartnerDay?: boolean;
+  /** A station out of sync (owner, 2026-12-28): the lifts shared by hand
+   *  - "Share this station anyway" - lowercased names. The Floor reads
+   *  them as shared whatever her session says, for this session.
+   *  Optional only so fixtures built before it stay valid; the store
+   *  always writes it. */
+  forcedSharedMovements?: string[];
 }
 
 /** True when the draft holds no logged work (no set, no cardio
@@ -507,6 +513,9 @@ interface WorkoutState {
   /** Q16: the draft's unlogged stations become the partner's plan, in
    *  order; a station with my sets stays. Clears the intent. */
   adoptPartnerDay: (plan: ReadonlyArray<SessionPlanStation>) => void;
+  /** Share this station anyway: the station counts as shared whatever
+   *  her session says, for the rest of this session. */
+  forceShareStation: (name: string) => void;
 }
 
 const newLocalId = (): string =>
@@ -637,6 +646,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           partnerSessionId: get().pendingPartnerSessionId,
           trainTogetherWanted: get().pendingTrainTogether,
           adoptPartnerDayWanted: get().pendingAdoptPartnerDay,
+          forcedSharedMovements: [],
         };
         set({
           draft,
@@ -707,6 +717,7 @@ export const useWorkoutStore = create<WorkoutState>()(
           partnerSessionId: get().pendingPartnerSessionId,
           trainTogetherWanted: get().pendingTrainTogether,
           adoptPartnerDayWanted: get().pendingAdoptPartnerDay,
+          forcedSharedMovements: [],
         };
         set({
           draft,
@@ -1687,6 +1698,15 @@ export const useWorkoutStore = create<WorkoutState>()(
         }
         if (!get().pendingTrainTogether && state.draft === undefined) return;
         set(state);
+      },
+
+      forceShareStation: (name) => {
+        const draft = get().draft;
+        if (!draft) return;
+        const key = name.trim().toLowerCase();
+        const forced = draft.forcedSharedMovements ?? [];
+        if (forced.includes(key)) return;
+        set({ draft: { ...draft, forcedSharedMovements: [...forced, key] } });
       },
     }),
     {

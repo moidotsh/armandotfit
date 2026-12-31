@@ -376,6 +376,7 @@ export function Floor() {
   const draftSession = useWorkoutStore((s) => s.draft);
   const attachPartnerSession = useWorkoutStore((s) => s.attachPartnerSession);
   const detachPartnerSession = useWorkoutStore((s) => s.detachPartnerSession);
+  const forceShareStation = useWorkoutStore((s) => s.forceShareStation);
   const programEdition = useSplitPreferenceStore((s) => s.edition);
   const setSplitPreference = useSplitPreferenceStore((s) => s.setPreference);
   const swapScope = useSplitPreferenceStore((s) => s.swapScope);
@@ -1181,18 +1182,42 @@ export function Floor() {
   ];
   const partnerSetCount = partnerLoggedSets.length + partnerPendingSets.length;
   // Shared stations only: the switch, her due set and her writes exist
-  // only where her session holds this station's lift - on her live draft
+  // only where her session holds this station's lift - shared by hand
+  // (forcedSharedMovements, owner 2026-12-28), on her live draft
   // (Q47b, republished on every change: the truth about her stations, so
   // a missing plan never reads not today - owner, 2026-12-28), on her
   // plan (Q15, from the moment she starts) or, with no plan at all, as a
   // logged lift (an older session).
   const partnerHasStation = (name: string) =>
+    (draftSession?.forcedSharedMovements ?? []).includes(name) ||
     (partner.session?.liveDraft?.stations ?? []).some(
       (st) => st.exerciseName.trim().toLowerCase() === name,
     ) ||
     (partner.plan ?? []).some((s) => s.exerciseName.trim().toLowerCase() === name) ||
     ((partner.plan ?? []).length === 0 && partnerLiftsToday.length > 0);
   const sharedStation = attached && partnerHasStation(movementName);
+
+  // A STATION OUT OF SYNC (owner, 2026-12-28): the draft holds her
+  // session, yet the station is not shared - no read of her session ever
+  // answered, or the read holds no trace of this lift. The station lines
+  // say why and offer the two ways back. Never mid-read (the block must
+  // not blink under a re-read, so a failed last read keeps it), never
+  // before the link is read, and the frame in which her session ENDED
+  // (a read answered, no session) is the detach's.
+  const stationOutOfSync =
+    partnerAttached &&
+    partner.partnerId != null &&
+    (attached
+      ? !partnerHasStation(movementName)
+      : !partner.known && (!partner.loading || partner.lastError != null));
+  // The reason, from the reads: no session read / plan missing or
+  // empty / otherwise.
+  const stationOutOfSyncReason =
+    partner.session == null
+      ? 'Her session is not being read.'
+      : (partner.plan ?? []).length === 0
+        ? 'Her plan is not on her session yet.'
+        : 'She does not have this lift today.';
 
   // THE PARTNER'S SETS IN MY OWN SESSION, LIVE (owner, 2026-12-26): his
   // phone writes sets into my running session (logged_by = him); they
@@ -1234,6 +1259,12 @@ export function Floor() {
     () => ownPartnerLifts.reduce((n, lift) => n + lift.sets.length, 0),
     [ownPartnerLifts],
   );
+  // Discard tells the truth (owner, 2026-12-28): the server row goes
+  // with its sets, his included - the confirmation names them.
+  const discardConfirmLabel =
+    partnerLoggedSetCount > 0
+      ? `Tap again: deletes the ${partnerLoggedSetCount} ${partnerLoggedSetCount === 1 ? 'set' : 'sets'} ${partnerName} logged`
+      : null;
   const finishSets = sessionSets + partnerLoggedSetCount;
   const myPartnerRating = useMemo(
     () =>
@@ -3047,6 +3078,49 @@ export function Floor() {
                 />
               ) : null}
 
+              {/* A STATION OUT OF SYNC (owner, 2026-12-28): the partner
+                  line keeps `Tina not today`; under it the reason, from
+                  the reads, and the two ways back - the kit's text
+                  button (Floor's continuity undo is the same grammar). */}
+              {stationOutOfSync ? (
+                <View style={styles.continuityNoteWrap} testID="station-out-of-sync">
+                  <Text
+                    style={[styles.continuityNoteText, { color: colors.textMuted }]}
+                    testID="station-out-of-sync-reason"
+                  >
+                    {stationOutOfSyncReason}
+                  </Text>
+                  <View style={styles.continuityNoteRow}>
+                    <Pressable
+                      onPress={() => forceShareStation(movementName)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.continuityUndoButton,
+                        pressed ? { opacity: PRESS_DIP } : null,
+                      ]}
+                      testID="station-share-anyway"
+                    >
+                      <Text style={[styles.continuityUndoWord, { color: colors.text }]}>
+                        Share this station anyway
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void partner.refresh()}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.continuityUndoButton,
+                        pressed ? { opacity: PRESS_DIP } : null,
+                      ]}
+                      testID="station-reread-plan"
+                    >
+                      <Text style={[styles.continuityUndoWord, { color: colors.text }]}>
+                        Re-read her plan
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
               {/* First-setup transition feedback — one quiet note with inline
                   UNDO after SAME SETUP / NAME OLD LIFTS, or the offline honest
                   line (Run D). Renders nothing on the idle Floor. */}
@@ -3749,7 +3823,11 @@ export function Floor() {
               discardSession();
             }}
             accessibilityRole="button"
-            accessibilityLabel={confirmDiscard ? 'Tap again to discard session' : 'Discard session'}
+            accessibilityLabel={
+              confirmDiscard
+                ? (discardConfirmLabel ?? 'Tap again to discard session')
+                : 'Discard session'
+            }
             style={({ pressed }) => [
               styles.discardButton,
               pressed ? { opacity: PRESS_DIP } : null,
@@ -3757,7 +3835,7 @@ export function Floor() {
             testID="stage-discard"
           >
             <Text style={[styles.discardLabel, { color: colors.brandText }]}>
-              {confirmDiscard ? 'Tap again to discard' : 'Discard session'}
+              {confirmDiscard ? (discardConfirmLabel ?? 'Tap again to discard') : 'Discard session'}
             </Text>
           </Pressable>
         </MobileDialog>
